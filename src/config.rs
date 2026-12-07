@@ -1,0 +1,317 @@
+//! User configuration, loaded from `%APPDATA%\mittens\config.toml`.
+//!
+//! Every field has a default, so an empty file (or no file) is valid.
+//! On first launch the commented template below is written to disk so the
+//! user has something to edit.
+
+use serde::Deserialize;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+/// The file written on first launch. It must parse to `Config::default()`
+/// (there is a test for that).
+pub const DEFAULT_CONFIG: &str = r##"# mittens terminal config
+# Changes apply the next time you open mittens.
+
+# Which shell to start: "auto", "zsh", "bash", "fish", "gitbash",
+# "pwsh", "powershell", "cmd", "wsl", or a full path to an .exe.
+# "auto" picks the first one installed, in that order.
+shell = "auto"
+
+# Extra arguments for the shell (leave commented to use sensible defaults).
+# shell_args = ["--login", "-i"]
+
+# Where MSYS2 is installed (zsh, bash, fish and pacman come from here).
+msys2_root = 'C:\msys64'
+
+# MSYS2 environment: UCRT64 (recommended), MINGW64, CLANG64 or MSYS.
+msystem = "UCRT64"
+
+font_family = "Cascadia Mono"
+font_size = 12.0        # points
+padding = 6             # pixels around the text
+columns = 110           # starting window size, in cells
+rows = 30
+scrollback = 10000      # lines kept above the screen
+
+# "block", "beam" or "underline"
+cursor_style = "block"
+
+dark_title_bar = true
+
+# "auto" draws with the GPU (Direct3D 11) and falls back to GDI if that fails.
+# "gpu" or "gdi" forces one.
+renderer = "auto"
+
+[colors]
+foreground = "#d8dee9"
+background = "#14161b"
+cursor     = "#f2c66d"
+# black, red, green, yellow, blue, magenta, cyan, white,
+# then the bright versions of the same eight
+palette = [
+  "#1d2027", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",
+  "#5c6370", "#ef8189", "#a9d48a", "#f0d08f", "#7cc0f7", "#d68ef0", "#6fcbd6", "#ffffff",
+]
+"##;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub shell: String,
+    pub shell_args: Option<Vec<String>>,
+    pub msys2_root: PathBuf,
+    pub msystem: String,
+    pub font_family: String,
+    pub font_size: f32,
+    pub padding: u32,
+    pub columns: u16,
+    pub rows: u16,
+    pub scrollback: usize,
+    pub cursor_style: CursorStyle,
+    pub dark_title_bar: bool,
+    pub renderer: RendererChoice,
+    pub colors: ColorsConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            shell: "auto".into(),
+            shell_args: None,
+            msys2_root: PathBuf::from(r"C:\msys64"),
+            msystem: "UCRT64".into(),
+            font_family: "Cascadia Mono".into(),
+            font_size: 12.0,
+            padding: 6,
+            columns: 110,
+            rows: 30,
+            scrollback: 10_000,
+            cursor_style: CursorStyle::Block,
+            dark_title_bar: true,
+            renderer: RendererChoice::Auto,
+            colors: ColorsConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CursorStyle {
+    Block,
+    Beam,
+    Underline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RendererChoice {
+    Auto,
+    Gpu,
+    Gdi,
+}
+
+impl std::str::FromStr for RendererChoice {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
+            "gpu" => Ok(Self::Gpu),
+            "gdi" => Ok(Self::Gdi),
+            other => Err(format!(
+                "unknown renderer \"{other}\" (use auto, gpu or gdi)"
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ColorsConfig {
+    pub foreground: Hex,
+    pub background: Hex,
+    pub cursor: Hex,
+    pub palette: [Hex; 16],
+}
+
+impl Default for ColorsConfig {
+    fn default() -> Self {
+        let p = |s: &str| Hex::parse(s).expect("built-in color");
+        Self {
+            foreground: p("#d8dee9"),
+            background: p("#14161b"),
+            cursor: p("#f2c66d"),
+            palette: [
+                p("#1d2027"),
+                p("#e06c75"),
+                p("#98c379"),
+                p("#e5c07b"),
+                p("#61afef"),
+                p("#c678dd"),
+                p("#56b6c2"),
+                p("#c8ccd4"),
+                p("#5c6370"),
+                p("#ef8189"),
+                p("#a9d48a"),
+                p("#f0d08f"),
+                p("#7cc0f7"),
+                p("#d68ef0"),
+                p("#6fcbd6"),
+                p("#ffffff"),
+            ],
+        }
+    }
+}
+
+/// A `#rrggbb` color from the config file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Hex {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl Hex {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let digits = s.strip_prefix('#').unwrap_or(s);
+        if digits.len() != 6 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(format!("\"{s}\" is not a color like \"#1e1e2e\""));
+        }
+        let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).unwrap();
+        Ok(Self {
+            r: byte(0),
+            g: byte(2),
+            b: byte(4),
+        })
+    }
+}
+
+impl TryFrom<String> for Hex {
+    type Error = String;
+    fn try_from(s: String) -> Result<Self, String> {
+        Hex::parse(&s)
+    }
+}
+
+/// Why the config could not be used. The terminal still starts with
+/// defaults and prints this message at the top of the screen.
+#[derive(Debug)]
+pub struct ConfigError {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.path.display(), self.message)
+    }
+}
+
+pub fn parse(text: &str) -> Result<Config, String> {
+    let cfg: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+    if !(4.0..=96.0).contains(&cfg.font_size) {
+        return Err(format!(
+            "font_size {} is out of range (4 to 96)",
+            cfg.font_size
+        ));
+    }
+    Ok(cfg)
+}
+
+/// `%APPDATA%\mittens\config.toml` on Windows, `~/.config/mittens/config.toml` elsewhere.
+pub fn default_path() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("mittens").join("config.toml"))
+}
+
+/// Load the config. Never fails: problems are returned next to the defaults.
+pub fn load(path: Option<&Path>) -> (Config, Option<ConfigError>) {
+    let Some(path) = path.map(Path::to_path_buf).or_else(default_path) else {
+        return (Config::default(), None);
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => match parse(&text) {
+            Ok(cfg) => (cfg, None),
+            Err(message) => (Config::default(), Some(ConfigError { path, message })),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // First launch: drop the template so there is something to edit.
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&path, DEFAULT_CONFIG);
+            (Config::default(), None)
+        }
+        Err(e) => (
+            Config::default(),
+            Some(ConfigError {
+                path,
+                message: e.to_string(),
+            }),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_matches_defaults() {
+        assert_eq!(parse(DEFAULT_CONFIG).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn empty_file_is_all_defaults() {
+        assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn partial_file_overrides_only_given_fields() {
+        let cfg =
+            parse("shell = \"pwsh\"\nfont_size = 14\n[colors]\nbackground = \"#000000\"").unwrap();
+        assert_eq!(cfg.shell, "pwsh");
+        assert_eq!(cfg.font_size, 14.0);
+        assert_eq!(cfg.colors.background, Hex { r: 0, g: 0, b: 0 });
+        assert_eq!(cfg.colors.foreground, ColorsConfig::default().foreground);
+    }
+
+    #[test]
+    fn bad_values_are_reported() {
+        assert!(parse("font_size = 500").unwrap_err().contains("font_size"));
+        assert!(
+            parse("[colors]\ncursor = \"red\"")
+                .unwrap_err()
+                .contains("not a color")
+        );
+        assert!(parse("typo_field = 1").is_err());
+        assert!(parse("cursor_style = \"triangle\"").is_err());
+        assert!(parse("renderer = \"vulkan\"").is_err());
+    }
+
+    #[test]
+    fn renderer_choice() {
+        assert_eq!(
+            parse("renderer = \"gdi\"").unwrap().renderer,
+            RendererChoice::Gdi
+        );
+        assert_eq!("GPU".parse(), Ok(RendererChoice::Gpu));
+        assert!("opengl".parse::<RendererChoice>().is_err());
+    }
+
+    #[test]
+    fn missing_file_writes_template() {
+        let dir = std::env::temp_dir().join(format!("mittens-test-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (cfg, err) = load(Some(&path));
+        assert!(err.is_none());
+        assert_eq!(cfg, Config::default());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

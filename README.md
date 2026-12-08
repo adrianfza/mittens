@@ -68,6 +68,27 @@ defaults and shows the error at the top of the window.
 Your config file from an earlier version keeps working. New options use their
 defaults until you add them.
 
+## Icons, symbols and borders
+
+nvim file trees, statuslines and prompts need three things, and mittens does
+all of them without you installing anything:
+
+- **Icons (Nerd Font).** mittens carries Symbols Nerd Font inside the exe
+  (see `assets/fonts/LICENSE.md`), so file icons, git symbols and powerline
+  glyphs show up with any font, Cascadia Mono included. Like kitty, an icon
+  followed by a space gets two cells (the "icon, space, name" layout of
+  nvim-tree); an icon with no space after it is shrunk to fit its cell.
+- **Other symbols.** Characters your font doesn't have (checkmarks, emoji,
+  Chinese, Japanese, Korean) come from Segoe UI Symbol, Segoe UI Emoji and the
+  CJK fonts of Windows, found by reading each font's character map. To put
+  your own font first, for example a patched Nerd Font, add
+  `fallback_fonts = ["Cascadia Code NF"]` to the config. Emoji are drawn in one
+  color for now; color emoji come with DirectWrite later.
+- **Lines and blocks.** Box drawing (`─ │ ┌ ╔ ╭`), blocks (`▀ █ ░`), braille,
+  sextants and the powerline arrows and half circles are drawn by mittens
+  itself to fill the cell exactly. Window borders, tree guides and statusline
+  arrows meet pixel for pixel, with no gaps between rows.
+
 ## Renderer
 
 mittens draws with the GPU (Direct3D 11) by default and falls back to GDI on its
@@ -106,16 +127,52 @@ If the title is cut off, make the window wider.
 and tell me your GPU. Compiled shaders are cached in `%LOCALAPPDATA%\mittens`;
 deleting that folder is always safe.
 
+## Splits and tabs
+
+Split a window into panes like kitty's `splits` layout, and keep several
+tabs. Every pane runs its own shell. The lines between panes are drawn with
+box-drawing characters, so they line up with the text grid exactly. The line next
+to the focused pane has the cursor's color, and text in the other panes is
+dimmed a little (`inactive_pane_dim` in the config; 0 turns it off).
+
+The tab bar shows up when there is more than one tab. `tab_bar = "always"` or
+`"never"` in the config changes that. To switch it while mittens is running,
+bind `toggle_tab_bar` to a key in `[keys]`.
+
+With the mouse: click a pane to focus it, drag a line to resize, click a tab
+to switch to it, middle-click a tab to close it. The mouse wheel scrolls the
+pane under the pointer, focused or not.
+
 ## Shortcuts
+
+All of them can be changed in the `[keys]` table of the config file, e.g.
+`"ctrl+shift+t" = "new_tab"`; `"ctrl+shift+d" = "none"` turns one off.
 
 | Keys | Action |
 |---|---|
+| Ctrl+Shift+D, Alt+Shift+= | Split right |
+| Ctrl+Shift+E, Alt+Shift+- | Split down |
+| Ctrl+Shift+Enter | Split across the pane's longer side |
+| Ctrl+Shift+Arrows | Focus the pane in that direction |
+| Ctrl+Shift+[ / ] | Previous / next pane |
+| Ctrl+Shift+Alt+Arrows | Resize the pane |
+| Ctrl+Shift+Z | Zoom the pane to fill the tab (again to undo) |
+| Ctrl+Shift+W | Close the pane (the last pane closes the tab) |
+| Ctrl+Shift+T | New tab |
+| Ctrl+Shift+Q | Close the tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Alt+1 … Alt+9, Ctrl+Shift+1 … 9 | Go to tab 1 … 9 (9 = the last tab) |
+| Ctrl+Shift+PageUp / PageDown | Move the tab left / right |
 | Ctrl+Shift+V, Shift+Insert | Paste |
 | Ctrl+= / Ctrl+- / Ctrl+0 | Bigger / smaller / reset font |
 | Shift+PageUp / PageDown | Scroll back a page |
 | Mouse wheel | Scroll back (in less/vim it sends arrow keys) |
 
 Ctrl+V is deliberately **not** paste: Neovim needs it for visual block mode.
+Alt+1…9 switch tabs; if a program of yours needs those keys, turn them off in `[keys]`.
+Ctrl+Alt (AltGr on many keyboard layouts) is never used as a shortcut.
+
+New panes and tabs start in the folder mittens was started from.
 
 ## Command line
 
@@ -127,6 +184,7 @@ mittens --log                 record all shell input/output to %TEMP%\mittens.lo
 mittens --config <file>       use a different config file
 mittens --renderer <name>     gpu, gdi or auto
 mittens --replay <file>       show a file of raw terminal output instead of a shell (testing)
+mittens --commands <list>     run commands at startup, e.g. split_right,split_down,new_tab
 ```
 
 ## How it's built
@@ -140,11 +198,18 @@ src/
   term.rs      terminal state (alacritty_terminal does the VT parsing)
   theme.rs     color palette and color resolution
   keys.rs      keyboard → escape sequences
+  keymap.rs    shortcuts: which key runs which command (config [keys])
+  layout.rs    the tree of split panes: sizes, focus movement, resizing
+  chrome.rs    the lines between panes and the tab bar, drawn as text
+  cmap.rs      reads which characters a font has (TrueType cmap)
+  boxdraw.rs   pixel-exact box drawing, blocks, braille, powerline
   win/
     app.rs     window, message loop, input, startup order
     pty.rs     ConPTY (via portable-pty): runs the shell
-    fonts.rs   picks and measures the font (shared by both renderers)
-    render.rs  chooses GPU or GDI, recovers if the GPU is reset
+    fonts.rs   picks and measures the font, finds fallback fonts (shared by both renderers)
+    glyph.rs   draws one character: box drawing, text or fallback icon (shared)
+    render.rs  chooses GPU or GDI, recovers if the GPU is reset; the Scene of panes to draw
+    tabs.rs    tabs and the panes in them
     gpu.rs     Direct3D 11 renderer: glyph atlas, the whole screen in one draw call
     gdi.rs     GDI fallback renderer
 ```
@@ -167,16 +232,18 @@ Why it's fast:
 - The release build uses LTO, `panic = "abort"`, a statically linked CRT and a
   stripped binary.
 
-`cargo test` runs the platform-independent tests (config, colors, keys, shell
-detection, terminal parsing) on any OS.
+`cargo test` runs the platform-independent tests (config, colors, keys, shortcuts,
+split layout, dividers and tab bar, box drawing, shell detection, terminal
+parsing) on any OS.
 
 ## Roadmap
 
 - [x] **M0**: window + ConPTY + shell, VT emulation, colors, scrollback, paste, zoom
 - [x] **M1**: Direct3D 11 renderer (GPU glyph atlas, one draw call per frame, undercurl)
-- [ ] **M1.5**: DirectWrite glyphs (color emoji, font fallback for Nerd Font icons and CJK)
+- [x] **M1.5a**: font fallback (Nerd Font icons built in, symbols, CJK), pixel-exact box drawing and powerline
+- [ ] **M1.5b**: DirectWrite color emoji
+- [x] **M3**: splits and tabs (kitty-style `splits` layout), shortcuts you can change
 - [ ] **M2**: cursor trail (kitty's smear), smooth scrolling, mouse selection + copy, mouse reporting
-- [ ] **M3**: splits and tabs, kitty-style layouts
 - [ ] **M4**: frameless window, themes, live config reload, shell profiles
 - [ ] **M5**: installer (Inno Setup) with a shell picker that sets up MSYS2 and zsh
 - [ ] **M6**: kitty keyboard and graphics protocols

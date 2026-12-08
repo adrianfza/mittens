@@ -22,7 +22,7 @@ fn rgb(h: Hex) -> Rgb {
 }
 
 /// Blend `a` toward `b`. `t = 0` gives `a`, `t = 1` gives `b`.
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Rgb {
         r: m(a.r, b.r),

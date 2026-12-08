@@ -4,9 +4,14 @@
 // On other platforms only the tests use most of this code.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod boxdraw;
+mod chrome;
 mod cli;
+mod cmap;
 mod config;
+mod keymap;
 mod keys;
+mod layout;
 mod shell;
 mod term;
 mod theme;

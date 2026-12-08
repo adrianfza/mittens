@@ -17,6 +17,8 @@ Usage: mittens [options]
       --log                record everything sent to/from the shell in %TEMP%\\mittens.log
       --replay <file>      show a file of raw terminal output instead of starting a
                            shell (for testing how things are drawn)
+      --commands <list>    run these commands at startup, comma separated, like
+                           split_right,split_down,new_tab (see [keys] in the config)
   -h, --help               show this help
   -V, --version            show the version
 ";
@@ -30,6 +32,7 @@ pub struct Args {
     pub bench: bool,
     pub log: bool,
     pub replay: Option<PathBuf>,
+    pub commands: Vec<String>,
     pub help: bool,
     pub version: bool,
 }
@@ -57,6 +60,13 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--bench" => out.bench = true,
             "--log" => out.log = true,
             "--replay" => out.replay = Some(PathBuf::from(value("--replay")?)),
+            "--commands" => {
+                out.commands = value("--commands")?
+                    .split(',')
+                    .map(|c| c.trim().to_string())
+                    .filter(|c| !c.is_empty())
+                    .collect();
+            }
             "-h" | "--help" => out.help = true,
             "-V" | "--version" => out.version = true,
             other => return Err(format!("unknown option: {other} (try --help)")),
@@ -89,6 +99,12 @@ mod tests {
         assert_eq!(
             p(&["--replay", "x.ans"]).unwrap().replay,
             Some(PathBuf::from("x.ans"))
+        );
+        assert_eq!(
+            p(&["--commands", "split_right, new_tab,"])
+                .unwrap()
+                .commands,
+            vec!["split_right".to_string(), "new_tab".to_string()]
         );
         assert_eq!(
             p(&["-r", "gdi"]).unwrap().renderer,

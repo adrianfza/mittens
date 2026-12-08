@@ -28,6 +28,10 @@ msys2_root = 'C:\msys64'
 msystem = "UCRT64"
 
 font_family = "Cascadia Mono"
+# Fonts tried, in order, for characters font_family doesn't have. Icons
+# (Nerd Font) and symbols already work: mittens carries its own icon font and
+# also looks in Segoe UI Symbol, Segoe UI Emoji and the CJK fonts of Windows.
+# fallback_fonts = ["Cascadia Code NF"]
 font_size = 12.0        # points
 padding = 6             # pixels around the text
 columns = 110           # starting window size, in cells
@@ -38,6 +42,14 @@ scrollback = 10000      # lines kept above the screen
 cursor_style = "block"
 
 dark_title_bar = true
+
+# The tab bar at the top: "auto" shows it when there are two or more tabs.
+# "always" or "never" to force it.
+tab_bar = "auto"
+
+# How much text in panes you are not typing in fades toward the background,
+# from 0 (no fade) to 1 (invisible).
+inactive_pane_dim = 0.25
 
 # "auto" draws with the GPU (Direct3D 11) and falls back to GDI if that fails.
 # "gpu" or "gdi" forces one.
@@ -53,6 +65,20 @@ palette = [
   "#1d2027", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",
   "#5c6370", "#ef8189", "#a9d48a", "#f0d08f", "#7cc0f7", "#d68ef0", "#6fcbd6", "#ffffff",
 ]
+
+# Keyboard shortcuts. Only the ones you want to change need to be here;
+# "none" turns a default off. Defaults:
+#   ctrl+shift+t new tab           ctrl+shift+w close pane   ctrl+shift+q close tab
+#   ctrl+shift+d split right       ctrl+shift+e split down   ctrl+shift+enter split the longer way
+#   ctrl+shift+arrows move focus   ctrl+shift+alt+arrows resize pane
+#   ctrl+shift+z zoom pane         ctrl+tab / ctrl+shift+tab switch tab   alt+1..9 go to tab
+# Commands: new_tab close_pane close_tab split_right split_down split_auto
+#   focus_left/right/up/down next_pane prev_pane resize_left/right/up/down
+#   toggle_zoom next_tab prev_tab tab_1..tab_9 move_tab_left move_tab_right
+#   copy paste font_bigger font_smaller font_reset scroll_page_up scroll_page_down
+#   toggle_tab_bar
+[keys]
+# "ctrl+shift+t" = "new_tab"
 "##;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -63,6 +89,7 @@ pub struct Config {
     pub msys2_root: PathBuf,
     pub msystem: String,
     pub font_family: String,
+    pub fallback_fonts: Vec<String>,
     pub font_size: f32,
     pub padding: u32,
     pub columns: u16,
@@ -70,8 +97,11 @@ pub struct Config {
     pub scrollback: usize,
     pub cursor_style: CursorStyle,
     pub dark_title_bar: bool,
+    pub tab_bar: TabBarMode,
+    pub inactive_pane_dim: f32,
     pub renderer: RendererChoice,
     pub colors: ColorsConfig,
+    pub keys: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Config {
@@ -82,6 +112,7 @@ impl Default for Config {
             msys2_root: PathBuf::from(r"C:\msys64"),
             msystem: "UCRT64".into(),
             font_family: "Cascadia Mono".into(),
+            fallback_fonts: Vec::new(),
             font_size: 12.0,
             padding: 6,
             columns: 110,
@@ -89,8 +120,11 @@ impl Default for Config {
             scrollback: 10_000,
             cursor_style: CursorStyle::Block,
             dark_title_bar: true,
+            tab_bar: TabBarMode::Auto,
+            inactive_pane_dim: 0.25,
             renderer: RendererChoice::Auto,
             colors: ColorsConfig::default(),
+            keys: Default::default(),
         }
     }
 }
@@ -101,6 +135,14 @@ pub enum CursorStyle {
     Block,
     Beam,
     Underline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TabBarMode {
+    Auto,
+    Always,
+    Never,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -263,6 +305,13 @@ mod tests {
     #[test]
     fn template_matches_defaults() {
         assert_eq!(parse(DEFAULT_CONFIG).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn fallback_fonts_are_a_list() {
+        let cfg = parse("fallback_fonts = [\"Segoe UI Symbol\", \"MS Gothic\"]").unwrap();
+        assert_eq!(cfg.fallback_fonts, ["Segoe UI Symbol", "MS Gothic"]);
+        assert!(parse("fallback_fonts = \"Segoe UI Symbol\"").is_err());
     }
 
     #[test]

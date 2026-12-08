@@ -12,11 +12,12 @@
 //! meantime and this one takes over when it's ready (see `app.rs`).
 
 use super::fonts::{Fonts, style_of, wide};
+use super::glyph::{Rasterizer, cells_for};
+use super::render::{PaneView, Scene, fade};
 use crate::theme::Theme;
-use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::term::RenderableContent;
 use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::{RenderableContent, Term};
 use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
 use std::collections::HashMap;
 use std::ffi::{CStr, c_void};
@@ -548,102 +549,6 @@ impl Hasher for KeyHasher {
     }
 }
 
-/// A GDI bitmap that glyphs are drawn into before they're copied to the atlas.
-struct Raster {
-    dc: gdi::HDC,
-    bitmap: gdi::HBITMAP,
-    old: gdi::HGDIOBJ,
-    bits: *mut u32,
-    w: i32,
-    h: i32,
-    /// Room on the left for glyphs that overhang their cell (italics, some icons).
-    margin: i32,
-}
-
-impl Raster {
-    fn new(fonts: &Fonts) -> Result<Raster, String> {
-        let margin = fonts.cell_w;
-        // Room for a double-width glyph plus overhang on both sides.
-        let (w, h) = (fonts.cell_w * 2 + margin * 2, fonts.cell_h);
-        unsafe {
-            let dc = gdi::CreateCompatibleDC(null_mut());
-            let mut info: gdi::BITMAPINFO = std::mem::zeroed();
-            info.bmiHeader = gdi::BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<gdi::BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top-down rows
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: gdi::BI_RGB,
-                ..std::mem::zeroed()
-            };
-            let mut bits = null_mut();
-            let bitmap =
-                gdi::CreateDIBSection(dc, &info, gdi::DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bitmap.is_null() || bits.is_null() {
-                gdi::DeleteDC(dc);
-                return Err("could not create the glyph bitmap".into());
-            }
-            let old = gdi::SelectObject(dc, bitmap);
-            gdi::SetTextColor(dc, 0x00ff_ffff);
-            gdi::SetBkMode(dc, gdi::TRANSPARENT as i32);
-            Ok(Raster {
-                dc,
-                bitmap,
-                old,
-                bits: bits as *mut u32,
-                w,
-                h,
-                margin,
-            })
-        }
-    }
-
-    /// Draw `text` white on black. Returns the columns that got ink, if any.
-    fn draw(&mut self, text: &[u16], dx: &[i32], font: gdi::HFONT) -> Option<(i32, i32)> {
-        let n = (self.w * self.h) as usize;
-        unsafe {
-            std::ptr::write_bytes(self.bits, 0, n);
-            gdi::SelectObject(self.dc, font);
-            gdi::ExtTextOutW(
-                self.dc,
-                self.margin,
-                0,
-                0,
-                null(),
-                text.as_ptr(),
-                text.len() as u32,
-                dx.as_ptr(),
-            );
-            // Let go of the font so `Fonts` can delete it later.
-            gdi::SelectObject(self.dc, gdi::GetStockObject(gdi::SYSTEM_FONT));
-            gdi::GdiFlush();
-        }
-        // SAFETY: the DIB section is w*h pixels and lives as long as self.
-        let px = unsafe { std::slice::from_raw_parts(self.bits, n) };
-        let (mut left, mut right) = (i32::MAX, -1);
-        for row in px.chunks_exact(self.w as usize) {
-            for (x, &p) in row.iter().enumerate() {
-                if p & 0x00ff_ffff != 0 {
-                    left = left.min(x as i32);
-                    right = right.max(x as i32);
-                }
-            }
-        }
-        (right >= 0).then_some((left, right + 1))
-    }
-}
-
-impl Drop for Raster {
-    fn drop(&mut self) {
-        unsafe {
-            gdi::SelectObject(self.dc, self.old);
-            gdi::DeleteObject(self.bitmap);
-            gdi::DeleteDC(self.dc);
-        }
-    }
-}
-
 struct Atlas {
     texture: ID3D11Texture2D,
     srv: ID3D11ShaderResourceView,
@@ -655,12 +560,10 @@ struct Atlas {
     clusters: HashMap<(String, u8), Glyph>,
     /// `Fonts::generation` the glyphs were made with.
     generation: u32,
-    raster: Raster,
+    raster: Rasterizer,
     cell_h: u32,
     /// Ran out of room during this frame.
     full: bool,
-    text: Vec<u16>,
-    dx: Vec<i32>,
 }
 
 impl Atlas {
@@ -699,11 +602,9 @@ impl Atlas {
                 chars: HashMap::default(),
                 clusters: HashMap::new(),
                 generation: fonts.generation,
-                raster: Raster::new(fonts)?,
+                raster: Rasterizer::new(fonts)?,
                 cell_h: fonts.cell_h as u32,
                 full: false,
-                text: Vec::with_capacity(8),
-                dx: Vec::with_capacity(8),
             })
         }
     }
@@ -720,7 +621,7 @@ impl Atlas {
     /// New fonts (zoom or DPI change): start over with the new cell size.
     fn set_fonts(&mut self, fonts: &Fonts) -> Result<(), String> {
         self.clear();
-        self.raster = Raster::new(fonts)?;
+        self.raster = Rasterizer::new(fonts)?;
         self.cell_h = fonts.cell_h as u32;
         self.generation = fonts.generation;
         Ok(())
@@ -733,14 +634,14 @@ impl Atlas {
         c: char,
         extra: &[char],
         style: usize,
-        width: i32,
+        cells: i32,
     ) -> Glyph {
         if extra.is_empty() {
-            let key = c as u64 | (style as u64) << 32 | ((width == 2) as u64) << 34;
+            let key = c as u64 | (style as u64) << 32 | ((cells == 2) as u64) << 34;
             if let Some(g) = self.chars.get(&key) {
                 return *g;
             }
-            match self.make(ctx, fonts, std::iter::once(c), style, width) {
+            match self.make(ctx, fonts, c, extra, style, cells) {
                 Some(g) => {
                     self.chars.insert(key, g);
                     g
@@ -751,12 +652,11 @@ impl Atlas {
             let mut s = String::with_capacity(8);
             s.push(c);
             s.extend(extra);
-            let key = (s, (style as u8) | ((width == 2) as u8) << 2);
+            let key = (s, (style as u8) | ((cells == 2) as u8) << 2);
             if let Some(g) = self.clusters.get(&key) {
                 return *g;
             }
-            let chars = std::iter::once(c).chain(extra.iter().copied());
-            match self.make(ctx, fonts, chars, style, width) {
+            match self.make(ctx, fonts, c, extra, style, cells) {
                 Some(g) => {
                     self.clusters.insert(key, g);
                     g
@@ -771,28 +671,15 @@ impl Atlas {
         &mut self,
         ctx: &ID3D11DeviceContext,
         fonts: &Fonts,
-        chars: impl Iterator<Item = char>,
+        c: char,
+        extra: &[char],
         style: usize,
-        width: i32,
+        cells: i32,
     ) -> Option<Glyph> {
-        self.text.clear();
-        self.dx.clear();
-        for (i, c) in chars.enumerate() {
-            let mut units = [0u16; 2];
-            for (j, u) in c.encode_utf16(&mut units).iter().enumerate() {
-                self.text.push(*u);
-                // The first character takes the cell's width; combining marks take none.
-                self.dx.push(if i == 0 && j == 0 {
-                    width * fonts.cell_w
-                } else {
-                    0
-                });
-            }
-        }
-        let Some((left, right)) = self.raster.draw(&self.text, &self.dx, fonts.fonts[style]) else {
+        let Some(ink) = self.raster.render(fonts, c, extra, style, cells) else {
             return Some(NO_INK);
         };
-        let w = (right - left) as u32;
+        let w = ink.width as u32;
         if self.x + w > ATLAS {
             self.x = 0;
             self.y += self.cell_h;
@@ -812,19 +699,19 @@ impl Atlas {
             back: 1,
         };
         unsafe {
-            // SAFETY: the source starts `left` pixels into each row of the DIB
-            // and `w` pixels fit within the row.
+            // SAFETY: the source starts at the glyph's first column and row in
+            // the rasterizer's bitmap, and `w` pixels by `cell_h` rows fit inside it.
             ctx.UpdateSubresource(
                 &self.texture,
                 0,
                 Some(&dst),
-                self.raster.bits.add(left as usize) as *const c_void,
-                self.raster.w as u32 * 4,
+                self.raster.pixels(&ink) as *const c_void,
+                self.raster.stride(),
                 0,
             );
         }
         Some(Glyph {
-            x: (left - self.raster.margin) as i16,
+            x: ink.x as i16,
             w: w as u16,
             u: u as u16,
             v: v as u16,
@@ -990,17 +877,25 @@ impl Gpu {
         Ok(())
     }
 
-    /// Turn the visible screen into instances (`self.all`). Returns the background color.
-    fn build<T: EventListener>(
-        &mut self,
-        fonts: &Fonts,
-        term: &Term<T>,
-        theme: &Theme,
-        focused: bool,
-    ) -> Rgb {
+    /// Turn the scene into instances (`self.all`).
+    fn build(&mut self, fonts: &Fonts, scene: &Scene, theme: &Theme) {
         self.under.clear();
         self.glyphs.clear();
         self.over.clear();
+        for view in &scene.panes {
+            self.build_pane(fonts, view, theme, scene.bg);
+        }
+        self.all.clear();
+        self.all.extend_from_slice(&self.under);
+        self.all.extend_from_slice(&self.glyphs);
+        self.all.extend_from_slice(&self.over);
+    }
+
+    /// Add one pane's cells to the instance lists. `window_bg` is what the
+    /// window is cleared to.
+    fn build_pane(&mut self, fonts: &Fonts, view: &PaneView, theme: &Theme, window_bg: Rgb) {
+        let term = view.term;
+        let focused = view.focused;
         let RenderableContent {
             display_iter,
             cursor,
@@ -1009,7 +904,17 @@ impl Gpu {
             ..
         } = term.renderable_content();
         let default_bg = theme.background(colors);
-        let (cw, ch, pad) = (fonts.cell_w, fonts.cell_h, fonts.pad);
+        let (cw, ch) = (fonts.cell_w, fonts.cell_h);
+        let (ox, oy) = view.origin;
+        if default_bg != window_bg {
+            // This program changed its background color: paint the whole pane with it.
+            let (cols, rows) = (
+                term.grid().columns() as i32,
+                term.grid().screen_lines() as i32,
+            );
+            self.under
+                .push(solid(ox, oy, cols * cw, rows * ch, default_bg));
+        }
         let thick = fonts.line_thickness();
         let underline_y = fonts.ascent + 1;
 
@@ -1030,8 +935,9 @@ impl Gpu {
             } else {
                 1
             };
-            let (x, y, w) = (pad + col * cw, pad + row * ch, width * cw);
+            let (x, y, w) = (ox + col * cw, oy + row * ch, width * cw);
             let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, flags, colors);
+            let fg = fade(fg, bg, view.dim);
 
             // Background: extend the previous rectangle when it's the same color.
             if bg != default_bg {
@@ -1051,9 +957,10 @@ impl Gpu {
             let extra = cell.zerowidth().unwrap_or(&[]);
             if (cell.c != ' ' && cell.c != '\0') || !extra.is_empty() {
                 let c = if cell.c == '\0' { ' ' } else { cell.c };
+                let cells = cells_for(term, indexed.point, c, width);
                 let g = self
                     .atlas
-                    .glyph(&self.dev.ctx, fonts, c, extra, style_of(flags), width);
+                    .glyph(&self.dev.ctx, fonts, c, extra, style_of(flags), cells);
                 if g.w > 0 {
                     // Text under a block cursor takes the background color.
                     let color = if block_cursor && row == cursor_row && col == cursor_col {
@@ -1121,7 +1028,7 @@ impl Gpu {
             } else {
                 1
             };
-            let (x, y, w) = (pad + cursor_col * cw, pad + cursor_row * ch, width * cw);
+            let (x, y, w) = (ox + cursor_col * cw, oy + cursor_row * ch, width * cw);
             let color = theme.cursor_color(colors);
             let bar = fonts.scale(2.0).max(1);
             let shape = if focused {
@@ -1143,24 +1050,17 @@ impl Gpu {
                 }
             }
         }
-
-        self.all.clear();
-        self.all.extend_from_slice(&self.under);
-        self.all.extend_from_slice(&self.glyphs);
-        self.all.extend_from_slice(&self.over);
-        default_bg
     }
 
     /// Draw a frame. An error means the GPU was lost (driver update, reset)
     /// and the renderer should be recreated.
-    pub fn draw<T: EventListener>(
+    pub fn draw(
         &mut self,
         fonts: &Fonts,
         w: i32,
         h: i32,
-        term: &Term<T>,
+        scene: &Scene,
         theme: &Theme,
-        focused: bool,
     ) -> Result<(), String> {
         if w <= 0 || h <= 0 {
             return Ok(());
@@ -1169,11 +1069,12 @@ impl Gpu {
         if self.atlas.generation != fonts.generation {
             self.atlas.set_fonts(fonts)?;
         }
-        let mut bg = self.build(fonts, term, theme, focused);
+        let bg = scene.bg;
+        self.build(fonts, scene, theme);
         if self.atlas.full {
             // More different glyphs than fit: start the atlas over with just this screen's.
             self.atlas.clear();
-            bg = self.build(fonts, term, theme, focused);
+            self.build(fonts, scene, theme);
         }
         self.upload()?;
 

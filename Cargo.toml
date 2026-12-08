@@ -6,6 +6,7 @@ description = "A light, instant terminal for Windows"
 
 [dependencies]
 alacritty_terminal = "0.26"
+unicode-width = "0.2"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 

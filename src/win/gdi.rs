@@ -5,12 +5,15 @@
 //! old drivers) or when `renderer = "gdi"` is set.
 
 use super::fonts::{Fonts, style_of};
+use super::glyph::{Rasterizer, cells_for};
+use super::render::{PaneView, Scene, fade};
 use crate::theme::Theme;
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{RenderableContent, Term};
 use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
+use std::collections::HashMap;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{COLORREF, RECT};
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -32,14 +35,41 @@ struct Run {
     blank: bool,
 }
 
+/// A character drawn by `glyph` instead of as text (icons, box drawing),
+/// waiting until the text is down so it can overhang its neighbors.
+struct Special {
+    x: i32,
+    y: i32,
+    c: char,
+    style: usize,
+    cells: i32,
+    fg: Rgb,
+}
+
+/// A rendered special glyph: per-channel coverage, `w` x one cell.
+struct Cached {
+    x: i32,
+    w: i32,
+    px: Vec<u32>,
+}
+
 pub struct Gdi {
     mem_dc: HDC,
     bitmap: HBITMAP,
     old_bitmap: HGDIOBJ,
+    /// The back buffer's pixels (a DIB section, so special glyphs can be blended in).
+    bits: *mut u32,
     buf_w: i32,
     buf_h: i32,
     text: Vec<u16>,
     dx: Vec<i32>,
+    raster: Option<Rasterizer>,
+    /// `Fonts::generation` that `raster` and `cache` were made for.
+    generation: u32,
+    cache: HashMap<(char, u8, u8), Option<Cached>>,
+    pending: Vec<Special>,
+    /// Where the pane being drawn starts, in pixels.
+    origin: (i32, i32),
 }
 
 impl Gdi {
@@ -48,14 +78,21 @@ impl Gdi {
             mem_dc: unsafe { CreateCompatibleDC(null_mut()) },
             bitmap: null_mut(),
             old_bitmap: null_mut(),
+            bits: null_mut(),
             buf_w: 0,
             buf_h: 0,
             text: Vec::with_capacity(512),
             dx: Vec::with_capacity(512),
+            raster: None,
+            generation: 0,
+            cache: HashMap::new(),
+            pending: Vec::new(),
+            origin: (0, 0),
         }
     }
 
     fn ensure_buffer(&mut self, window_dc: HDC, w: i32, h: i32) {
+        let (w, h) = (w.max(1), h.max(1));
         if !self.bitmap.is_null() && w <= self.buf_w && h <= self.buf_h {
             return;
         }
@@ -64,8 +101,22 @@ impl Gdi {
                 SelectObject(self.mem_dc, self.old_bitmap);
                 DeleteObject(self.bitmap);
             }
-            // Must be compatible with the window DC; the memory DC would give a 1-bit bitmap.
-            self.bitmap = CreateCompatibleBitmap(window_dc, w.max(1), h.max(1));
+            // A DIB section: GDI draws into it like any bitmap, and its pixels
+            // are in memory for the glyphs that are blended in by hand.
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down rows
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            let mut bits = null_mut();
+            self.bitmap =
+                CreateDIBSection(window_dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            self.bits = bits as *mut u32;
             self.old_bitmap = SelectObject(self.mem_dc, self.bitmap);
         }
         self.buf_w = w;
@@ -115,7 +166,13 @@ impl Gdi {
             self.dx.clear();
             return;
         }
-        let rect = cell_rect(fonts, run.row, run.start_col, run.next_col - run.start_col);
+        let rect = cell_rect(
+            fonts,
+            self.origin,
+            run.row,
+            run.start_col,
+            run.next_col - run.start_col,
+        );
         if run.blank {
             self.fill(&rect, run.bg);
             self.text.clear();
@@ -144,19 +201,45 @@ impl Gdi {
         }
     }
 
-    /// Render the visible part of `term` and copy it to `window_dc`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw<T: EventListener>(
+    /// Render the scene and copy it to `window_dc`.
+    pub fn draw(
         &mut self,
         fonts: &Fonts,
         window_dc: HDC,
         w: i32,
         h: i32,
-        term: &Term<T>,
+        scene: &Scene,
         theme: &Theme,
-        focused: bool,
     ) {
         self.ensure_buffer(window_dc, w, h);
+        let all = RECT {
+            left: 0,
+            top: 0,
+            right: w,
+            bottom: h,
+        };
+        self.fill(&all, scene.bg);
+        for view in &scene.panes {
+            self.draw_pane(fonts, view, theme, scene.bg, (w, h));
+        }
+        unsafe {
+            BitBlt(window_dc, 0, 0, w, h, self.mem_dc, 0, 0, SRCCOPY);
+            // Let go of the font so `Fonts` can delete it when the size changes.
+            SelectObject(self.mem_dc, GetStockObject(SYSTEM_FONT));
+        }
+    }
+
+    fn draw_pane(
+        &mut self,
+        fonts: &Fonts,
+        view: &PaneView,
+        theme: &Theme,
+        window_bg: Rgb,
+        (w, h): (i32, i32),
+    ) {
+        let term = view.term;
+        let focused = view.focused;
+        self.origin = view.origin;
         let RenderableContent {
             display_iter,
             cursor,
@@ -165,13 +248,20 @@ impl Gdi {
             ..
         } = term.renderable_content();
         let default_bg = theme.background(colors);
-        let all = RECT {
-            left: 0,
-            top: 0,
-            right: w,
-            bottom: h,
-        };
-        self.fill(&all, default_bg);
+        if default_bg != window_bg {
+            // This program changed its background color: paint the whole pane with it.
+            let (cols, rows) = (
+                term.grid().columns() as i32,
+                term.grid().screen_lines() as i32,
+            );
+            let rect = RECT {
+                left: view.origin.0,
+                top: view.origin.1,
+                right: view.origin.0 + cols * fonts.cell_w,
+                bottom: view.origin.1 + rows * fonts.cell_h,
+            };
+            self.fill(&rect, default_bg);
+        }
         unsafe { SetBkMode(self.mem_dc, OPAQUE as i32) };
 
         let mut run: Option<Run> = None;
@@ -189,10 +279,24 @@ impl Gdi {
                 1
             };
             let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, flags, colors);
+            let fg = fade(fg, bg, view.dim);
             let font = style_of(flags);
             let underline = flags.intersects(Flags::ALL_UNDERLINES);
             let strike = flags.contains(Flags::STRIKEOUT);
-            let blank = cell.c == ' ' || cell.c == '\0';
+            let special = cell.c > ' ' && cell.zerowidth().is_none() && fonts.is_special(cell.c);
+            if special {
+                self.pending.push(Special {
+                    x: view.origin.0 + col * fonts.cell_w,
+                    y: view.origin.1 + row * fonts.cell_h,
+                    c: cell.c,
+                    style: font,
+                    cells: cells_for(term, indexed.point, cell.c, width),
+                    fg,
+                });
+            }
+            // Special cells only get their background and lines here; the
+            // glyph itself is blended in afterwards.
+            let blank = cell.c == ' ' || cell.c == '\0' || special;
 
             let continues = run.as_ref().is_some_and(|r| {
                 r.row == row
@@ -227,7 +331,11 @@ impl Gdi {
                 r.blank = false;
             }
             self.push_char(
-                if cell.c == '\0' { ' ' } else { cell.c },
+                if cell.c == '\0' || special {
+                    ' '
+                } else {
+                    cell.c
+                },
                 width * fonts.cell_w,
             );
             if let Some(extra) = cell.zerowidth() {
@@ -240,6 +348,7 @@ impl Gdi {
         if let Some(r) = run.take() {
             self.flush(fonts, &r, default_bg);
         }
+        self.draw_specials(fonts, w, h);
 
         self.draw_cursor(
             fonts,
@@ -250,12 +359,52 @@ impl Gdi {
             theme,
             focused,
         );
+    }
 
-        unsafe {
-            BitBlt(window_dc, 0, 0, w, h, self.mem_dc, 0, 0, SRCCOPY);
-            // Let go of the font so `Fonts` can delete it when the size changes.
-            SelectObject(self.mem_dc, GetStockObject(SYSTEM_FONT));
+    /// Draws the waiting special glyphs into the back buffer (`w` x `h` visible).
+    fn draw_specials(&mut self, fonts: &Fonts, w: i32, h: i32) {
+        if self.pending.is_empty() || self.bits.is_null() {
+            self.pending.clear();
+            return;
         }
+        if self.generation != fonts.generation || self.raster.is_none() {
+            self.generation = fonts.generation;
+            self.cache.clear();
+            self.raster = Rasterizer::new(fonts).ok();
+        }
+        if self.cache.len() > 8192 {
+            self.cache.clear();
+        }
+        // Everything GDI drew so far has to be in memory before we touch it.
+        unsafe { GdiFlush() };
+        let pending = std::mem::take(&mut self.pending);
+        for sp in &pending {
+            let key = (sp.c, sp.style as u8, sp.cells as u8);
+            if !self.cache.contains_key(&key) {
+                let rendered = self.raster.as_mut().and_then(|r| {
+                    let ink = r.render(fonts, sp.c, &[], sp.style, sp.cells)?;
+                    Some(Cached {
+                        x: ink.x,
+                        w: ink.width,
+                        px: r.copy_out(&ink),
+                    })
+                });
+                self.cache.insert(key, rendered);
+            }
+            if let Some(Some(g)) = self.cache.get(&key) {
+                blend(
+                    self.bits,
+                    self.buf_w,
+                    (w, h),
+                    (sp.x + g.x, sp.y),
+                    (g.w, fonts.cell_h),
+                    &g.px,
+                    sp.fg,
+                );
+            }
+        }
+        self.pending = pending;
+        self.pending.clear();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -282,7 +431,7 @@ impl Gdi {
         } else {
             1
         };
-        let rect = cell_rect(fonts, row, point.column.0 as i32, width);
+        let rect = cell_rect(fonts, self.origin, row, point.column.0 as i32, width);
         let color = theme.cursor_color(term.colors());
         let thick = fonts.scale(2.0).max(1);
         let shape = if focused {
@@ -294,7 +443,17 @@ impl Gdi {
         match shape {
             CursorShape::Block => {
                 self.fill(&rect, color);
-                if cell.c != ' ' && cell.c != '\0' {
+                if cell.c > ' ' && cell.zerowidth().is_none() && fonts.is_special(cell.c) {
+                    self.pending.push(Special {
+                        x: rect.left,
+                        y: rect.top,
+                        c: cell.c,
+                        style: style_of(cell.flags),
+                        cells: cells_for(term, point, cell.c, width),
+                        fg: theme.background(term.colors()),
+                    });
+                    self.draw_specials(fonts, self.buf_w, self.buf_h);
+                } else if cell.c != ' ' && cell.c != '\0' {
                     self.text.clear();
                     self.dx.clear();
                     self.push_char(cell.c, width * fonts.cell_w);
@@ -343,9 +502,45 @@ impl Gdi {
     }
 }
 
-fn cell_rect(fonts: &Fonts, row: i32, col: i32, width: i32) -> RECT {
-    let left = fonts.pad + col * fonts.cell_w;
-    let top = fonts.pad + row * fonts.cell_h;
+/// Blend `fg` into the back buffer through a glyph's per-channel coverage
+/// (the same as ClearType does, so these glyphs match the text around them).
+/// `clip` is the visible size, `at` where the glyph's top-left goes, `size`
+/// the glyph bitmap's size.
+fn blend(
+    bits: *mut u32,
+    stride: i32,
+    clip: (i32, i32),
+    at: (i32, i32),
+    size: (i32, i32),
+    coverage: &[u32],
+    fg: Rgb,
+) {
+    let (fr, fgr, fb) = (fg.r as u32, fg.g as u32, fg.b as u32);
+    let mix = |d: u32, f: u32, c: u32| (d * (255 - c) + f * c + 127) / 255;
+    for row in 0..size.1 {
+        let y = at.1 + row;
+        if y < 0 || y >= clip.1 {
+            continue;
+        }
+        for col in 0..size.0 {
+            let x = at.0 + col;
+            let cov = coverage[(row * size.0 + col) as usize];
+            if x < 0 || x >= clip.0 || cov == 0 {
+                continue;
+            }
+            // SAFETY: (x, y) is inside the visible area, which the buffer covers.
+            let dst = unsafe { &mut *bits.add((y * stride + x) as usize) };
+            let d = *dst;
+            *dst = mix((d >> 16) & 255, fr, (cov >> 16) & 255) << 16
+                | mix((d >> 8) & 255, fgr, (cov >> 8) & 255) << 8
+                | mix(d & 255, fb, cov & 255);
+        }
+    }
+}
+
+fn cell_rect(fonts: &Fonts, origin: (i32, i32), row: i32, col: i32, width: i32) -> RECT {
+    let left = origin.0 + col * fonts.cell_w;
+    let top = origin.1 + row * fonts.cell_h;
     RECT {
         left,
         top,

@@ -81,17 +81,39 @@ fn min_size(axis: Axis) -> i32 {
     }
 }
 
+/// The least room `node` needs along `axis`: every pane in it at its minimum,
+/// plus the dividers between them.
+fn min_needed(node: &Node, axis: Axis) -> i32 {
+    match node {
+        Node::Leaf(_) => min_size(axis),
+        Node::Split {
+            axis: split_axis,
+            a,
+            b,
+            ..
+        } => {
+            let (ma, mb) = (min_needed(a, axis), min_needed(b, axis));
+            if *split_axis == axis {
+                ma + 1 + mb
+            } else {
+                ma.max(mb)
+            }
+        }
+    }
+}
+
 /// Sizes of the two halves of `total` cells split at `ratio`, with one cell
-/// for the divider. Both halves stay at least the minimum if there's room.
-fn halves(axis: Axis, total: i32, ratio: f32) -> (i32, i32) {
+/// for the divider. Each half keeps at least what the panes inside it need,
+/// if there's room. If there isn't, the space is shared in that proportion.
+fn halves(axis: Axis, total: i32, ratio: f32, a: &Node, b: &Node) -> (i32, i32) {
     let avail = (total - 1).max(0);
-    let min = min_size(axis);
-    let a = if avail >= 2 * min {
-        ((avail as f32 * ratio).round() as i32).clamp(min, avail - min)
+    let (min_a, min_b) = (min_needed(a, axis), min_needed(b, axis));
+    let size_a = if avail >= min_a + min_b {
+        ((avail as f32 * ratio).round() as i32).clamp(min_a, avail - min_b)
     } else {
-        avail / 2
+        avail * min_a / (min_a + min_b)
     };
-    (a, avail - a)
+    (size_a, avail - size_a)
 }
 
 fn place(axis: Axis, r: Rect, a: i32) -> (Rect, Rect, Rect) {
@@ -125,7 +147,7 @@ impl Node {
             Node::Leaf(id) => out.push((*id, r)),
             Node::Split { axis, ratio, a, b } => {
                 let total = if *axis == Axis::Columns { r.w } else { r.h };
-                let (size, _) = halves(*axis, total, *ratio);
+                let (size, _) = halves(*axis, total, *ratio, a, b);
                 let (ra, _, rb) = place(*axis, r, size);
                 a.rects(ra, out);
                 b.rects(rb, out);
@@ -136,7 +158,7 @@ impl Node {
     fn dividers(&self, r: Rect, path: &mut Vec<bool>, out: &mut Vec<Divider>) {
         if let Node::Split { axis, ratio, a, b } = self {
             let total = if *axis == Axis::Columns { r.w } else { r.h };
-            let (size, _) = halves(*axis, total, *ratio);
+            let (size, _) = halves(*axis, total, *ratio, a, b);
             let (ra, rd, rb) = place(*axis, r, size);
             out.push(Divider {
                 axis: *axis,
@@ -220,6 +242,11 @@ impl Layout {
 
     pub fn len(&self) -> usize {
         self.leaves().len()
+    }
+
+    /// A layout always has at least one pane.
+    pub fn is_empty(&self) -> bool {
+        false
     }
 
     pub fn contains(&self, id: PaneId) -> bool {
@@ -336,7 +363,7 @@ impl Layout {
                 return None;
             };
             let total = if *axis == Axis::Columns { r.w } else { r.h };
-            let (size, _) = halves(*axis, total, *ratio);
+            let (size, _) = halves(*axis, total, *ratio, a, b);
             let (ra, _, rb) = place(*axis, r, size);
             (node, r) = if second { (&**b, rb) } else { (&**a, ra) };
         }
@@ -349,14 +376,23 @@ impl Layout {
         let Some(r) = self.split_rect(area, path) else {
             return;
         };
-        if let Some(Node::Split { axis, ratio, .. }) = self.root.split_at(path) {
+        if let Some(Node::Split {
+            axis,
+            ratio,
+            a: a_node,
+            b: b_node,
+        }) = self.root.split_at(path)
+        {
             let (start, total) = match axis {
                 Axis::Columns => (r.x, r.w),
                 Axis::Rows => (r.y, r.h),
             };
             let avail = (total - 1).max(1);
-            let min = min_size(*axis).min(avail / 2);
-            let a = (pos - start).clamp(min, (avail - min).max(min));
+            // Neither side may get less than the panes inside it need.
+            let min_a = min_needed(a_node, *axis);
+            let min_b = min_needed(b_node, *axis);
+            let hi = (avail - min_b).max(min_a);
+            let a = (pos - start).clamp(min_a, hi);
             *ratio = a as f32 / avail as f32;
         }
     }

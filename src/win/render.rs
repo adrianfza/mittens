@@ -19,6 +19,15 @@ pub struct PaneView<'a> {
     pub focused: bool,
     /// 0 draws text as is, 1 hides it in the background (inactive panes).
     pub dim: f32,
+    /// A real pane, where the cursor trail may be drawn (not the tab bar or
+    /// the lines between panes).
+    pub trail: bool,
+}
+
+/// The cursor trail of this frame, as filled rectangles `[x, y, w, h]`.
+pub struct TrailShape {
+    pub rects: Vec<[i32; 4]>,
+    pub color: Rgb,
 }
 
 /// Everything one frame shows.
@@ -27,6 +36,8 @@ pub struct Scene<'a> {
     pub bg: Rgb,
     /// Drawn in order, later ones on top.
     pub panes: Vec<PaneView<'a>>,
+    /// Drawn over the backgrounds and under the text.
+    pub trail: Option<TrailShape>,
 }
 
 /// Move `fg` toward `bg` by `dim` (0 = unchanged, 1 = invisible).

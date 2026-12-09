@@ -220,7 +220,7 @@ impl Gdi {
         };
         self.fill(&all, scene.bg);
         for view in &scene.panes {
-            self.draw_pane(fonts, view, theme, scene.bg, (w, h));
+            self.draw_pane(fonts, view, theme, scene, (w, h));
         }
         unsafe {
             BitBlt(window_dc, 0, 0, w, h, self.mem_dc, 0, 0, SRCCOPY);
@@ -234,9 +234,10 @@ impl Gdi {
         fonts: &Fonts,
         view: &PaneView,
         theme: &Theme,
-        window_bg: Rgb,
+        scene: &Scene,
         (w, h): (i32, i32),
     ) {
+        let window_bg = scene.bg;
         let term = view.term;
         let focused = view.focused;
         self.origin = view.origin;
@@ -261,6 +262,29 @@ impl Gdi {
                 bottom: view.origin.1 + rows * fonts.cell_h,
             };
             self.fill(&rect, default_bg);
+        }
+        // The cursor trail: over the background, under the text. Clipped to
+        // this pane, so a neighbor drawn later can't paint over it.
+        if view.trail
+            && let Some(trail) = &scene.trail
+        {
+            let (cols, rows) = (
+                term.grid().columns() as i32,
+                term.grid().screen_lines() as i32,
+            );
+            let (left, top) = view.origin;
+            let (right, bottom) = (left + cols * fonts.cell_w, top + rows * fonts.cell_h);
+            for &[x, y, w, h] in &trail.rects {
+                let rect = RECT {
+                    left: x.max(left),
+                    top: y.max(top),
+                    right: (x + w).min(right),
+                    bottom: (y + h).min(bottom),
+                };
+                if rect.left < rect.right && rect.top < rect.bottom {
+                    self.fill(&rect, trail.color);
+                }
+            }
         }
         unsafe { SetBkMode(self.mem_dc, OPAQUE as i32) };
 

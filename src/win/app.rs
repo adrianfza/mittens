@@ -6,7 +6,7 @@
 use super::fonts::Fonts;
 use super::gpu::Device;
 use super::pty::Pty;
-use super::render::{PaneView, Renderer, Scene};
+use super::render::{PaneView, Renderer, Scene, TrailShape};
 use super::tabs::{Pane, Tab, find_pane};
 use crate::chrome::{self, Span, TabColors};
 use crate::cli::{self, Args};
@@ -17,7 +17,11 @@ use crate::layout::{Axis, Dir, Layout, PaneId, Rect};
 use crate::shell::{Probe, ShellSpec};
 use crate::term::{Action, GridSize, Terminal};
 use crate::theme::{Theme, mix};
+use crate::trail::{CursorTrail, PxRect, TrailConfig, fill as trail_fill};
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::TermMode;
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
@@ -53,6 +57,13 @@ const TIMER_REPAINT: usize = 2;
 const TIMER_FRAME: usize = 3;
 /// The GPU took too long: give up on it and draw with GDI.
 const TIMER_GPU_DEADLINE: usize = 4;
+/// `--exit-after`: time to close the window.
+const TIMER_EXIT: usize = 5;
+/// The cursor trail is moving: draw the next step.
+const TIMER_TRAIL: usize = 6;
+/// How often (ms) the trail is redrawn. Windows rounds this up to its timer
+/// tick, so in practice it is one frame per tick, about 60 a second.
+const TRAIL_TICK: u32 = 8;
 /// Max bytes parsed per message, so a flood (`cat huge.log`) can't freeze the window.
 const BATCH_BYTES: usize = 2 * 1024 * 1024;
 /// Output that isn't answering a keypress is drawn at most once per FRAME.
@@ -179,6 +190,14 @@ struct App {
     /// Dragging the divider of the split at this path.
     drag: Option<Vec<bool>>,
     renderer: Renderer,
+    /// The cursor trail (`None` when switched off in the config).
+    trail: Option<CursorTrail>,
+    /// What the trail was last drawn for; when it changes (other tab,
+    /// resize, new font size) the cursor jumps without a trail.
+    trail_key: (usize, i32, i32, i32, i32),
+    trail_timer: bool,
+    /// `--screenshot`: where to save the picture when closing.
+    screenshot: Option<std::path::PathBuf>,
     shared: Arc<Shared>,
     focused: bool,
     joiner: Utf16Joiner,
@@ -383,6 +402,38 @@ fn spawn_shell(
     )
 }
 
+/// Where the cursor of a pane is, in window pixels (what the trail follows).
+fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
+    let content = view.term.renderable_content();
+    let cursor = content.cursor;
+    if cursor.shape == CursorShape::Hidden {
+        return None;
+    }
+    let row = cursor.point.line.0 + content.display_offset as i32;
+    if row < 0 || row >= view.term.grid().screen_lines() as i32 {
+        return None; // scrolled out of view
+    }
+    let wide = view.term.grid()[cursor.point]
+        .flags
+        .contains(Flags::WIDE_CHAR);
+    let (cw, ch) = (fonts.cell_w, fonts.cell_h);
+    let x = view.origin.0 + cursor.point.column.0 as i32 * cw;
+    let y = view.origin.1 + row * ch;
+    let w = if wide { 2 * cw } else { cw };
+    let bar = fonts.scale(2.0).max(1);
+    let (x, y, w, h) = match cursor.shape {
+        CursorShape::Beam => (x, y, bar, ch),
+        CursorShape::Underline => (x, y + ch - bar, w, bar),
+        _ => (x, y, w, ch),
+    };
+    Some(PxRect {
+        x: x as f32,
+        y: y as f32,
+        w: w as f32,
+        h: h as f32,
+    })
+}
+
 /// What to draw for the current tab.
 fn build_scene<'a>(
     tabs: &'a [Tab],
@@ -406,6 +457,7 @@ fn build_scene<'a>(
             origin: at(r.x, r.y),
             focused: window_focused && active,
             dim: if several && !active { dim } else { 0.0 },
+            trail: true,
         });
     }
     let mut chrome = false;
@@ -416,6 +468,7 @@ fn build_scene<'a>(
             origin: at(g.area.x, g.area.y),
             focused: false,
             dim: 0.0,
+            trail: false,
         });
     }
     if g.bar
@@ -427,6 +480,7 @@ fn build_scene<'a>(
             origin: at(0, 0),
             focused: false,
             dim: 0.0,
+            trail: false,
         });
     }
     // A lone pane may change the window's background (OSC 11); with several
@@ -436,7 +490,11 @@ fn build_scene<'a>(
     } else {
         theme.background(tab.active_pane().terminal.term.colors())
     };
-    Scene { bg, panes }
+    Scene {
+        bg,
+        panes,
+        trail: None,
+    }
 }
 
 impl App {
@@ -719,7 +777,7 @@ impl App {
             self.rebuild_layers();
         }
         let geom = self.geom();
-        let scene = build_scene(
+        let mut scene = build_scene(
             &self.tabs,
             self.current,
             &self.layers,
@@ -728,10 +786,47 @@ impl App {
             self.focused,
             self.cfg.inactive_pane_dim,
         );
+        let (w, h) = client_size(self.hwnd);
+        let mut animating = false;
+        if let Some(trail) = &mut self.trail {
+            let fonts = &self.renderer.fonts;
+            let key = (self.current, fonts.cell_w, fonts.cell_h, w, h);
+            if key != self.trail_key {
+                self.trail_key = key;
+                trail.snap();
+            }
+            let view = scene.panes.iter().find(|v| v.focused && v.trail);
+            let now = self.shared.start.elapsed().as_secs_f64();
+            let cell = (fonts.cell_w as f32, fonts.cell_h as f32);
+            trail.set_target(view.and_then(|v| cursor_rect(v, fonts)), cell, now);
+            trail.step(now);
+            animating = trail.active();
+            if let (Some(quad), Some(view)) = (trail.quad(), view) {
+                let color = match self.cfg.cursor_trail_color {
+                    Some(c) => Rgb {
+                        r: c.r,
+                        g: c.g,
+                        b: c.b,
+                    },
+                    None => self.theme.cursor_color(view.term.colors()),
+                };
+                scene.trail = Some(TrailShape {
+                    rects: trail_fill(&quad, (w, h)),
+                    color,
+                });
+            }
+        }
+        // Keep drawing while the trail moves, and stop the clock when it's done.
+        if animating && !self.trail_timer {
+            self.trail_timer = true;
+            unsafe { SetTimer(self.hwnd, TIMER_TRAIL, TRAIL_TICK, None) };
+        } else if !animating && self.trail_timer {
+            self.trail_timer = false;
+            unsafe { KillTimer(self.hwnd, TIMER_TRAIL) };
+        }
         unsafe {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(self.hwnd, &mut ps);
-            let (w, h) = client_size(self.hwnd);
             self.renderer.draw(hdc, w, h, &scene, &self.theme);
             EndPaint(self.hwnd, &ps);
         }
@@ -1432,6 +1527,84 @@ impl App {
     }
 }
 
+/// Save the window, frame and all, as a .bmp file (`--screenshot`).
+fn save_screenshot(hwnd: HWND, path: &std::path::Path) -> Result<(), String> {
+    use windows_sys::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+    // PW_RENDERFULLCONTENT: also gets windows drawn by Direct3D.
+    const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = 2;
+    unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        GetWindowRect(hwnd, &mut rect);
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if w <= 0 || h <= 0 {
+            return Err("the window has no size".into());
+        }
+        let window_dc = GetWindowDC(hwnd);
+        let dc = CreateCompatibleDC(window_dc);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..std::mem::zeroed()
+        };
+        let mut bits: *mut std::ffi::c_void = null_mut();
+        let bitmap = CreateDIBSection(window_dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        if bitmap.is_null() || bits.is_null() {
+            DeleteDC(dc);
+            ReleaseDC(hwnd, window_dc);
+            return Err("can't create a bitmap".into());
+        }
+        let old = SelectObject(dc, bitmap);
+        let pixels = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
+        // What's on screen, if the window is in view: this also gets what
+        // Direct3D drew, once the desktop compositor has it.
+        SetForegroundWindow(hwnd);
+        std::thread::sleep(Duration::from_millis(150));
+        let screen_dc = GetDC(null_mut());
+        BitBlt(
+            dc,
+            0,
+            0,
+            w,
+            h,
+            screen_dc,
+            rect.left,
+            rect.top,
+            SRCCOPY | CAPTUREBLT,
+        );
+        ReleaseDC(null_mut(), screen_dc);
+        let blank = |p: &[u8]| p.chunks_exact(4).all(|px| px[..3] == [0, 0, 0]);
+        if blank(pixels) {
+            // Hidden behind something, or off screen: ask the window itself.
+            PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
+        }
+        for px in pixels.chunks_exact_mut(4) {
+            px[3] = 255; // some captures leave alpha at 0
+        }
+        let mut file = Vec::with_capacity(54 + pixels.len());
+        file.extend_from_slice(b"BM");
+        file.extend_from_slice(&(54 + pixels.len() as u32).to_le_bytes());
+        file.extend_from_slice(&[0; 4]);
+        file.extend_from_slice(&54u32.to_le_bytes());
+        file.extend_from_slice(&40u32.to_le_bytes());
+        file.extend_from_slice(&w.to_le_bytes());
+        file.extend_from_slice(&(-h).to_le_bytes());
+        file.extend_from_slice(&1u16.to_le_bytes());
+        file.extend_from_slice(&32u16.to_le_bytes());
+        file.extend_from_slice(&[0; 24]); // no compression, default size and resolution, no palette
+        file.extend_from_slice(pixels);
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(hwnd, window_dc);
+        std::fs::write(path, file).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
 /// Mouse position (window pixels) from a mouse message's `lparam`.
 fn mouse_pos(lp: LPARAM) -> (i32, i32) {
     (
@@ -1483,6 +1656,27 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_TIMER if wp == TIMER_GPU_DEADLINE => {
                 KillTimer(hwnd, TIMER_GPU_DEADLINE);
                 with_app(|a| a.give_up_on_gpu());
+                return 0;
+            }
+            WM_TIMER if wp == TIMER_EXIT => {
+                // Wait for the GPU first so the picture shows the real thing.
+                if with_app(|a| a.gpu_thread.is_some()) == Some(true) {
+                    return 0;
+                }
+                KillTimer(hwnd, TIMER_EXIT);
+                with_app(|a| a.redraw_now());
+                UpdateWindow(hwnd);
+                let path = with_app(|a| a.screenshot.take()).flatten();
+                if let Some(path) = path
+                    && let Err(e) = save_screenshot(hwnd, &path)
+                {
+                    eprintln!("mittens: can't save the screenshot: {e}");
+                }
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            WM_TIMER if wp == TIMER_TRAIL => {
+                with_app(|a| a.redraw_now());
                 return 0;
             }
             WM_TIMER if wp == TIMER_FRAME => {
@@ -1884,6 +2078,10 @@ pub fn run() {
         bar_override: None,
         drag: None,
         renderer,
+        trail: TrailConfig::from_config(&cfg).map(CursorTrail::new),
+        trail_key: (0, 0, 0, 0, 0),
+        trail_timer: false,
+        screenshot: args.screenshot.clone(),
         shared: shared.clone(),
         focused: true,
         joiner: Utf16Joiner::default(),
@@ -1909,6 +2107,12 @@ pub fn run() {
         if let Some(Some(cmd)) = parse_command(name) {
             with_app(|a| a.run_command(cmd));
         }
+    }
+
+    // --exit-after / --screenshot: close by itself (checked again every 200 ms
+    // until the GPU is ready, see TIMER_EXIT).
+    if let Some(ms) = args.exit_after.or(args.screenshot.as_ref().map(|_| 4000)) {
+        unsafe { SetTimer(hwnd, TIMER_EXIT, ms.clamp(1, u32::MAX as u64) as u32, None) };
     }
 
     // Anything the shell printed while the window was being made is waiting.

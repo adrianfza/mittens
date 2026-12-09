@@ -19,6 +19,10 @@ Usage: mittens [options]
                            shell (for testing how things are drawn)
       --commands <list>    run these commands at startup, comma separated, like
                            split_right,split_down,new_tab (see [keys] in the config)
+      --screenshot <file>  save a picture of the window (a .bmp file) just before
+                           exiting; use with --exit-after
+      --exit-after <ms>    close the window after this many milliseconds
+                           (4000 if --screenshot is given without it)
   -h, --help               show this help
   -V, --version            show the version
 ";
@@ -33,6 +37,8 @@ pub struct Args {
     pub log: bool,
     pub replay: Option<PathBuf>,
     pub commands: Vec<String>,
+    pub screenshot: Option<PathBuf>,
+    pub exit_after: Option<u64>,
     pub help: bool,
     pub version: bool,
 }
@@ -66,6 +72,13 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
                     .map(|c| c.trim().to_string())
                     .filter(|c| !c.is_empty())
                     .collect();
+            }
+            "--screenshot" => out.screenshot = Some(PathBuf::from(value("--screenshot")?)),
+            "--exit-after" => {
+                let ms = value("--exit-after")?;
+                out.exit_after = Some(ms.parse().map_err(|_| {
+                    format!("--exit-after needs a number of milliseconds, not {ms:?}")
+                })?);
             }
             "-h" | "--help" => out.help = true,
             "-V" | "--version" => out.version = true,
@@ -106,6 +119,10 @@ mod tests {
                 .commands,
             vec!["split_right".to_string(), "new_tab".to_string()]
         );
+        let a = p(&["--screenshot", "x.bmp", "--exit-after=1500"]).unwrap();
+        assert_eq!(a.screenshot, Some(PathBuf::from("x.bmp")));
+        assert_eq!(a.exit_after, Some(1500));
+        assert!(p(&["--exit-after", "soon"]).is_err());
         assert_eq!(
             p(&["-r", "gdi"]).unwrap().renderer,
             Some(RendererChoice::Gdi)

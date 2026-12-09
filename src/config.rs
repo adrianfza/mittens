@@ -41,6 +41,18 @@ scrollback = 10000      # lines kept above the screen
 # "block", "beam" or "underline"
 cursor_style = "block"
 
+# Cursor trail, the smear kitty has: when the cursor jumps, a trail stretches
+# from where it was to where it is. This is how long (milliseconds) the cursor
+# must have stayed in place before a jump gets a trail, so typing doesn't
+# smear. 0 turns the trail off.
+cursor_trail = 3
+# Seconds the front and the back of the trail take to catch up with the cursor.
+cursor_trail_decay = [0.1, 0.4]
+# Jumps shorter than this many cells get no trail.
+cursor_trail_start_threshold = 2
+# Color of the trail. Leave it out to use the cursor color.
+# cursor_trail_color = "#ff8800"
+
 dark_title_bar = true
 
 # The tab bar at the top: "auto" shows it when there are two or more tabs.
@@ -96,6 +108,10 @@ pub struct Config {
     pub rows: u16,
     pub scrollback: usize,
     pub cursor_style: CursorStyle,
+    pub cursor_trail: u32,
+    pub cursor_trail_decay: [f32; 2],
+    pub cursor_trail_start_threshold: u32,
+    pub cursor_trail_color: Option<Hex>,
     pub dark_title_bar: bool,
     pub tab_bar: TabBarMode,
     pub inactive_pane_dim: f32,
@@ -119,6 +135,10 @@ impl Default for Config {
             rows: 30,
             scrollback: 10_000,
             cursor_style: CursorStyle::Block,
+            cursor_trail: 3,
+            cursor_trail_decay: [0.1, 0.4],
+            cursor_trail_start_threshold: 2,
+            cursor_trail_color: None,
             dark_title_bar: true,
             tab_bar: TabBarMode::Auto,
             inactive_pane_dim: 0.25,
@@ -258,6 +278,19 @@ pub fn parse(text: &str) -> Result<Config, String> {
             cfg.font_size
         ));
     }
+    let [fast, slow] = cfg.cursor_trail_decay;
+    if !(fast > 0.0 && slow >= fast && slow <= 10.0) {
+        return Err(format!(
+            "cursor_trail_decay [{fast}, {slow}] needs two times in seconds, \
+             the second at least as long as the first (like [0.1, 0.4])"
+        ));
+    }
+    if cfg.cursor_trail > 10_000 {
+        return Err(format!(
+            "cursor_trail {} is out of range (0 to 10000 milliseconds)",
+            cfg.cursor_trail
+        ));
+    }
     Ok(cfg)
 }
 
@@ -340,6 +373,26 @@ mod tests {
         assert!(parse("typo_field = 1").is_err());
         assert!(parse("cursor_style = \"triangle\"").is_err());
         assert!(parse("renderer = \"vulkan\"").is_err());
+    }
+
+    #[test]
+    fn cursor_trail_options() {
+        let c = Config::default();
+        assert_eq!(c.cursor_trail, 3);
+        assert_eq!(c.cursor_trail_decay, [0.1, 0.4]);
+        assert_eq!(c.cursor_trail_start_threshold, 2);
+        assert_eq!(c.cursor_trail_color, None);
+        let c = parse(
+            "cursor_trail = 0\ncursor_trail_decay = [0.2, 0.2]\ncursor_trail_color = \"#ff0000\"",
+        )
+        .unwrap();
+        assert_eq!(c.cursor_trail, 0);
+        assert_eq!(c.cursor_trail_color, Some(Hex { r: 255, g: 0, b: 0 }));
+        assert!(parse("cursor_trail_decay = [0.4, 0.1]").is_err());
+        assert!(parse("cursor_trail_decay = [0.0, 0.4]").is_err());
+        assert!(parse("cursor_trail_decay = [0.1]").is_err());
+        assert!(parse("cursor_trail = 100000").is_err());
+        assert!(parse("cursor_trail = -1").is_err());
     }
 
     #[test]

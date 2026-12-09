@@ -885,6 +885,13 @@ impl Gpu {
         for view in &scene.panes {
             self.build_pane(fonts, view, theme, scene.bg);
         }
+        // The cursor trail: over every background (and the cursor itself),
+        // under the text.
+        if let Some(trail) = &scene.trail {
+            for &[x, y, w, h] in &trail.rects {
+                self.under.push(solid(x, y, w, h, trail.color));
+            }
+        }
         self.all.clear();
         self.all.extend_from_slice(&self.under);
         self.all.extend_from_slice(&self.glyphs);

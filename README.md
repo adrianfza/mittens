@@ -68,6 +68,25 @@ defaults and shows the error at the top of the window.
 Your config file from an earlier version keeps working. New options use their
 defaults until you add them.
 
+## Cursor trail
+
+Like kitty's `cursor_trail`: when the cursor jumps (pressing Enter, nvim moving
+by a page, clicking another pane), a streak stretches from where it was to
+where it is. The front of it arrives quickly and the back drags behind and
+catches up. Text stays readable on top of it.
+
+```toml
+cursor_trail = 3                      # ms the cursor must have rested before a jump
+                                      # gets a trail (so typing doesn't smear); 0 = off
+cursor_trail_decay = [0.1, 0.4]       # seconds for the front and the back to catch up
+cursor_trail_start_threshold = 2      # jumps shorter than this many cells get no trail
+# cursor_trail_color = "#ff8800"      # the cursor color if left out
+```
+
+The trail follows the cursor shape (a thin streak for `beam`). It appears
+instantly on a tab switch or resize without a streak, and works the same with
+the GPU and GDI renderers.
+
 ## Icons, symbols and borders
 
 nvim file trees, statuslines and prompts need three things, and mittens does
@@ -185,6 +204,7 @@ mittens --config <file>       use a different config file
 mittens --renderer <name>     gpu, gdi or auto
 mittens --replay <file>       show a file of raw terminal output instead of a shell (testing)
 mittens --commands <list>     run commands at startup, e.g. split_right,split_down,new_tab
+mittens --screenshot <f.bmp>  save a picture of the window when closing (with --exit-after <ms>)
 ```
 
 ## How it's built
@@ -201,6 +221,7 @@ src/
   keymap.rs    shortcuts: which key runs which command (config [keys])
   layout.rs    the tree of split panes: sizes, focus movement, resizing
   chrome.rs    the lines between panes and the tab bar, drawn as text
+  trail.rs     the cursor trail (the maths; the renderers draw it)
   cmap.rs      reads which characters a font has (TrueType cmap)
   boxdraw.rs   pixel-exact box drawing, blocks, braille, powerline
   win/
@@ -233,8 +254,10 @@ Why it's fast:
   stripped binary.
 
 `cargo test` runs the platform-independent tests (config, colors, keys, shortcuts,
-split layout, dividers and tab bar, box drawing, shell detection, terminal
-parsing) on any OS.
+split layout, dividers and tab bar, cursor trail, box drawing, shell detection,
+terminal parsing, and known screens like a shell session or an nvim-like screen
+compared with golden files) on any OS. `tests/README.md` explains the rest of
+the tests: screenshot tests under Wine and a smoke test to run on a real Windows PC.
 
 ## Roadmap
 
@@ -243,7 +266,8 @@ parsing) on any OS.
 - [x] **M1.5a**: font fallback (Nerd Font icons built in, symbols, CJK), pixel-exact box drawing and powerline
 - [ ] **M1.5b**: DirectWrite color emoji
 - [x] **M3**: splits and tabs (kitty-style `splits` layout), shortcuts you can change
-- [ ] **M2**: cursor trail (kitty's smear), smooth scrolling, mouse selection + copy, mouse reporting
+- [x] **M2a**: cursor trail (kitty's smear)
+- [ ] **M2b**: mouse selection + copy, mouse reporting for nvim, OSC 52, links, smooth scrolling
 - [ ] **M4**: frameless window, themes, live config reload, shell profiles
 - [ ] **M5**: installer (Inno Setup) with a shell picker that sets up MSYS2 and zsh
 - [ ] **M6**: kitty keyboard and graphics protocols

@@ -64,6 +64,79 @@ for renderer in gdi gpu; do
     finish "$name"
   fi
 
+  # Typography: line_height and letter_spacing make the cells bigger and keep
+  # the text in the middle of them.
+  name=$(n typography)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    CONFIG=$ROOT/tests/wine/typography.toml scenario "$name" $renderer shell_session.ans
+    finish "$name"
+  fi
+
+  # Selecting text: a drag, a click that lets go of it, a double click (word)
+  # and a triple click (line). The selection is drawn in reverse colors.
+  name=$(n select)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      drag 60 60 300 100;                                          shot "$name-drag"
+      click 200 300;                                               shot "$name-click"
+      xdotool mousemove --window "$WID" 90 44 click --repeat 2 --delay 120 1; sleep 0.6; shot "$name-word"
+      xdotool mousemove --window "$WID" 90 76 click --repeat 3 --delay 120 1; sleep 0.6; shot "$name-line"
+      mittens_stop
+      for part in drag click word line; do check "$name-$part"; done
+    fi
+  fi
+
+  # The hidden title bar: it must stay away while the pointer only passes the
+  # top edge, show when the pointer rests there, light up the button under
+  # the pointer, and go again after the pointer left.
+  name=$(n titlebar)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    CONFIG=$ROOT/tests/wine/titlebar.toml scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      xdotool mousemove --window "$WID" 400 300; sleep 0.5;        shot "$name-hidden"
+      # Across the edge without stopping: nothing.
+      xdotool mousemove --window "$WID" 400 1 mousemove --window "$WID" 400 300
+      sleep 0.8;                                                    shot "$name-passed"
+      # Resting at the edge: the bar.
+      xdotool mousemove --window "$WID" 400 2; sleep 1.0;           shot "$name-shown"
+      # On the close button: it turns red.
+      xdotool mousemove --window "$WID" 1085 10; sleep 0.6;         shot "$name-close"
+      # On the title: a right click opens the menu.
+      xdotool mousemove --window "$WID" 300 10 click 3; sleep 1.0;  shot_screen "$name-menu"
+      xdotool key Escape; sleep 0.5
+      # Away from the bar: it goes after the wait.
+      xdotool mousemove --window "$WID" 400 300; sleep 1.5;         shot "$name-gone"
+      mittens_stop
+      same "$name-passed" "$name-hidden"
+      same "$name-gone" "$name-hidden"
+      for part in hidden shown close menu; do check "$name-$part"; done
+    fi
+  fi
+
+  # Choosing from the title bar's menu: a switch is saved in the config file,
+  # and the tab bar setting shows at once.
+  name=$(n titlebar-menu)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    cfg=$OUT/$name.toml
+    cp "$ROOT/tests/wine/titlebar.toml" "$cfg"
+    CONFIG=$cfg scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      menu() {   # open the menu: rest at the top, right click on the bar
+        xdotool mousemove --window "$WID" 400 2; sleep 1.0
+        xdotool mousemove --window "$WID" 300 10 click 3; sleep 1.0
+      }
+      menu; xdotool mousemove 340 183 click 1; sleep 0.8          # Copy on select
+      has_line "$cfg" '^copy_on_select = true$' "$name: copy_on_select saved"
+      menu; xdotool mousemove 340 135; sleep 0.8                  # Tab bar >
+      xdotool mousemove 480 151 click 1; sleep 0.8                # Always
+      has_line "$cfg" '^tab_bar = "always"$' "$name: tab_bar saved"
+      xdotool mousemove --window "$WID" 400 300; sleep 1.5;        shot "$name-tabs"
+      mittens_stop
+      check "$name-tabs"
+    fi
+  fi
+
   # The cursor trail: click the other pane so the cursor jumps, then look at
   # the first moments (a trail must show) and at the end (it must be gone).
   name=$(n trail)

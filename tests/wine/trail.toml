@@ -1,2 +1,3 @@
 # Config for the cursor trail test: defaults, trail on.
 cursor_trail = 3
+title_bar = "native"

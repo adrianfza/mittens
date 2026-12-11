@@ -1,3 +1,6 @@
-# Config for the screenshot tests: everything default except the cursor
-# trail, which would be caught in mid-animation in some screenshots.
+# Config for the screenshot tests: everything default except
+#  - the cursor trail, which would be caught in mid-animation in some screenshots,
+#  - the title bar, which stays the normal one so the pictures keep their frame
+#    (the hidden one has its own scenario).
 cursor_trail = 0
+title_bar = "native"

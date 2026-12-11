@@ -139,15 +139,15 @@ impl Gdi {
         }
     }
 
-    fn text_out(&mut self, rect: &RECT, font: HFONT, fg: Rgb, bg: Rgb) {
+    fn text_out(&mut self, rect: &RECT, font: HFONT, fg: Rgb, bg: Rgb, at: (i32, i32)) {
         unsafe {
             SelectObject(self.mem_dc, font);
             SetBkColor(self.mem_dc, colorref(bg));
             SetTextColor(self.mem_dc, colorref(fg));
             ExtTextOutW(
                 self.mem_dc,
-                rect.left,
-                rect.top,
+                rect.left + at.0,
+                rect.top + at.1,
                 ETO_OPAQUE | ETO_CLIPPED,
                 rect,
                 self.text.as_ptr(),
@@ -178,7 +178,13 @@ impl Gdi {
             self.text.clear();
             self.dx.clear();
         } else {
-            self.text_out(&rect, fonts.fonts[run.font], run.fg, run.bg);
+            self.text_out(
+                &rect,
+                fonts.fonts[run.font],
+                run.fg,
+                run.bg,
+                (fonts.text_dx, fonts.text_dy),
+            );
         }
         let thick = fonts.line_thickness();
         if run.underline {
@@ -219,7 +225,7 @@ impl Gdi {
             bottom: h,
         };
         self.fill(&all, scene.bg);
-        for view in &scene.panes {
+        for view in scene.panes.iter().chain(&scene.overlays) {
             self.draw_pane(fonts, view, theme, scene, (w, h));
         }
         unsafe {
@@ -246,6 +252,7 @@ impl Gdi {
             cursor,
             display_offset,
             colors,
+            selection,
             ..
         } = term.renderable_content();
         let default_bg = theme.background(colors);
@@ -302,7 +309,15 @@ impl Gdi {
             } else {
                 1
             };
-            let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, flags, colors);
+            // Selected text is shown in reverse video.
+            let selected =
+                selection.is_some_and(|s| s.contains_cell(&indexed, cursor.point, cursor.shape));
+            let shown = if selected {
+                flags ^ Flags::INVERSE
+            } else {
+                flags
+            };
+            let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, shown, colors);
             let fg = fade(fg, bg, view.dim);
             let font = style_of(flags);
             let underline = flags.intersects(Flags::ALL_UNDERLINES);
@@ -482,7 +497,13 @@ impl Gdi {
                     self.dx.clear();
                     self.push_char(cell.c, width * fonts.cell_w);
                     let fg = theme.background(term.colors());
-                    self.text_out(&rect, fonts.fonts[style_of(cell.flags)], fg, color);
+                    self.text_out(
+                        &rect,
+                        fonts.fonts[style_of(cell.flags)],
+                        fg,
+                        color,
+                        (fonts.text_dx, fonts.text_dy),
+                    );
                 }
             }
             CursorShape::Beam => self.fill(

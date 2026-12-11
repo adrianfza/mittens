@@ -38,6 +38,15 @@ fn size(cols: u16, rows: u16) -> PtySize {
     }
 }
 
+impl crate::session::Child for Pty {
+    fn write(&mut self, bytes: &[u8]) {
+        Pty::write(self, bytes)
+    }
+    fn kill(&mut self) {
+        Pty::kill(self)
+    }
+}
+
 impl Pty {
     /// Start `spec`. `on_output` runs on a reader thread for every chunk the
     /// shell prints; `on_exit` runs once when the shell process ends.
@@ -56,6 +65,9 @@ impl Pty {
         cmd.args(&spec.args);
         for (k, v) in common_env() {
             cmd.env(k, v);
+        }
+        for k in &spec.env_remove {
+            cmd.env_remove(k);
         }
         for (k, v) in &spec.env {
             cmd.env(k, v);

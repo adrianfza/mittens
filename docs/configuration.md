@@ -1,0 +1,136 @@
+# Configuration
+
+Everything is in one file, `%APPDATA%\mittens\config.toml` (or the file given
+with `--config`). The first start writes it with a comment on every option.
+You only need to keep the lines you change; anything missing uses its default.
+
+The settings are in **groups**, the same groups as the code (`src/config/`, one
+file per group). In the file they are flat keys at the top, plus the `[colors]`
+and `[keys]` tables:
+
+```toml
+font_family = "Cascadia Mono"
+font_size = 13
+cursor_trail = 3
+
+[colors]
+background = "#14161b"
+
+[keys]
+"ctrl+shift+n" = "new_tab"
+```
+
+If the file can't be loaded, mittens starts with the defaults and shows the
+reason in the window, with the line number. A setting name with a typo is
+caught and corrected for you: ``unknown setting `fnot_size`, did you mean `font_size`?``
+
+Changes apply the next time mittens starts. The title bar menu (see
+[The title bar](title-bar.md)) changes a few of them while it runs and saves
+the change into this file, keeping your comments and the order of your lines.
+
+## Shell
+
+| Key | Default | |
+|---|---|---|
+| `shell` | `"auto"` | `"auto"`, `"zsh"`, `"bash"`, `"fish"`, `"gitbash"`, `"pwsh"`, `"powershell"`, `"cmd"`, `"wsl"`, or a full path to an `.exe`. `auto` picks the first one installed, in that order. |
+| `shell_args` | (sensible defaults) | Extra arguments for the shell, e.g. `["--login", "-i"]`. |
+| `msys2_root` | `'C:\msys64'` | Where MSYS2 is installed. zsh, bash, fish and `pacman` come from there. |
+| `msystem` | `"UCRT64"` | The MSYS2 environment: `UCRT64` (recommended), `MINGW64`, `CLANG64` or `MSYS`. |
+
+More in [Shells](shells.md).
+
+## Font
+
+| Key | Default | |
+|---|---|---|
+| `font_family` | `"Cascadia Mono"` | The font. Must be monospaced. |
+| `fallback_fonts` | `[]` | Fonts tried, in order, for characters `font_family` lacks. Icons already work without it. |
+| `font_size` | `12.0` | In points, 4 to 96. Ctrl+= / Ctrl+- change it while running. |
+
+## Typography
+
+| Key | Default | |
+|---|---|---|
+| `line_height` | `1.0` | The height of a line as a multiple of what the font asks for, 0.8 to 2.5. The text stays in the middle of the taller line. |
+| `letter_spacing` | `0.0` | Extra pixels between letters, -4 to 20 (negative squeezes). |
+
+## Window
+
+| Key | Default | |
+|---|---|---|
+| `padding` | `6` | Pixels around the text. |
+| `columns`, `rows` | `110`, `30` | The size the window starts with, in cells. |
+| `dark_title_bar` | `true` | Dark Windows title bar (when `title_bar = "native"`). |
+| `title_bar` | `"hover"` | `"hover"`: no title bar until the pointer rests at the top edge. `"native"`: the usual Windows one. |
+| `title_bar_delay` | `350` | Milliseconds the pointer must rest at the top edge before the bar shows (0 to 5000). |
+| `title_bar_hide_delay` | `600` | Milliseconds after the pointer leaves before the bar hides (0 to 5000). |
+| `tab_bar` | `"auto"` | `"auto"` shows the tab bar with two or more tabs; `"always"`, `"never"`. |
+| `inactive_pane_dim` | `0.25` | How much the text of panes you are not typing in fades, 0 (not at all) to 1 (invisible). |
+
+## Cursor
+
+| Key | Default | |
+|---|---|---|
+| `cursor_style` | `"block"` | `"block"`, `"beam"` or `"underline"`. A program can change it while it runs. |
+| `cursor_trail` | `3` | The cursor trail (kitty's smear). Milliseconds the cursor must stay at its new place before the trail follows it. `0` turns the trail off. 0 to 10000. |
+| `cursor_trail_decay` | `[0.1, 0.4]` | Seconds the front and the back of the trail take to catch up. The second number must not be smaller than the first. |
+| `cursor_trail_start_threshold` | `2` | Jumps of up to this many cells get no trail. |
+| `cursor_trail_thickness` | `2` | Pixels. `0` makes it as big as the cursor, like kitty's. |
+| `cursor_trail_color` | `"#ffffff"` | `"#rrggbb"`, or `"cursor"` for the cursor's color. |
+
+See [Appearance](appearance.md) for how the trail behaves.
+
+## Mouse
+
+| Key | Default | |
+|---|---|---|
+| `copy_on_select` | `false` | Copy to the clipboard as soon as the mouse button is let go. |
+| `right_click` | `"paste"` | `"paste"`: a right click copies the selection if there is one, otherwise pastes. `"none"`: does nothing. |
+
+See [Mouse and clipboard](mouse.md).
+
+## Terminal
+
+| Key | Default | |
+|---|---|---|
+| `scrollback` | `10000` | Lines kept above the screen. |
+| `osc52` | `"write"` | Programs may put text on the clipboard with an escape code (OSC 52). `"write"` allows that, `"read-write"` lets them read it too, `"off"` neither. |
+| `bell` | `"flash"` | `"flash"` (the taskbar button, while mittens isn't in front), `"sound"`, `"both"`, `"none"`. |
+
+## Renderer
+
+| Key | Default | |
+|---|---|---|
+| `renderer` | `"auto"` | `"auto"`: the GPU (Direct3D 11), falling back to GDI. `"gpu"` or `"gdi"` forces one. |
+
+## Colors
+
+The `[colors]` table. Colors are `"#rrggbb"`. An unknown key here is an error.
+
+```toml
+[colors]
+foreground = "#d8dee9"
+background = "#14161b"
+cursor     = "#f2c66d"
+# black, red, green, yellow, blue, magenta, cyan, white, then the bright ones
+palette = [
+  "#1d2027", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",
+  "#5c6370", "#ef8189", "#a9d48a", "#f0d08f", "#7cc0f7", "#d68ef0", "#6fcbd6", "#ffffff",
+]
+```
+
+## Shortcuts
+
+The `[keys]` table maps a key combination to a command. See [Shortcuts](shortcuts.md).
+
+## For developers
+
+Each group is a struct in its own file under `src/config/`, written with the
+`settings!` macro (`group.rs`): one line per setting gives the field, its TOML
+key and its default, and the macro makes the struct, `Default` and the list of
+keys. `template.rs` is the commented file written on first start; tests check
+that it loads to exactly the defaults, that it mentions every key, and that no
+key is in two groups. `edit.rs` changes one line of a user's file in place.
+To add a setting: add the line to its group, document it in `template.rs` and
+here (a test fails if this page doesn't mention it), and use it from
+`cfg.<group>.<field>`.

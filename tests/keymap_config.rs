@@ -17,7 +17,8 @@ fn the_config_template_is_valid_and_means_the_defaults() {
 #[test]
 fn config_mistakes_are_reported_with_a_hint() {
     for (text, hint) in [
-        ("fnot_size = 3", "unknown field"),
+        ("fnot_size = 3", "unknown setting `fnot_size`"),
+        ("fnot_size = 3", "did you mean `font_size`"),
         ("font_size = \"big\"", "invalid type"),
         ("tab_bar = \"sometimes\"", "sometimes"),
         ("cursor_style = \"blob\"", "blob"),
@@ -34,9 +35,12 @@ fn config_mistakes_are_reported_with_a_hint() {
 #[test]
 fn partial_configs_fill_in_the_defaults() {
     let cfg = config::parse("font_size = 15\ntab_bar = \"always\"").unwrap();
-    assert_eq!(cfg.font_size, 15.0);
-    assert_eq!(cfg.tab_bar, TabBarMode::Always);
-    assert_eq!(cfg.scrollback, config::Config::default().scrollback);
+    assert_eq!(cfg.font.size, 15.0);
+    assert_eq!(cfg.window.tab_bar, TabBarMode::Always);
+    assert_eq!(
+        cfg.terminal.scrollback,
+        config::Config::default().terminal.scrollback
+    );
 }
 
 #[test]

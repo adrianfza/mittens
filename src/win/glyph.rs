@@ -64,6 +64,8 @@ pub struct Rasterizer {
     h: i32,
     /// Where a glyph's origin is drawn.
     margin: i32,
+    /// Letter spacing moves text right by this much inside its cell.
+    text_dx: i32,
     pad_y: i32,
     cell_w: i32,
     cell_h: i32,
@@ -108,6 +110,7 @@ impl Rasterizer {
                 w,
                 h,
                 margin,
+                text_dx: fonts.text_dx,
                 pad_y: cell_h / 2,
                 cell_w,
                 cell_h,
@@ -188,7 +191,7 @@ impl Rasterizer {
             gdi::SelectObject(self.dc, font);
             gdi::ExtTextOutW(
                 self.dc,
-                self.margin,
+                self.margin + self.text_dx,
                 baseline,
                 options,
                 null(),

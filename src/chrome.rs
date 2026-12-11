@@ -9,11 +9,11 @@ use crate::layout::{Divider, Rect};
 use alacritty_terminal::vte::ansi::Rgb;
 use unicode_width::UnicodeWidthChar;
 
-fn fg(c: Rgb) -> String {
+pub(crate) fn fg(c: Rgb) -> String {
     format!("\x1b[38;2;{};{};{}m", c.r, c.g, c.b)
 }
 
-fn bg(c: Rgb) -> String {
+pub(crate) fn bg(c: Rgb) -> String {
     format!("\x1b[48;2;{};{};{}m", c.r, c.g, c.b)
 }
 
@@ -100,12 +100,12 @@ pub struct Span {
 const MAX_TITLE: i32 = 24;
 const MIN_TITLE: i32 = 3;
 
-fn cells(s: &str) -> i32 {
+pub(crate) fn cells(s: &str) -> i32 {
     s.chars().map(|c| c.width().unwrap_or(0) as i32).sum()
 }
 
 /// `title` with control characters removed, cut to `max` cells.
-fn clip(title: &str, max: i32) -> String {
+pub(crate) fn clip(title: &str, max: i32) -> String {
     let clean: String = title
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })

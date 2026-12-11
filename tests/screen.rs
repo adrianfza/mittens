@@ -216,10 +216,8 @@ fn scrollback_and_scrolling_back() {
 
 #[test]
 fn history_is_limited() {
-    let cfg = mittens::config::Config {
-        scrollback: 100,
-        ..Default::default()
-    };
+    let mut cfg = mittens::config::Config::default();
+    cfg.terminal.scrollback = 100;
     let mut s = Screen::with_config(&cfg, 20, 5);
     for i in 0..1000 {
         s.feed_str(&format!("{i}\r\n"));

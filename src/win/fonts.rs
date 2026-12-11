@@ -107,7 +107,12 @@ pub struct Fonts {
     pub face: String,
     pub cell_w: i32,
     pub cell_h: i32,
+    /// Distance from the top of a cell to the text's baseline.
     pub ascent: i32,
+    /// Where text starts inside its cell, past the extra room that line
+    /// height and letter spacing add.
+    pub text_dx: i32,
+    pub text_dy: i32,
     /// Padding around the grid, in pixels.
     pub pad: i32,
     pub dpi: u32,
@@ -118,19 +123,31 @@ pub struct Fonts {
     pub em_px: i32,
     family: String,
     padding: u32,
+    /// From `[typography]`: a multiple of the font's line height, and extra
+    /// pixels (at 96 DPI) between letters.
+    line_height: f32,
+    letter_spacing: f32,
     /// Memory DC used for measuring.
     dc: HDC,
     fb: RefCell<Fallbacks>,
 }
 
 impl Fonts {
-    pub fn new(family: &str, font_size: f32, padding: u32, dpi: u32) -> Self {
+    pub fn new(
+        family: &str,
+        font_size: f32,
+        padding: u32,
+        dpi: u32,
+        (line_height, letter_spacing): (f32, f32),
+    ) -> Self {
         let mut f = Fonts {
             fonts: [null_mut(); 4],
             face: String::new(),
             cell_w: 8,
             cell_h: 16,
             ascent: 12,
+            text_dx: 0,
+            text_dy: 0,
             pad: 0,
             dpi,
             font_size,
@@ -138,6 +155,8 @@ impl Fonts {
             em_px: 16,
             family: family.to_string(),
             padding,
+            line_height,
+            letter_spacing,
             dc: unsafe { CreateCompatibleDC(null_mut()) },
             fb: RefCell::new(Fallbacks::default()),
         };
@@ -454,9 +473,15 @@ impl Fonts {
             let mut sz = SIZE { cx: 0, cy: 0 };
             let m = [b'M' as u16];
             GetTextExtentPoint32W(self.dc, m.as_ptr(), 1, &mut sz);
-            self.cell_w = sz.cx.max(1);
-            self.cell_h = tm.tmHeight.max(1);
-            self.ascent = tm.tmAscent;
+            // Extra line height and letter spacing make the cell bigger; the
+            // text stays in the middle of the extra room.
+            let extra_h = (tm.tmHeight as f32 * (self.line_height - 1.0)).round() as i32;
+            let spacing = self.scale(self.letter_spacing);
+            self.cell_w = (sz.cx + spacing).max(1);
+            self.cell_h = (tm.tmHeight + extra_h).max(1);
+            self.text_dx = spacing / 2;
+            self.text_dy = extra_h / 2;
+            self.ascent = tm.tmAscent + self.text_dy;
         }
         self.deselect();
         self.pad = self.scale(self.padding as f32);

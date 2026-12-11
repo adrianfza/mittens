@@ -3,17 +3,25 @@
 //! Startup order is tuned for speed: the shell is launched *before* the
 //! window is created, so both start up at the same time.
 
+mod pointer;
+mod titlebar;
+
+use self::pointer::{Down, Pointer};
+use self::titlebar::TitleBar;
 use super::fonts::Fonts;
 use super::gpu::Device;
 use super::pty::Pty;
 use super::render::{PaneView, Renderer, Scene, TrailShape};
-use super::tabs::{Pane, Tab, find_pane};
+use super::tabs::{Pane, Session, Tab, find_pane};
 use crate::chrome::{self, Span, TabColors};
 use crate::cli::{self, Args};
 use crate::config::{self, Config, RendererChoice, TabBarMode};
 use crate::keymap::{Combo, Command, KeyId, Keymap, parse_command};
 use crate::keys::{self, Key, Mods, Utf16Joiner};
-use crate::layout::{Axis, Dir, Layout, PaneId, Rect};
+use crate::layout::{Axis, PaneId, Rect};
+use crate::mouse;
+use crate::select;
+use crate::session::{Closed, Focused};
 use crate::shell::{Probe, ShellSpec};
 use crate::term::{Action, GridSize, Terminal};
 use crate::theme::{Theme, mix};
@@ -33,9 +41,12 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-use windows_sys::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+};
+use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-use windows_sys::Win32::System::Memory::{GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem,
@@ -50,6 +61,8 @@ const WM_APP_PTY: u32 = WM_APP + 1;
 const WM_APP_EXIT: u32 = WM_APP + 2;
 /// The GPU helper thread finished (successfully or not).
 const WM_APP_GPU: u32 = WM_APP + 3;
+/// The title bar mode changed: compute the window frame again.
+const WM_APP_FRAME: u32 = WM_APP + 4;
 const TIMER_SYNC: usize = 1;
 /// One extra repaint shortly after the window first appears.
 const TIMER_REPAINT: usize = 2;
@@ -64,6 +77,10 @@ const TIMER_TRAIL: usize = 6;
 /// How often (ms) the trail is redrawn. Windows rounds this up to its timer
 /// tick, so in practice it is one frame per tick, about 60 a second.
 const TRAIL_TICK: u32 = 8;
+/// While a selection is dragged past the edge of a pane the view scrolls on this.
+const TIMER_SELECT: usize = 7;
+/// The title bar is waiting to show or hide: look where the pointer is.
+const TIMER_TITLE: usize = 8;
 /// Max bytes parsed per message, so a flood (`cat huge.log`) can't freeze the window.
 const BATCH_BYTES: usize = 2 * 1024 * 1024;
 /// Output that isn't answering a keypress is drawn at most once per FRAME.
@@ -151,6 +168,8 @@ impl Shared {
 struct Layers {
     dividers: Option<Terminal>,
     bar: Option<Terminal>,
+    /// The title bar, drawn over the first row while it is shown.
+    title: Option<Terminal>,
     /// Where each tab is in the bar, for clicks.
     spans: Vec<Span>,
     /// Needs rebuilding before the next frame.
@@ -165,6 +184,10 @@ struct Geom {
     /// Where the panes go: everything below the tab bar.
     area: Rect,
     bar: bool,
+    /// Left side of the title bar when it is shown (see `App::bar_cells`).
+    title: Option<i32>,
+    /// Top of the title bar's terminal (`App::bar_top`).
+    title_top: i32,
 }
 
 struct App {
@@ -172,9 +195,8 @@ struct App {
     theme: Theme,
     cfg: Config,
     keymap: Keymap,
-    tabs: Vec<Tab>,
-    current: usize,
-    next_pane: PaneId,
+    /// The tabs and their panes: the backend (`crate::session`).
+    session: Session,
     /// Shell output from every pane, tagged with the pane.
     rx: Receiver<(PaneId, Vec<u8>)>,
     tx: Sender<(PaneId, Vec<u8>)>,
@@ -196,12 +218,22 @@ struct App {
     /// resize, new font size) the cursor jumps without a trail.
     trail_key: (usize, i32, i32, i32, i32),
     trail_timer: bool,
+    /// When the bell last rang (it is rate limited).
+    last_bell: Option<Instant>,
     /// `--screenshot`: where to save the picture when closing.
     screenshot: Option<std::path::PathBuf>,
     shared: Arc<Shared>,
     focused: bool,
     joiner: Utf16Joiner,
     wheel_rest: i32,
+    /// Mouse buttons, selection and reports to programs.
+    pointer: Pointer,
+    /// The hidden title bar (`title_bar = "hover"`).
+    title: TitleBar,
+    /// The config file given with `--config`, if any.
+    cli_config: Option<std::path::PathBuf>,
+    /// The config file in use (`--config` or the default one).
+    config_path: Option<std::path::PathBuf>,
     base_font_size: f32,
     bench: bool,
     /// `--bench`: when the first frame with shell output was drawn, in ms.
@@ -316,6 +348,42 @@ fn clipboard_text(hwnd: HWND) -> Option<String> {
         }
         CloseClipboard();
         out
+    }
+}
+
+/// Put `text` on the clipboard (with Windows line endings, which is what
+/// other programs expect). Returns whether it worked.
+fn set_clipboard_text(hwnd: HWND, text: &str) -> bool {
+    let wide: Vec<u16> = text
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let mem = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        if mem.is_null() {
+            return false;
+        }
+        let ptr = GlobalLock(mem) as *mut u16;
+        if ptr.is_null() {
+            GlobalFree(mem);
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+        GlobalUnlock(mem);
+        if OpenClipboard(hwnd) == 0 {
+            GlobalFree(mem);
+            return false;
+        }
+        EmptyClipboard();
+        // On success the clipboard owns the memory.
+        let ok = !SetClipboardData(CF_UNICODETEXT as u32, mem).is_null();
+        if !ok {
+            GlobalFree(mem);
+        }
+        CloseClipboard();
+        ok
     }
 }
 
@@ -483,6 +551,18 @@ fn build_scene<'a>(
             trail: false,
         });
     }
+    // The title bar goes over everything. It doesn't count as chrome: it comes
+    // and goes, and the window's background mustn't change with it.
+    let mut overlays = Vec::new();
+    if let (Some(x), Some(t)) = (g.title, &layers.title) {
+        overlays.push(PaneView {
+            term: &t.term,
+            origin: (x, g.title_top),
+            focused: false,
+            dim: 0.0,
+            trail: false,
+        });
+    }
     // A lone pane may change the window's background (OSC 11); with several
     // panes, or lines and a tab bar around it, the window keeps the theme's.
     let bg = if several || chrome {
@@ -493,6 +573,7 @@ fn build_scene<'a>(
     Scene {
         bg,
         panes,
+        overlays,
         trail: None,
     }
 }
@@ -506,11 +587,11 @@ impl App {
     }
 
     fn tab(&self) -> &Tab {
-        &self.tabs[self.current]
+        self.session.tab()
     }
 
     fn tab_mut(&mut self) -> &mut Tab {
-        &mut self.tabs[self.current]
+        self.session.tab_mut()
     }
 
     fn active(&self) -> &Pane {
@@ -521,7 +602,7 @@ impl App {
 
     /// Is the tab bar shown when there are `tabs` tabs?
     fn bar_for(&self, tabs: usize) -> bool {
-        match (self.bar_override, self.cfg.tab_bar) {
+        match (self.bar_override, self.cfg.window.tab_bar) {
             (Some(shown), _) => shown,
             (None, TabBarMode::Always) => true,
             (None, TabBarMode::Never) => false,
@@ -536,7 +617,7 @@ impl App {
     }
 
     fn area(&self) -> Rect {
-        self.area_for(self.tabs.len())
+        self.area_for(self.session.tabs.len())
     }
 
     fn geom(&self) -> Geom {
@@ -546,7 +627,9 @@ impl App {
             cell_w: f.cell_w,
             cell_h: f.cell_h,
             area: self.area(),
-            bar: self.bar_for(self.tabs.len()),
+            bar: self.bar_for(self.session.tabs.len()),
+            title: self.title_visible().then(|| self.bar_cells().1),
+            title_top: self.bar_top(),
         }
     }
 
@@ -590,26 +673,23 @@ impl App {
         if self.bench {
             return;
         }
-        let p = self.active();
-        let title = match &p.title {
-            Some(t) if !t.is_empty() => t.clone(),
-            _ => format!("mittens · {}", p.label),
-        };
-        set_title(self.hwnd, &title);
+        set_title(self.hwnd, &self.title_text());
     }
 
     /// Bytes typed by the user: jump back to the live screen and send them.
     fn send_input(&mut self, bytes: &[u8]) {
-        let tab = &mut self.tabs[self.current];
+        let tab = &mut self.session.tabs[self.session.current];
         let pane = tab.active_pane_mut();
         let scrolled = pane.terminal.term.grid().display_offset() != 0;
         if scrolled {
             pane.terminal.scroll_to_bottom();
         }
+        // Typing lets go of the selection, like in other terminals.
+        let selected = select::clear(&mut pane.terminal.term);
         if let Some(pty) = &mut pane.pty {
             pty.write(bytes);
         }
-        if scrolled {
+        if scrolled || selected {
             self.redraw_now();
         }
         self.note_typing();
@@ -622,25 +702,36 @@ impl App {
             match action {
                 Action::Reply(bytes) => {
                     self.shared.log("reply->", &bytes);
-                    if let Some(p) = find_pane(&mut self.tabs, id)
+                    if let Some(p) = find_pane(&mut self.session.tabs, id)
                         && let Some(pty) = &mut p.pty
                     {
                         pty.write(&bytes);
                     }
                 }
                 Action::Title(t) => {
-                    if let Some(p) = find_pane(&mut self.tabs, id) {
+                    if let Some(p) = find_pane(&mut self.session.tabs, id) {
                         p.title = Some(t);
                     }
                     titles = true;
                 }
                 Action::ResetTitle => {
-                    if let Some(p) = find_pane(&mut self.tabs, id) {
+                    if let Some(p) = find_pane(&mut self.session.tabs, id) {
                         p.title = None;
                     }
                     titles = true;
                 }
-                Action::Bell => {}
+                Action::Bell => self.ring_bell(),
+                Action::ClipboardStore(text) => {
+                    set_clipboard_text(self.hwnd, &text);
+                }
+                Action::ClipboardLoad(reply) => {
+                    let text = clipboard_text(self.hwnd).unwrap_or_default();
+                    if let Some(p) = find_pane(&mut self.session.tabs, id)
+                        && let Some(pty) = &mut p.pty
+                    {
+                        pty.write(&reply.bytes(&text));
+                    }
+                }
             }
         }
         if titles {
@@ -649,10 +740,45 @@ impl App {
         }
     }
 
+    /// A program rang the bell: flash the taskbar button while we're in the
+    /// background and/or beep, as `bell` in the config says.
+    fn ring_bell(&mut self) {
+        use crate::config::BellMode;
+        // A program can ring it in a loop: at most a few times a second.
+        let now = Instant::now();
+        if self
+            .last_bell
+            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(250))
+        {
+            return;
+        }
+        self.last_bell = Some(now);
+        let (flash, sound) = match self.cfg.terminal.bell {
+            BellMode::None => (false, false),
+            BellMode::Flash => (true, false),
+            BellMode::Sound => (false, true),
+            BellMode::Both => (true, true),
+        };
+        if flash && !self.focused {
+            let info = FLASHWINFO {
+                cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
+                hwnd: self.hwnd,
+                // Until the window is brought to the front.
+                dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+                uCount: 0,
+                dwTimeout: 0,
+            };
+            unsafe { FlashWindowEx(&info) };
+        }
+        if sound {
+            unsafe { MessageBeep(MB_OK) };
+        }
+    }
+
     /// Show `text` in the focused pane (notes from mittens itself).
     fn feed_active(&mut self, text: &str) {
         let cell = self.cell_px();
-        let tab = &mut self.tabs[self.current];
+        let tab = &mut self.session.tabs[self.session.current];
         let id = tab.active;
         let actions = tab
             .active_pane_mut()
@@ -677,7 +803,7 @@ impl App {
             };
             parsed += chunk.len();
             // Output of a pane that was closed in the meantime is dropped.
-            if let Some(p) = find_pane(&mut self.tabs, id) {
+            if let Some(p) = find_pane(&mut self.session.tabs, id) {
                 let out = p.terminal.feed(&chunk, &self.theme, cell);
                 actions.extend(out.into_iter().map(|a| (id, a)));
             }
@@ -687,6 +813,7 @@ impl App {
         }
         self.handle_actions(actions);
         let deadline = self
+            .session
             .tabs
             .iter()
             .flat_map(|t| &t.panes)
@@ -709,7 +836,12 @@ impl App {
         unsafe { KillTimer(self.hwnd, TIMER_SYNC) };
         let now = Instant::now();
         let mut next: Option<Instant> = None;
-        for p in self.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
+        for p in self
+            .session
+            .tabs
+            .iter_mut()
+            .flat_map(|t| t.panes.iter_mut())
+        {
             match p.terminal.sync_deadline() {
                 Some(d) if d <= now => p.terminal.flush_sync(),
                 // Windows timers can fire a little early: wait for the rest.
@@ -727,17 +859,17 @@ impl App {
     /// A shell exited. Returns true if that was the last pane: close the window.
     fn on_exit(&mut self, id: PaneId, code: u32) -> bool {
         self.on_pty_output(); // show anything printed right before exiting
-        let Some(tab) = self.tabs.iter().position(|t| t.pane(id).is_some()) else {
+        let Some(tab) = self.session.tabs.iter().position(|t| t.pane(id).is_some()) else {
             return false; // closed already
         };
-        let early = self.tabs[tab]
+        let early = self.session.tabs[tab]
             .pane(id)
             .is_some_and(|p| p.started.elapsed() < Duration::from_secs(3));
         // A shell that dies right away usually failed: keep the pane so the error is readable.
         if code != 0 && early {
             let msg = format!("\r\n\x1b[31m[shell exited with code {code}]\x1b[0m");
             let cell = self.cell_px();
-            if let Some(p) = find_pane(&mut self.tabs, id) {
+            if let Some(p) = find_pane(&mut self.session.tabs, id) {
                 p.terminal.feed(msg.as_bytes(), &self.theme, cell);
                 p.pty = None;
             }
@@ -778,19 +910,19 @@ impl App {
         }
         let geom = self.geom();
         let mut scene = build_scene(
-            &self.tabs,
-            self.current,
+            &self.session.tabs,
+            self.session.current,
             &self.layers,
             &self.theme,
             &geom,
             self.focused,
-            self.cfg.inactive_pane_dim,
+            self.cfg.window.inactive_pane_dim,
         );
         let (w, h) = client_size(self.hwnd);
         let mut animating = false;
         if let Some(trail) = &mut self.trail {
             let fonts = &self.renderer.fonts;
-            let key = (self.current, fonts.cell_w, fonts.cell_h, w, h);
+            let key = (self.session.current, fonts.cell_w, fonts.cell_h, w, h);
             if key != self.trail_key {
                 self.trail_key = key;
                 trail.snap();
@@ -798,20 +930,28 @@ impl App {
             let view = scene.panes.iter().find(|v| v.focused && v.trail);
             let now = self.shared.start.elapsed().as_secs_f64();
             let cell = (fonts.cell_w as f32, fonts.cell_h as f32);
-            trail.set_target(view.and_then(|v| cursor_rect(v, fonts)), cell, now);
+            let cursor = view.and_then(|v| cursor_rect(v, fonts));
+            // A thin trail follows the middle of the cursor, not all of it.
+            let thickness = trail.config().thickness;
+            let follow = cursor.map(|c| {
+                if thickness > 0.0 {
+                    c.thin(fonts.scale(thickness) as f32)
+                } else {
+                    c
+                }
+            });
+            let pane = self.session.tabs[self.session.current].active as u64;
+            trail.observe(follow, pane, cell, now);
             trail.step(now);
-            animating = trail.active();
+            animating = trail.animating();
             if let (Some(quad), Some(view)) = (trail.quad(), view) {
-                let color = match self.cfg.cursor_trail_color {
-                    Some(c) => Rgb {
-                        r: c.r,
-                        g: c.g,
-                        b: c.b,
-                    },
+                let color = match trail.config().color {
+                    Some((r, g, b)) => Rgb { r, g, b },
                     None => self.theme.cursor_color(view.term.colors()),
                 };
                 scene.trail = Some(TrailShape {
-                    rects: trail_fill(&quad, (w, h)),
+                    // Not over the cursor itself, which stays as it is.
+                    rects: trail_fill(&quad, (w, h), cursor.map(|c| c.pixels())),
                     color,
                 });
             }
@@ -847,9 +987,9 @@ impl App {
         let area = self.area();
         let cell = self.cell_px();
         let mut cfg = self.cfg.clone();
-        cfg.scrollback = 0;
+        cfg.terminal.scrollback = 0;
         let theme = &self.theme;
-        let tab = &self.tabs[self.current];
+        let tab = &self.session.tabs[self.session.current];
 
         self.layers.dividers = None;
         if tab.zoomed.is_none() && tab.layout.len() > 1 {
@@ -877,15 +1017,21 @@ impl App {
 
         self.layers.bar = None;
         self.layers.spans.clear();
-        if self.bar_for(self.tabs.len()) {
-            let titles: Vec<String> = self.tabs.iter().map(|t| t.title().to_string()).collect();
+        if self.bar_for(self.session.tabs.len()) {
+            let titles: Vec<String> = self
+                .session
+                .tabs
+                .iter()
+                .map(|t| t.title().to_string())
+                .collect();
             let colors = TabColors {
                 bar: mix(theme.bg, theme.fg, 0.10),
                 inactive_text: mix(theme.fg, theme.bg, 0.40),
                 active: theme.cursor,
                 active_text: theme.bg,
             };
-            let (bytes, spans) = chrome::tab_bar(&titles, self.current, self.cells.0, &colors);
+            let (bytes, spans) =
+                chrome::tab_bar(&titles, self.session.current, self.cells.0, &colors);
             let size = GridSize {
                 cols: self.cells.0.max(1) as usize,
                 rows: 1,
@@ -895,6 +1041,7 @@ impl App {
             self.layers.bar = Some(t);
             self.layers.spans = spans;
         }
+        self.build_title_layer();
     }
 
     /// `--bench`: if this frame shows the shell's answer to a keypress,
@@ -1009,7 +1156,7 @@ impl App {
     /// Give every pane the size its place in the layout calls for.
     fn relayout(&mut self) {
         let area = self.area();
-        for tab in &mut self.tabs {
+        for tab in &mut self.session.tabs {
             for (id, r) in tab.visible(area) {
                 let Some(p) = tab.pane_mut(id) else { continue };
                 let size = GridSize {
@@ -1045,8 +1192,7 @@ impl App {
 
     /// A new pane of `cols` x `rows` cells running the shell.
     fn new_pane(&mut self, cols: i32, rows: i32) -> Pane {
-        let id = self.next_pane;
-        self.next_pane += 1;
+        let id = self.session.alloc_id();
         let size = GridSize {
             cols: cols.max(1) as usize,
             rows: rows.max(1) as usize,
@@ -1079,95 +1225,61 @@ impl App {
     }
 
     fn new_tab(&mut self) {
-        let area = self.area_for(self.tabs.len() + 1);
+        let area = self.area_for(self.session.tabs.len() + 1);
         let pane = self.new_pane(area.w, area.h);
-        self.tabs.push(Tab::new(pane));
-        self.current = self.tabs.len() - 1;
+        self.session.push_tab(pane);
         self.relayout();
         self.update_window_title();
     }
 
     /// Split the focused pane: `None` splits across its longer side.
     fn split(&mut self, axis: Option<Axis>) {
-        if self.tab().zoomed.is_some() {
-            self.tab_mut().zoomed = None;
+        if self.session.unzoom() {
             self.relayout();
         }
-        let area = self.area();
-        let (cell_w, cell_h) = (self.renderer.fonts.cell_w, self.renderer.fonts.cell_h);
-        let new_id = self.next_pane;
-        let tab = self.tab();
-        let active = tab.active;
-        let Some(r) = tab
-            .layout
-            .rects(area)
-            .into_iter()
-            .find(|(id, _)| *id == active)
-            .map(|(_, r)| r)
-        else {
-            return;
-        };
-        let axis = axis.unwrap_or_else(|| Layout::auto_axis(r, cell_w, cell_h));
-        if !Layout::can_split(r, axis) {
+        let cell = (self.renderer.fonts.cell_w, self.renderer.fonts.cell_h);
+        let Some(plan) = self.session.plan_split(axis, self.area(), cell) else {
             return; // no room
-        }
-        // The new pane starts at the size it will have.
-        let mut probe = tab.layout.clone();
-        probe.split(active, axis, new_id);
-        let Some(size) = probe
-            .rects(area)
-            .into_iter()
-            .find(|(id, _)| *id == new_id)
-            .map(|(_, r)| r)
-        else {
-            return;
         };
-        let pane = self.new_pane(size.w, size.h);
-        let tab = self.tab_mut();
-        tab.layout.split(active, axis, new_id);
-        tab.panes.push(pane);
-        tab.active = new_id;
+        // The new pane starts at the size it will have.
+        let pane = self.new_pane(plan.size.w, plan.size.h);
+        self.session.commit_split(plan, pane);
         self.relayout();
         self.update_window_title();
     }
 
     fn focus(&mut self, id: PaneId) {
-        let tab = self.tab_mut();
-        if tab.active == id || !tab.layout.contains(id) {
+        let Some(Focused { old, zoomed }) = self.session.focus(id) else {
             return;
-        }
-        tab.active = id;
-        let zoomed = tab.zoomed.is_some();
+        };
         if zoomed {
-            tab.zoomed = Some(id);
             self.relayout();
         } else {
             self.layers.dirty = true;
             self.redraw_now();
         }
+        if self.focused {
+            self.report_focus(old, false);
+            self.report_focus(id, true);
+        }
         self.update_window_title();
     }
 
     fn switch_tab(&mut self, i: usize) {
-        if i >= self.tabs.len() || i == self.current {
+        let Some((before, after)) = self.session.switch_tab(i) else {
             return;
+        };
+        if self.focused {
+            self.report_focus(before, false);
+            self.report_focus(after, true);
         }
-        self.current = i;
         self.layers.dirty = true;
         self.update_window_title();
         self.redraw_now();
     }
 
     fn move_tab(&mut self, left: bool) {
-        let i = self.current;
-        let j = if left {
-            i.checked_sub(1)
-        } else {
-            (i + 1 < self.tabs.len()).then_some(i + 1)
-        };
-        if let Some(j) = j {
-            self.tabs.swap(i, j);
-            self.current = j;
+        if self.session.move_tab(left) {
             self.layers.dirty = true;
             self.redraw_now();
         }
@@ -1176,17 +1288,9 @@ impl App {
     /// Remove tab `i` and stop its shells. Returns true if it was the only
     /// tab, which is left alone: the window should close instead.
     fn remove_tab(&mut self, i: usize) -> bool {
-        if self.tabs.len() == 1 {
+        if self.session.remove_tab(i) == Closed::Window {
             return true;
         }
-        let mut tab = self.tabs.remove(i);
-        for p in &mut tab.panes {
-            p.kill();
-        }
-        if i < self.current {
-            self.current -= 1;
-        }
-        self.current = self.current.min(self.tabs.len() - 1);
         self.relayout();
         self.update_window_title();
         false
@@ -1196,19 +1300,8 @@ impl App {
     /// true if it was the very last pane, which is left alone: the window
     /// should close instead.
     fn close_pane(&mut self, tab_index: usize, id: PaneId) -> bool {
-        let tab = &mut self.tabs[tab_index];
-        if tab.layout.len() <= 1 {
-            return self.remove_tab(tab_index);
-        }
-        if tab.active == id {
-            tab.active = tab.layout.cycle(id, true);
-        }
-        if tab.zoomed == Some(id) {
-            tab.zoomed = None;
-        }
-        tab.layout.remove(id);
-        if let Some(i) = tab.panes.iter().position(|p| p.id == id) {
-            tab.panes.remove(i).kill();
+        if self.session.close_pane(tab_index, id) == Closed::Window {
+            return true;
         }
         self.relayout();
         self.update_window_title();
@@ -1221,9 +1314,7 @@ impl App {
     }
 
     fn kill_all(&mut self) {
-        for p in self.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
-            p.kill();
-        }
+        self.session.kill_all();
     }
 
     /// Run a command from the keymap (or `--commands`). Returns false if
@@ -1232,13 +1323,13 @@ impl App {
         match cmd {
             Command::NewTab => self.new_tab(),
             Command::ClosePane => {
-                let (tab, id) = (self.current, self.tab().active);
+                let (tab, id) = (self.session.current, self.tab().active);
                 if self.close_pane(tab, id) {
                     self.request_close();
                 }
             }
             Command::CloseTab => {
-                if self.remove_tab(self.current) {
+                if self.remove_tab(self.session.current) {
                     self.request_close();
                 }
             }
@@ -1246,58 +1337,34 @@ impl App {
             Command::SplitDown => self.split(Some(Axis::Rows)),
             Command::SplitAuto => self.split(None),
             Command::Focus(dir) => {
-                let tab = self.tab();
-                let rects = tab.visible(self.area());
-                if let Some(id) = Layout::neighbor(&rects, tab.active, dir) {
+                if let Some(id) = self.session.neighbor_pane(dir, self.area()) {
                     self.focus(id);
                 }
             }
             Command::NextPane | Command::PrevPane => {
-                let tab = self.tab();
-                let id = tab.layout.cycle(tab.active, cmd == Command::NextPane);
+                let id = self.session.cycle_pane(cmd == Command::NextPane);
                 self.focus(id);
             }
             Command::Resize(dir) => {
-                let area = self.area();
-                let tab = self.tab_mut();
-                if tab.zoomed.is_none() {
-                    let id = tab.active;
-                    let cells = if matches!(dir, Dir::Left | Dir::Right) {
-                        2
-                    } else {
-                        1
-                    };
-                    tab.layout.resize(area, id, dir, cells);
+                if self.session.resize(self.area(), dir) {
                     self.relayout();
                 }
             }
             Command::ToggleZoom => {
-                let tab = self.tab_mut();
-                if tab.zoomed.is_some() {
-                    tab.zoomed = None;
-                } else if tab.layout.len() > 1 {
-                    tab.zoomed = Some(tab.active);
-                }
+                self.session.toggle_zoom();
                 self.relayout();
             }
-            Command::NextTab => self.switch_tab((self.current + 1) % self.tabs.len()),
-            Command::PrevTab => {
-                self.switch_tab((self.current + self.tabs.len() - 1) % self.tabs.len())
-            }
-            Command::Tab(n) => {
-                // 9 is "the last one", like in browsers.
-                let i = if n >= 9 {
-                    self.tabs.len() - 1
-                } else {
-                    n as usize - 1
-                };
-                self.switch_tab(i);
-            }
+            Command::NextTab => self.switch_tab(self.session.neighbor_tab(true)),
+            Command::PrevTab => self.switch_tab(self.session.neighbor_tab(false)),
+            Command::Tab(n) => self.switch_tab(self.session.tab_number(n)),
             Command::MoveTabLeft => self.move_tab(true),
             Command::MoveTabRight => self.move_tab(false),
-            // Selecting text comes with the mouse support; until then
-            // the key is swallowed so it doesn't reach the shell as Ctrl+C.
-            Command::Copy => {}
+            // Always used up, even with nothing selected: Ctrl+Shift+C must
+            // not reach the shell as Ctrl+C.
+            Command::Copy => {
+                self.copy_selection();
+            }
+            Command::SelectAll => self.select_all(),
             Command::Paste => self.paste(),
             Command::FontBigger => self.zoom(self.renderer.fonts.font_size + 1.0),
             Command::FontSmaller => self.zoom(self.renderer.fonts.font_size - 1.0),
@@ -1311,7 +1378,7 @@ impl App {
                 self.redraw_now();
             }
             Command::ToggleTabBar => {
-                self.bar_override = Some(!self.bar_for(self.tabs.len()));
+                self.bar_override = Some(!self.bar_for(self.session.tabs.len()));
                 self.relayout();
             }
         }
@@ -1377,152 +1444,6 @@ impl App {
     fn on_char(&mut self, unit: u16, alt: bool) {
         if let Some(c) = self.joiner.push(unit) {
             self.send_input(&keys::encode_char(c, alt));
-        }
-    }
-
-    // ---- mouse
-
-    /// The pane under a pixel.
-    fn pane_at(&self, x: i32, y: i32) -> Option<PaneId> {
-        let (cx, cy) = self.cell_at(x, y);
-        self.tab()
-            .visible(self.area())
-            .into_iter()
-            .find(|(_, r)| r.contains(cx, cy))
-            .map(|(id, _)| id)
-    }
-
-    /// The divider under a pixel.
-    fn divider_at(&self, x: i32, y: i32) -> Option<crate::layout::Divider> {
-        let tab = self.tab();
-        if tab.zoomed.is_some() {
-            return None;
-        }
-        let (cx, cy) = self.cell_at(x, y);
-        tab.layout
-            .dividers(self.area())
-            .into_iter()
-            .find(|d| d.rect.contains(cx, cy))
-    }
-
-    /// Left button pressed. Returns true if the mouse should be captured
-    /// (a divider is being dragged).
-    fn on_lbutton_down(&mut self, x: i32, y: i32) -> bool {
-        let (cx, cy) = self.cell_at(x, y);
-        if self.bar_for(self.tabs.len()) && cy == 0 {
-            if let Some(i) = chrome::tab_at(&self.layers.spans, cx) {
-                self.switch_tab(i);
-            }
-            return false;
-        }
-        if let Some(d) = self.divider_at(x, y) {
-            self.drag = Some(d.path);
-            return true;
-        }
-        if let Some(id) = self.pane_at(x, y) {
-            self.focus(id);
-        }
-        false
-    }
-
-    fn on_mouse_move(&mut self, x: i32, y: i32) {
-        let Some(path) = self.drag.clone() else {
-            return;
-        };
-        let area = self.area();
-        let (cx, cy) = self.cell_at(x, y);
-        let tab = self.tab_mut();
-        let Some(d) = tab
-            .layout
-            .dividers(area)
-            .into_iter()
-            .find(|d| d.path == path)
-        else {
-            return;
-        };
-        let before = tab.layout.divider_pos(area, &path);
-        tab.layout.set_divider(
-            area,
-            &path,
-            match d.axis {
-                Axis::Columns => cx,
-                Axis::Rows => cy,
-            },
-        );
-        if tab.layout.divider_pos(area, &path) != before {
-            self.relayout();
-        }
-    }
-
-    /// Middle click on a tab closes it. Returns true if it was the last tab.
-    fn on_mbutton_down(&mut self, x: i32, y: i32) -> bool {
-        let (cx, cy) = self.cell_at(x, y);
-        if self.bar_for(self.tabs.len())
-            && cy == 0
-            && let Some(i) = chrome::tab_at(&self.layers.spans, cx)
-        {
-            return self.remove_tab(i);
-        }
-        false
-    }
-
-    /// Which mouse cursor to show at a pixel.
-    fn cursor_at(&self, x: i32, y: i32) -> windows_sys::core::PCWSTR {
-        let axis_cursor = |axis| match axis {
-            Axis::Columns => IDC_SIZEWE,
-            Axis::Rows => IDC_SIZENS,
-        };
-        if let Some(path) = &self.drag
-            && let Some(d) = self
-                .tab()
-                .layout
-                .dividers(self.area())
-                .into_iter()
-                .find(|d| &d.path == path)
-        {
-            return axis_cursor(d.axis);
-        }
-        let (_, cy) = self.cell_at(x, y);
-        if self.bar_for(self.tabs.len()) && cy == 0 {
-            return IDC_ARROW;
-        }
-        match self.divider_at(x, y) {
-            Some(d) => axis_cursor(d.axis),
-            None => IDC_IBEAM,
-        }
-    }
-
-    /// The wheel turned with the mouse at (`x`, `y`) in the window.
-    fn on_wheel(&mut self, delta: i16, x: i32, y: i32) {
-        // 120 units per notch, 3 lines per notch.
-        self.wheel_rest += delta as i32;
-        let lines = self.wheel_rest / 40;
-        self.wheel_rest -= lines * 40;
-        if lines == 0 {
-            return;
-        }
-        // The pane under the mouse gets it, focused or not.
-        let id = self.pane_at(x, y).unwrap_or(self.tab().active);
-        let tab = &mut self.tabs[self.current];
-        let Some(pane) = tab.pane_mut(id) else { return };
-        let mode = pane.terminal.mode();
-        if mode.contains(TermMode::ALT_SCREEN) {
-            // Full-screen apps (less, vim) get arrow keys instead.
-            if mode.contains(TermMode::ALTERNATE_SCROLL) {
-                let key = if lines > 0 { Key::Up } else { Key::Down };
-                let bytes =
-                    keys::encode_key(key, Mods::default(), mode.contains(TermMode::APP_CURSOR))
-                        .unwrap_or_default();
-                for _ in 0..lines.unsigned_abs() {
-                    if let Some(pty) = &mut pane.pty {
-                        pty.write(&bytes);
-                    }
-                }
-                self.typed_at = Some(Instant::now());
-            }
-        } else {
-            pane.terminal.scroll(lines);
-            self.redraw_now();
         }
     }
 }
@@ -1675,6 +1596,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 DestroyWindow(hwnd);
                 return 0;
             }
+            WM_TIMER if wp == TIMER_SELECT => {
+                with_app(|a| a.on_select_tick());
+                return 0;
+            }
+            WM_TIMER if wp == TIMER_TITLE => {
+                with_app(|a| a.on_title_timer());
+                return 0;
+            }
             WM_TIMER if wp == TIMER_TRAIL => {
                 with_app(|a| a.redraw_now());
                 return 0;
@@ -1702,30 +1631,82 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 with_app(|a| a.on_wheel(delta, pt.x, pt.y));
                 return 0;
             }
-            WM_LBUTTONDOWN => {
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
                 let (x, y) = mouse_pos(lp);
-                if with_app(|a| a.on_lbutton_down(x, y)) == Some(true) {
-                    SetCapture(hwnd);
+                let button = match msg {
+                    WM_LBUTTONDOWN => mouse::Button::Left,
+                    WM_RBUTTONDOWN => mouse::Button::Right,
+                    _ => mouse::Button::Middle,
+                };
+                match with_app(|a| a.on_button_down(button, x, y)) {
+                    Some(Down::Capture) => {
+                        SetCapture(hwnd);
+                    }
+                    Some(Down::CloseWindow) => {
+                        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                    }
+                    Some(Down::Menu) => {
+                        let mut pt = POINT { x, y };
+                        ClientToScreen(hwnd, &mut pt);
+                        titlebar::pop_up(hwnd, pt.x, pt.y);
+                    }
+                    _ => {}
                 }
                 return 0;
             }
-            WM_LBUTTONUP | WM_CAPTURECHANGED => {
-                with_app(|a| a.drag = None);
-                if msg == WM_LBUTTONUP && GetCapture() == hwnd {
+            // The hidden title bar's window frame (see win/app/titlebar.rs).
+            WM_NCCALCSIZE if titlebar::frameless() => {
+                return titlebar::calc_size(hwnd, wp, lp);
+            }
+            WM_NCHITTEST if titlebar::frameless() => {
+                let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
+                if let Some(hit) = with_app(|a| a.nc_hit(x, y)) {
+                    return hit;
+                }
+            }
+            WM_NCMOUSEMOVE if titlebar::frameless() => {
+                let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
+                with_app(|a| a.on_nc_move(x, y));
+            }
+            // The default for a right click on the caption is the system menu;
+            // the press is swallowed so that the release is ours.
+            WM_NCRBUTTONDOWN if titlebar::frameless() && wp == HTCAPTION as usize => {
+                return 0;
+            }
+            WM_NCRBUTTONUP if titlebar::frameless() && wp == HTCAPTION as usize => {
+                let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
+                titlebar::pop_up(hwnd, x, y);
+                return 0;
+            }
+            WM_APP_FRAME => {
+                titlebar::refresh_frame(hwnd);
+                return 0;
+            }
+            WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP => {
+                let (x, y) = mouse_pos(lp);
+                let button = match msg {
+                    WM_LBUTTONUP => mouse::Button::Left,
+                    WM_RBUTTONUP => mouse::Button::Right,
+                    _ => mouse::Button::Middle,
+                };
+                let holding = with_app(|a| {
+                    a.on_button_up(button, x, y);
+                    a.pointer.holding() || a.drag.is_some()
+                })
+                .unwrap_or(false);
+                // Outside the borrow: this sends WM_CAPTURECHANGED.
+                if !holding && GetCapture() == hwnd {
                     ReleaseCapture();
                 }
+                return 0;
+            }
+            WM_CAPTURECHANGED => {
+                with_app(|a| a.on_capture_lost());
                 return 0;
             }
             WM_MOUSEMOVE => {
                 let (x, y) = mouse_pos(lp);
                 with_app(|a| a.on_mouse_move(x, y));
-                return 0;
-            }
-            WM_MBUTTONDOWN => {
-                let (x, y) = mouse_pos(lp);
-                if with_app(|a| a.on_mbutton_down(x, y)) == Some(true) {
-                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                }
                 return 0;
             }
             WM_SETCURSOR if (lp & 0xffff) as u32 == HTCLIENT => {
@@ -1739,6 +1720,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_SETFOCUS | WM_KILLFOCUS => {
                 with_app(|a| {
                     a.focused = msg == WM_SETFOCUS;
+                    let id = a.tab().active;
+                    a.report_focus(id, a.focused);
                     a.redraw_now();
                 });
                 return 0;
@@ -1867,15 +1850,24 @@ pub fn run() {
         return report(&list_shells(&cfg));
     }
 
-    let renderer_choice = args.renderer.unwrap_or(cfg.renderer);
+    let renderer_choice = args.renderer.unwrap_or(cfg.render.renderer);
+    let mut session = Session::new();
+    let first_id = session.alloc_id();
 
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let theme = Theme::from_config(&cfg.colors);
-    let mut fonts = Fonts::new(&cfg.font_family, cfg.font_size, cfg.padding, unsafe {
-        GetDpiForSystem()
-    });
-    fonts.set_fallbacks(&cfg.fallback_fonts);
-    let (cols, rows) = (cfg.columns.max(2) as usize, cfg.rows.max(1) as usize);
+    let mut fonts = Fonts::new(
+        &cfg.font.family,
+        cfg.font.size,
+        cfg.window.padding,
+        unsafe { GetDpiForSystem() },
+        (cfg.typography.line_height, cfg.typography.letter_spacing),
+    );
+    fonts.set_fallbacks(&cfg.font.fallback);
+    let (cols, rows) = (
+        cfg.window.columns.max(2) as usize,
+        cfg.window.rows.max(1) as usize,
+    );
 
     // Messages shown at the top of the screen (config errors, missing shell).
     let mut notes = String::new();
@@ -1903,7 +1895,10 @@ pub fn run() {
     }
     let (tx, rx) = mpsc::channel::<(PaneId, Vec<u8>)>();
     let probe = Probe::from_system(&cfg);
-    let choice = args.shell.clone().unwrap_or_else(|| cfg.shell.clone());
+    let choice = args
+        .shell
+        .clone()
+        .unwrap_or_else(|| cfg.shell.program.clone());
     let mut title = String::from("mittens");
     let mut conpty = String::new();
     // --replay: show a file instead of running a shell (for testing rendering).
@@ -1920,7 +1915,7 @@ pub fn run() {
         title = String::from("mittens · replay");
         None
     } else {
-        let resolved = match probe.resolve(&choice, cfg.shell_args.as_deref()) {
+        let resolved = match probe.resolve(&choice, cfg.shell.args.as_deref()) {
             Err(e) if !choice.trim().eq_ignore_ascii_case("auto") => {
                 match probe.resolve("auto", None) {
                     // The chosen shell is missing: use the first one that exists instead.
@@ -1940,8 +1935,13 @@ pub fn run() {
             Ok(found) => {
                 title = format!("mittens · {}", found.label);
                 label = found.label.clone();
-                let spawned =
-                    spawn_shell(&found, 0, (cols as u16, rows as u16), tx.clone(), &shared);
+                let spawned = spawn_shell(
+                    &found,
+                    first_id,
+                    (cols as u16, rows as u16),
+                    tx.clone(),
+                    &shared,
+                );
                 spec = Some(found);
                 match spawned {
                     Ok(p) => {
@@ -1964,6 +1964,9 @@ pub fn run() {
     };
 
     // 2. Create the window (hidden until it has the right size).
+    // (Before the window exists: it asks for its frame while it is created.)
+    let frameless = cfg.window.title_bar == config::TitleBarMode::Hover;
+    titlebar::set_frameless(frameless);
     let hwnd = unsafe {
         let hinst = GetModuleHandleW(null());
         let class = wide("mittens-terminal");
@@ -2010,7 +2013,9 @@ pub fn run() {
             right: cw,
             bottom: ch,
         };
-        AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, 0, 0, fonts.dpi);
+        if !frameless {
+            AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, 0, 0, fonts.dpi);
+        }
         SetWindowPos(
             hwnd,
             null_mut(),
@@ -2021,7 +2026,7 @@ pub fn run() {
             SWP_NOMOVE | SWP_NOZORDER,
         );
 
-        if cfg.dark_title_bar {
+        if cfg.window.dark_title_bar {
             let on: i32 = 1;
             DwmSetWindowAttribute(
                 hwnd,
@@ -2037,7 +2042,7 @@ pub fn run() {
     //    the GPU takes over when its helper thread is done (step 4).
     let renderer = Renderer::new(fonts, hwnd);
     let mut keymap = Keymap::defaults();
-    for problem in keymap.apply(&cfg.keys) {
+    for problem in keymap.apply(&cfg.shortcuts.keys) {
         notes += &format!("\x1b[33mmittens: {problem}\x1b[0m\r\n");
     }
     let mut terminal = Terminal::new(&cfg, GridSize { cols, rows });
@@ -2048,22 +2053,20 @@ pub fn run() {
     if let Some(bytes) = &replay {
         terminal.feed(bytes, &theme, cell);
     }
-    let first = Pane {
-        id: 0,
+    session.push_tab(Pane {
+        id: first_id,
         terminal,
         pty,
         title: None,
         label,
         started: start,
-    };
+    });
     let app = App {
         hwnd,
         theme,
         cfg: cfg.clone(),
         keymap,
-        tabs: vec![Tab::new(first)],
-        current: 0,
-        next_pane: 1,
+        session,
         rx,
         tx,
         spec,
@@ -2071,6 +2074,7 @@ pub fn run() {
         layers: Layers {
             dividers: None,
             bar: None,
+            title: None,
             spans: Vec::new(),
             dirty: true,
         },
@@ -2081,12 +2085,17 @@ pub fn run() {
         trail: TrailConfig::from_config(&cfg).map(CursorTrail::new),
         trail_key: (0, 0, 0, 0, 0),
         trail_timer: false,
+        last_bell: None,
         screenshot: args.screenshot.clone(),
         shared: shared.clone(),
         focused: true,
         joiner: Utf16Joiner::default(),
         wheel_rest: 0,
-        base_font_size: cfg.font_size,
+        pointer: Pointer::default(),
+        title: TitleBar::new(&cfg),
+        cli_config: args.config.clone(),
+        config_path: args.config.clone().or_else(config::default_path),
+        base_font_size: cfg.font.size,
         bench: args.bench,
         first_frame_ms: None,
         last_paint: Instant::now(),

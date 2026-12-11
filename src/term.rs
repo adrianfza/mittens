@@ -2,14 +2,15 @@
 //! (plus replies the shell asked for) come out. Uses `alacritty_terminal`,
 //! the same core Alacritty is built on.
 
-use crate::config::{Config, CursorStyle as CfgCursor};
+use crate::config::{Config, CursorStyle as CfgCursor, Osc52Mode};
 use crate::theme::Theme;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::term::{Config as TermConfig, Term, TermMode};
+use alacritty_terminal::term::{Config as TermConfig, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor, StdSyncHandler};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +41,29 @@ impl EventListener for Listener {
     }
 }
 
+/// Builds the answer to a program that asked to read the clipboard (OSC 52).
+#[derive(Clone)]
+pub struct ClipboardReply(Arc<dyn Fn(&str) -> String + Send + Sync>);
+
+impl ClipboardReply {
+    /// The bytes to send to the shell when the clipboard holds `text`.
+    pub fn bytes(&self, text: &str) -> Vec<u8> {
+        (self.0)(text).into_bytes()
+    }
+}
+
+impl std::fmt::Debug for ClipboardReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClipboardReply")
+    }
+}
+
+impl PartialEq for ClipboardReply {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Something the window should do after feeding bytes.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -48,6 +72,10 @@ pub enum Action {
     Title(String),
     ResetTitle,
     Bell,
+    /// A program put this text on the clipboard (OSC 52).
+    ClipboardStore(String),
+    /// A program wants to read the clipboard (OSC 52).
+    ClipboardLoad(ClipboardReply),
 }
 
 pub struct Terminal {
@@ -59,16 +87,21 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn new(cfg: &Config, size: GridSize) -> Self {
-        let shape = match cfg.cursor_style {
+        let shape = match cfg.cursor.style {
             CfgCursor::Block => CursorShape::Block,
             CfgCursor::Beam => CursorShape::Beam,
             CfgCursor::Underline => CursorShape::Underline,
         };
         let term_cfg = TermConfig {
-            scrolling_history: cfg.scrollback,
+            scrolling_history: cfg.terminal.scrollback,
             default_cursor_style: CursorStyle {
                 shape,
                 blinking: false,
+            },
+            osc52: match cfg.terminal.osc52 {
+                Osc52Mode::Off => Osc52::Disabled,
+                Osc52Mode::Write => Osc52::OnlyCopy,
+                Osc52Mode::ReadWrite => Osc52::CopyPaste,
             },
             ..TermConfig::default()
         };
@@ -108,6 +141,10 @@ impl Terminal {
                 Event::Title(t) => out.push(Action::Title(t)),
                 Event::ResetTitle => out.push(Action::ResetTitle),
                 Event::Bell => out.push(Action::Bell),
+                Event::ClipboardStore(_, text) => out.push(Action::ClipboardStore(text)),
+                Event::ClipboardLoad(_, format) => {
+                    out.push(Action::ClipboardLoad(ClipboardReply(format)))
+                }
                 Event::ColorRequest(index, format) => {
                     let color = theme.query(index, self.term.colors());
                     out.push(Action::Reply(format(color).into_bytes()));
@@ -155,13 +192,13 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::ColorsConfig;
+    use crate::config::ColorSettings;
     use alacritty_terminal::index::{Column, Line, Point};
     use alacritty_terminal::vte::ansi::{Color, NamedColor};
 
     fn setup() -> (Terminal, Theme) {
         let t = Terminal::new(&Config::default(), GridSize { cols: 20, rows: 5 });
-        (t, Theme::from_config(&ColorsConfig::default()))
+        (t, Theme::from_config(&ColorSettings::default()))
     }
 
     fn cell(t: &Terminal, line: i32, col: usize) -> alacritty_terminal::term::cell::Cell {
@@ -202,6 +239,48 @@ mod tests {
         };
         let r = String::from_utf8_lossy(r);
         assert!(r.starts_with("\x1b]11;rgb:1414/1616/1b1b"), "{r:?}");
+    }
+
+    #[test]
+    fn programs_can_write_the_clipboard() {
+        let (mut t, theme) = setup();
+        // "hello", base64 encoded.
+        let actions = t.feed(b"\x1b]52;c;aGVsbG8=\x07", &theme, (8, 16));
+        assert_eq!(actions, vec![Action::ClipboardStore("hello".into())]);
+        // Same for the primary selection letter some programs use.
+        let actions = t.feed(b"\x1b]52;p;aGk=\x1b\\", &theme, (8, 16));
+        assert_eq!(actions, vec![Action::ClipboardStore("hi".into())]);
+    }
+
+    #[test]
+    fn reading_the_clipboard_is_off_by_default() {
+        let (mut t, theme) = setup();
+        assert!(t.feed(b"\x1b]52;c;?\x07", &theme, (8, 16)).is_empty());
+    }
+
+    #[test]
+    fn clipboard_access_follows_the_config() {
+        let theme = Theme::from_config(&ColorSettings::default());
+        let size = GridSize { cols: 20, rows: 5 };
+        let mut off = Config::default();
+        off.terminal.osc52 = Osc52Mode::Off;
+        let mut t = Terminal::new(&off, size);
+        assert!(t.feed(b"\x1b]52;c;aGk=\x07", &theme, (8, 16)).is_empty());
+
+        let mut both = Config::default();
+        both.terminal.osc52 = Osc52Mode::ReadWrite;
+        let mut t = Terminal::new(&both, size);
+        let actions = t.feed(b"\x1b]52;c;?\x07", &theme, (8, 16));
+        let [Action::ClipboardLoad(reply)] = &actions[..] else {
+            panic!("{actions:?}")
+        };
+        // The answer is the text in base64, ended like the question was.
+        assert_eq!(reply.bytes("hello"), b"\x1b]52;c;aGVsbG8=\x07");
+        let actions = t.feed(b"\x1b]52;c;?\x1b\\", &theme, (8, 16));
+        let [Action::ClipboardLoad(reply)] = &actions[..] else {
+            panic!("{actions:?}")
+        };
+        assert_eq!(reply.bytes("hi"), b"\x1b]52;c;aGk=\x1b\\");
     }
 
     #[test]

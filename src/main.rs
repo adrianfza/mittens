@@ -7,7 +7,8 @@
 // `crate::config`, `crate::term` and so on through these imports.
 #[cfg(windows)]
 use mittens::{
-    boxdraw, chrome, cli, cmap, config, keymap, keys, layout, shell, term, theme, trail,
+    boxdraw, chrome, cli, cmap, config, keymap, keys, layout, menu, mouse, select, session, shell,
+    term, theme, titlebar, trail,
 };
 
 #[cfg(windows)]

@@ -36,6 +36,9 @@ pub struct Scene<'a> {
     pub bg: Rgb,
     /// Drawn in order, later ones on top.
     pub panes: Vec<PaneView<'a>>,
+    /// Drawn after everything else, text included, so that what is under
+    /// them can't show through (the title bar). Same order rule as `panes`.
+    pub overlays: Vec<PaneView<'a>>,
     /// Drawn over the backgrounds and under the text.
     pub trail: Option<TrailShape>,
 }

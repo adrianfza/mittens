@@ -896,6 +896,19 @@ impl Gpu {
         self.all.extend_from_slice(&self.under);
         self.all.extend_from_slice(&self.glyphs);
         self.all.extend_from_slice(&self.over);
+        // Overlays have their own backgrounds, text and lines, put after
+        // all of the above: the text of a pane can't show through them.
+        if !scene.overlays.is_empty() {
+            self.under.clear();
+            self.glyphs.clear();
+            self.over.clear();
+            for view in &scene.overlays {
+                self.build_pane(fonts, view, theme, scene.bg);
+            }
+            self.all.extend_from_slice(&self.under);
+            self.all.extend_from_slice(&self.glyphs);
+            self.all.extend_from_slice(&self.over);
+        }
     }
 
     /// Add one pane's cells to the instance lists. `window_bg` is what the
@@ -908,6 +921,7 @@ impl Gpu {
             cursor,
             display_offset,
             colors,
+            selection,
             ..
         } = term.renderable_content();
         let default_bg = theme.background(colors);
@@ -943,7 +957,15 @@ impl Gpu {
                 1
             };
             let (x, y, w) = (ox + col * cw, oy + row * ch, width * cw);
-            let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, flags, colors);
+            // Selected text is shown in reverse video.
+            let selected =
+                selection.is_some_and(|s| s.contains_cell(&indexed, cursor.point, cursor.shape));
+            let shown = if selected {
+                flags ^ Flags::INVERSE
+            } else {
+                flags
+            };
+            let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, shown, colors);
             let fg = fade(fg, bg, view.dim);
 
             // Background: extend the previous rectangle when it's the same color.

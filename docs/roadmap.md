@@ -1,0 +1,16 @@
+# Roadmap
+
+- [x] **M0**: window + ConPTY + shell, VT emulation, colors, scrollback, paste, zoom
+- [x] **M1**: Direct3D 11 renderer (GPU glyph atlas, one draw call per frame, undercurl)
+- [x] **M1.5a**: font fallback (Nerd Font icons built in, symbols, CJK), pixel-exact box drawing and powerline
+- [ ] **M1.5b**: DirectWrite color emoji
+- [x] **M2a**: cursor trail (kitty's smear)
+- [x] **M2b** (mostly): mouse selection and copy, mouse reporting for nvim, focus events, OSC 52, links, right-click menu. *Not yet: smooth scrolling.*
+- [x] **M3**: splits and tabs (kitty-style `splits` layout), shortcuts you can change
+- [x] **M3.5**: structure and docs: settings in groups, a separate shortcuts class, typography, the backend (`session.rs`) apart from the window, this manual, the GitHub workflow
+- [x] **M4a**: the hidden title bar with its menu
+- [ ] **M4b**: themes, live config reload, shell profiles
+- [ ] **M5**: installer (Inno Setup) with a shell picker that sets up MSYS2 and zsh
+- [ ] **M6**: kitty keyboard and graphics protocols
+
+Issues and milestones for these are on GitHub; see [Workflow](workflow.md).

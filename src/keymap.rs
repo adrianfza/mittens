@@ -164,6 +164,8 @@ pub enum Command {
     MoveTabRight,
     Copy,
     Paste,
+    /// Select all the text in the pane, scrollback included.
+    SelectAll,
     FontBigger,
     FontSmaller,
     FontReset,
@@ -171,6 +173,92 @@ pub enum Command {
     ScrollPageDown,
     ToggleTabBar,
 }
+
+impl Command {
+    /// The name a command has in `config.toml` (`"new_tab"`, `"focus_left"`,
+    /// `"tab_3"`). The other way round is [`parse_command`].
+    pub fn name(self) -> String {
+        use crate::layout::Dir;
+        let side = |d: Dir| match d {
+            Dir::Left => "left",
+            Dir::Right => "right",
+            Dir::Up => "up",
+            Dir::Down => "down",
+        };
+        match self {
+            Command::NewTab => "new_tab".into(),
+            Command::ClosePane => "close_pane".into(),
+            Command::CloseTab => "close_tab".into(),
+            Command::SplitRight => "split_right".into(),
+            Command::SplitDown => "split_down".into(),
+            Command::SplitAuto => "split_auto".into(),
+            Command::Focus(d) => format!("focus_{}", side(d)),
+            Command::NextPane => "next_pane".into(),
+            Command::PrevPane => "prev_pane".into(),
+            Command::Resize(d) => format!("resize_{}", side(d)),
+            Command::ToggleZoom => "toggle_zoom".into(),
+            Command::NextTab => "next_tab".into(),
+            Command::PrevTab => "prev_tab".into(),
+            Command::Tab(n) => format!("tab_{n}"),
+            Command::MoveTabLeft => "move_tab_left".into(),
+            Command::MoveTabRight => "move_tab_right".into(),
+            Command::Copy => "copy".into(),
+            Command::Paste => "paste".into(),
+            Command::SelectAll => "select_all".into(),
+            Command::FontBigger => "font_bigger".into(),
+            Command::FontSmaller => "font_smaller".into(),
+            Command::FontReset => "font_reset".into(),
+            Command::ScrollPageUp => "scroll_page_up".into(),
+            Command::ScrollPageDown => "scroll_page_down".into(),
+            Command::ToggleTabBar => "toggle_tab_bar".into(),
+        }
+    }
+}
+
+/// Every command, by the name `config.toml` uses (`tab_1` to `tab_9` stand
+/// for nine). `docs/shortcuts.md` has to mention each of these; there is a
+/// test for that.
+pub const COMMAND_NAMES: &[&str] = &[
+    "new_tab",
+    "close_pane",
+    "close_tab",
+    "split_right",
+    "split_down",
+    "split_auto",
+    "focus_left",
+    "focus_right",
+    "focus_up",
+    "focus_down",
+    "next_pane",
+    "prev_pane",
+    "resize_left",
+    "resize_right",
+    "resize_up",
+    "resize_down",
+    "toggle_zoom",
+    "next_tab",
+    "prev_tab",
+    "tab_1",
+    "tab_2",
+    "tab_3",
+    "tab_4",
+    "tab_5",
+    "tab_6",
+    "tab_7",
+    "tab_8",
+    "tab_9",
+    "move_tab_left",
+    "move_tab_right",
+    "copy",
+    "paste",
+    "select_all",
+    "font_bigger",
+    "font_smaller",
+    "font_reset",
+    "scroll_page_up",
+    "scroll_page_down",
+    "toggle_tab_bar",
+];
 
 pub fn parse_command(name: &str) -> Option<Option<Command>> {
     use crate::layout::Dir::*;
@@ -212,6 +300,7 @@ pub fn parse_command(name: &str) -> Option<Option<Command>> {
         "move_tab_right" => Command::MoveTabRight,
         "copy" => Command::Copy,
         "paste" => Command::Paste,
+        "select_all" => Command::SelectAll,
         "font_bigger" | "increase_font_size" => Command::FontBigger,
         "font_smaller" | "decrease_font_size" => Command::FontSmaller,
         "font_reset" | "reset_font_size" => Command::FontReset,
@@ -227,6 +316,11 @@ pub struct Keymap {
 }
 
 impl Keymap {
+    /// The commands that have a key.
+    pub fn commands(&self) -> impl Iterator<Item = Command> + '_ {
+        self.map.values().copied()
+    }
+
     pub fn defaults() -> Keymap {
         use crate::layout::Dir::*;
         let mut map = HashMap::new();
@@ -264,6 +358,7 @@ impl Keymap {
         bind("ctrl+insert", Command::Copy);
         bind("ctrl+shift+v", Command::Paste);
         bind("shift+insert", Command::Paste);
+        bind("ctrl+shift+a", Command::SelectAll);
         for keys in ["ctrl+equal", "ctrl+shift+equal", "ctrl+add"] {
             bind(keys, Command::FontBigger);
         }
@@ -308,6 +403,32 @@ impl Keymap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_command_name_parses_back_to_its_command() {
+        for name in COMMAND_NAMES {
+            let command = parse_command(name)
+                .unwrap_or_else(|| panic!("{name} doesn't parse"))
+                .unwrap_or_else(|| panic!("{name} parses as none"));
+            assert_eq!(&command.name(), name);
+        }
+        let mut seen = COMMAND_NAMES.to_vec();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), COMMAND_NAMES.len(), "a name twice");
+    }
+
+    #[test]
+    fn every_command_with_a_default_key_is_in_the_list() {
+        let keymap = Keymap::defaults();
+        for command in keymap.commands() {
+            assert!(
+                COMMAND_NAMES.contains(&command.name().as_str()),
+                "{} is not in COMMAND_NAMES",
+                command.name()
+            );
+        }
+    }
+
     use super::*;
     use crate::layout::Dir;
 

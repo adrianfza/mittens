@@ -16,7 +16,30 @@ pub struct ShellSpec {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Variables inherited from whoever started mittens that must not reach
+    /// the shell (see [`MSYS_SCRUB`]).
+    pub env_remove: Vec<String>,
 }
+
+/// Variables an MSYS2 / Git Bash shell must not inherit.
+///
+/// When mittens is started from another MSYS2 or Git Bash window, that
+/// shell's exported `PS1` comes along. It often calls `__git_ps1`, which only
+/// exists where the git prompt script was sourced, so the new shell printed
+/// `bash: __git_ps1: command not found` before every prompt. The exported
+/// `PWD` is converted to a Windows path (`C:/Users/...`) on the way, which
+/// stops `\w` from showing `~`. The shell works both out for itself.
+pub const MSYS_SCRUB: [&str; 3] = ["PS1", "PWD", "OLDPWD"];
+
+/// Bash imports functions from `BASH_FUNC_<name>%%` variables. This defines a
+/// do-nothing `__git_ps1` before any startup file runs, so a prompt written
+/// for Git Bash (a `~/.bashrc` shared between Git Bash and MSYS2) can never
+/// fail where MSYS2 has no `git` package. The real one, from
+/// `pacman -S git`, replaces it when the git prompt script is sourced.
+pub const GIT_PS1_FALLBACK: (&str, &str) = (
+    "BASH_FUNC___git_ps1%%",
+    "() { if [ $# -ge 2 ]; then PS1=\"$1$2\"; fi; }",
+);
 
 /// Where to look. Built from the real system by [`Probe::from_system`];
 /// tests build it by hand with a fake `exists`.
@@ -54,8 +77,8 @@ impl Probe<'static> {
         };
         let system_root = env_path("SystemRoot", r"C:\Windows");
         Probe {
-            msys2_root: cfg.msys2_root.clone(),
-            msystem: cfg.msystem.clone(),
+            msys2_root: cfg.shell.msys2_root.clone(),
+            msystem: cfg.shell.msystem.clone(),
             program_files: env_path("ProgramFiles", r"C:\Program Files"),
             system32: system_root.join("System32"),
             path_dirs: std::env::var_os("PATH")
@@ -74,6 +97,10 @@ impl Probe<'_> {
             .find(|p| (self.exists)(p))
     }
 
+    fn msys_scrub() -> Vec<String> {
+        MSYS_SCRUB.iter().map(|s| s.to_string()).collect()
+    }
+
     fn msys_env(&self) -> Vec<(String, String)> {
         vec![
             ("MSYSTEM".into(), self.msystem.clone()),
@@ -89,12 +116,19 @@ impl Probe<'_> {
         let login = || vec!["--login".to_string(), "-i".to_string()];
         let msys = |exe: &str, label: &str, args: Vec<String>| {
             let program = self.msys2_root.join("usr").join("bin").join(exe);
-            (self.exists)(&program).then(|| ShellSpec {
-                id: id.into(),
-                label: label.into(),
-                program,
-                args,
-                env: self.msys_env(),
+            (self.exists)(&program).then(|| {
+                let mut env = self.msys_env();
+                if exe == "bash.exe" {
+                    env.push((GIT_PS1_FALLBACK.0.into(), GIT_PS1_FALLBACK.1.into()));
+                }
+                ShellSpec {
+                    id: id.into(),
+                    label: label.into(),
+                    program,
+                    args,
+                    env,
+                    env_remove: Self::msys_scrub(),
+                }
             })
         };
         let plain = |program: PathBuf, label: &str, args: &[&str]| ShellSpec {
@@ -103,6 +137,7 @@ impl Probe<'_> {
             program,
             args: args.iter().map(|s| s.to_string()).collect(),
             env: vec![],
+            env_remove: vec![],
         };
 
         match id {
@@ -114,6 +149,7 @@ impl Probe<'_> {
                 let p = self.program_files.join("Git").join("bin").join("bash.exe");
                 (self.exists)(&p).then(|| ShellSpec {
                     env: vec![("CHERE_INVOKING".into(), "1".into())],
+                    env_remove: Self::msys_scrub(),
                     ..plain(p, "Git Bash", &["--login", "-i"])
                 })
             }
@@ -171,10 +207,10 @@ impl Probe<'_> {
                 return Err(format!("{choice} does not exist"));
             }
             // A shell inside the MSYS2 folder still needs the MSYS2 environment.
-            let env = if program.starts_with(&self.msys2_root) {
-                self.msys_env()
+            let (env, env_remove) = if program.starts_with(&self.msys2_root) {
+                (self.msys_env(), Self::msys_scrub())
             } else {
-                vec![]
+                (vec![], vec![])
             };
             let name = program
                 .file_stem()
@@ -186,6 +222,7 @@ impl Probe<'_> {
                 program,
                 args: vec![],
                 env,
+                env_remove,
             }
         } else {
             return Err(format!(
@@ -314,6 +351,47 @@ mod tests {
                 .unwrap_err()
                 .contains("does not exist")
         );
+    }
+
+    #[test]
+    fn msys_shells_do_not_inherit_the_parents_prompt() {
+        let set = fake(&["bash", "zsh", "gitbash", "cmd"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        for id in ["bash", "zsh", "gitbash"] {
+            let s = probe.lookup(id).unwrap();
+            for var in ["PS1", "PWD", "OLDPWD"] {
+                assert!(s.env_remove.iter().any(|v| v == var), "{id} keeps {var}");
+            }
+        }
+        // Other shells are left alone.
+        assert!(probe.lookup("cmd").unwrap().env_remove.is_empty());
+        // A custom shell inside the MSYS2 folder counts as MSYS2.
+        let custom = Path::new(r"C:\msys64")
+            .join("usr")
+            .join("bin")
+            .join("dash.exe");
+        let ex = |p: &Path| p == custom;
+        let s = probe_with(&ex)
+            .resolve(custom.to_str().unwrap(), None)
+            .unwrap();
+        assert_eq!(s.env_remove, ["PS1", "PWD", "OLDPWD"]);
+    }
+
+    #[test]
+    fn bash_gets_a_harmless_git_prompt_function() {
+        let set = fake(&["bash", "zsh"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let has = |s: &ShellSpec| s.env.iter().any(|(k, _)| k == GIT_PS1_FALLBACK.0);
+        assert!(has(&probe.lookup("bash").unwrap()));
+        // Only bash reads exported functions.
+        assert!(!has(&probe.lookup("zsh").unwrap()));
+        // The variable name bash looks for, and a body that never prints.
+        assert_eq!(GIT_PS1_FALLBACK.0, "BASH_FUNC___git_ps1%%");
+        assert!(GIT_PS1_FALLBACK.1.starts_with("() {"));
+        assert!(!GIT_PS1_FALLBACK.1.contains("echo"));
+        assert!(!GIT_PS1_FALLBACK.1.contains("printf"));
     }
 
     #[test]

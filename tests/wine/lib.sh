@@ -67,6 +67,23 @@ shot() {
   import -window "$WID" "$OUT/$1.png" 2>/dev/null
 }
 
+# shot_screen <name>: screenshot of the whole screen (menus are windows of
+# their own, so a shot of the window doesn't have them).
+shot_screen() {
+  import -window root "$OUT/$1.png" 2>/dev/null
+}
+
+# same <name-a> <name-b>: two screenshots of this run must look the same.
+same() {
+  python3 "$ROOT/tests/wine/compare.py" "$OUT/$1.png" "$OUT/$2.png" "$OUT/$1.diff.png" \
+    && echo "ok       $1 == $2" || { echo "FAILED   $1 != $2"; FAILED=1; }
+}
+
+# has_line <file> <regex> <label>: the file must have a line like this.
+has_line() {
+  grep -Eq "$2" "$1" && echo "ok       $3" || { echo "FAILED   $3 (no line like $2 in $1)"; FAILED=1; }
+}
+
 # key <combo...>: press keys in the window.
 key() {
   for k in "$@"; do xdotool key --window "$WID" "$k"; sleep 0.45; done

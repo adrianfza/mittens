@@ -1,0 +1,72 @@
+# Testing
+
+Four kinds of test, from fast to slow. `cargo test` runs the first three on any
+OS; the Wine one needs Linux with Wine.
+
+| Kind | Where | What it catches |
+|---|---|---|
+| Unit tests | `#[cfg(test)]` in `src/**` | Logic: config parsing and errors, shortcuts, layout, sessions, selections, mouse reports, the title bar timing, the menu, shell launch specs |
+| Golden screens | `tests/screen.rs`, `tests/golden/` | The terminal emulation: a recorded shell session or nvim-like screen is fed in and the resulting text/colors are compared with a file |
+| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs` | The pieces working together, and that these docs mention every setting and command |
+| Screenshots under Wine | `tests/wine/` | What the window looks like and does: both renderers, tabs, splits, mouse, selection, typography, the cursor trail, the title bar |
+
+Run them:
+
+```sh
+cargo test                          # the first three kinds
+cargo clippy --all-targets          # lints (CI uses -D warnings on the Windows build)
+cargo fmt --all --check             # formatting
+
+tests/wine/run.sh                   # all the screenshot scenarios
+tests/wine/run.sh titlebar          # only scenarios with "titlebar" in the name
+UPDATE=1 tests/wine/run.sh select   # accept the current pictures as the new references
+```
+
+## Golden files
+
+`UPDATE_GOLDEN=1 cargo test` rewrites the golden files; look at `git diff` to
+see that the change is the one you meant.
+
+## Screenshot scenarios
+
+`tests/wine/run.sh` starts the Windows exe under Wine, in a virtual X screen,
+with known terminal output (`--replay tests/fixtures/*.ans`) and
+`--config tests/wine/config.toml`, so your own config can't change a picture. It
+uses `xdotool` for real mouse and keys, `import` for screenshots and
+`compare.py` to compare with `tests/wine/reference/*.png`. Each scenario runs
+for the GDI renderer and the GPU renderer.
+
+Helpers in `tests/wine/lib.sh`: `shot`, `shot_screen` (the whole screen, for
+pop-up menus), `key`, `click`, `drag`, `check` (compare with the reference),
+`same` (two pictures of this run must match) and `has_line` (a file must have
+a line like this). A scenario is a few lines in `run.sh`. Use `CONFIG=<file>`
+in front of `scenario` to use another config.
+
+Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
+`tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
+`trail`.
+
+The references were made with Wine's fonts, so they only match on a similar
+setup. They catch accidental changes when you rebuild, not differences between
+Wine and real Windows. Wine has no window manager, so things that depend on one
+(snapping, maximizing the X window) are not covered; the Win32 messages are.
+
+Things to know when scripting the suite:
+
+- Never put the program's exe name in a shell command line of a script that
+  kills processes by name; keep it inside the script files.
+- Before a run, stop old Wine processes by exact name (`pkill -x wineserver`,
+  ...), never `pkill -f wine`.
+- Start Xvfb first if the first scenario can't find a window.
+
+## On a real Windows PC
+
+`tests/windows/` has a smoke test to run by hand on Windows. See
+`tests/README.md`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request: **Format and tests**
+(Ubuntu: `cargo fmt --all --check`, `cargo test --locked`) and **Windows build**
+(clippy with `-D warnings`, tests, a release build, and the exe as an artifact).
+Both must pass before a pull request can be merged ([Workflow](workflow.md)).

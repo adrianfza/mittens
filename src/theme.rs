@@ -1,6 +1,6 @@
 //! Turns terminal colors (named, 256-index, truecolor) into real RGB values.
 
-use crate::config::{ColorsConfig, Hex};
+use crate::config::{ColorSettings, Hex};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -32,7 +32,7 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 impl Theme {
-    pub fn from_config(c: &ColorsConfig) -> Self {
+    pub fn from_config(c: &ColorSettings) -> Self {
         let mut palette = [Rgb { r: 0, g: 0, b: 0 }; 256];
         for (slot, hex) in palette.iter_mut().zip(c.palette.iter()) {
             *slot = rgb(*hex);
@@ -140,14 +140,14 @@ mod tests {
     use super::*;
 
     fn theme() -> Theme {
-        Theme::from_config(&ColorsConfig::default())
+        Theme::from_config(&ColorSettings::default())
     }
 
     #[test]
     fn named_colors_come_from_config() {
         let t = theme();
         let none = Colors::default();
-        let red = ColorsConfig::default().palette[1];
+        let red = ColorSettings::default().palette[1];
         assert_eq!(
             t.resolve(Color::Named(NamedColor::Red), &none),
             Rgb {

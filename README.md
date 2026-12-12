@@ -7,8 +7,13 @@ Git Bash, PowerShell, cmd and WSL, and `pacman` works inside it through MSYS2.
 Direct3D 11 renderer with a GDI fallback, real VT emulation (nvim, htop, less,
 tmux), splits and tabs like kitty, the cursor trail, Nerd Font icons built in,
 mouse selection, copy and paste, links, mouse support for programs, a title bar
-that stays hidden until you point at the top edge, and a config file with
-every option explained. See the [roadmap](docs/roadmap.md).
+that stays hidden until you point at the top edge, 13 color themes, shell
+profiles, and a config file with every option explained that **applies the
+moment you save it**. See the [roadmap](docs/roadmap.md).
+
+**Privacy and speed come first.** mittens sends nothing anywhere, has no
+telemetry and no update check, and there is no scripting language in the
+config on purpose. Details in [Privacy](docs/privacy.md).
 
 > **Not yet tried on a real Windows PC:** the hidden title bar (frameless
 > window) was built and tested under Wine only. If anything about it is wrong
@@ -40,12 +45,18 @@ Everything is in [docs/](docs/index.md), one page for one thing:
 | [Shortcuts](docs/shortcuts.md) | Every key and command, and how to change them |
 | [Mouse and clipboard](docs/mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
 | [The title bar](docs/title-bar.md) | The hidden title bar and its right-click menu |
-| [Appearance](docs/appearance.md) | Fonts, icons, typography, colors, the cursor trail |
+| [Appearance](docs/appearance.md) | Fonts, icons, typography, themes, colors, the cursor trail |
 | [Shells](docs/shells.md) | zsh, bash, fish, Git Bash, PowerShell, cmd, WSL; MSYS2 |
-| [Architecture](docs/architecture.md) | How the code is divided, and why |
+| [The installer](docs/installer.md) | The setup program (written, not yet tried on a real PC) |
+| [Privacy](docs/privacy.md) | What mittens does and does not do with your data; the log file |
+| [Architecture](docs/architecture.md) | How the code is divided, and why (and why the config is not a program) |
 | [Testing](docs/testing.md) | The kinds of tests and how to run them |
 | [Workflow](docs/workflow.md) | Issues, branches, pull requests, protected `main` |
 | [Roadmap](docs/roadmap.md) | What is done and what comes next |
+
+Working with an AI coding tool (Codex, Claude Code)? [AGENTS.md](AGENTS.md)
+tells it the rules of this repository: privacy and speed first, which
+commands to run, what never to touch.
 
 A test (`tests/docs.rs`) fails when a setting or a command is missing from the
 manual, or a link between pages is broken.
@@ -60,18 +71,28 @@ shows the error, with its line number, at the top of the window.
 shell = "zsh"
 font_family = "Cascadia Mono"
 font_size = 12
+theme = "catppuccin-mocha"       # 13 bundled, or your own file in themes\
 cursor_trail = 3                 # ms the cursor must stay put; 0 = off
 title_bar = "hover"              # "native" keeps the normal Windows title bar
 
 [colors]
-background = "#1e1e2e"
+cursor = "#f5e0dc"               # change single colors on top of the theme
 
 [keys]
 "ctrl+shift+t" = "new_tab"
+"ctrl+shift+1" = "new_tab_profile_1"
+
+[[profiles]]                     # a ready-made kind of tab
+name = "work"
+shell = "pwsh"
+cwd = "C:\\work"
 ```
 
-Settings and shortcuts are separate on purpose: flat keys and `[colors]` are
-settings, `[keys]` is the shortcuts class.
+Save the file and the open window changes: colors, font, cursor, shortcuts and
+shell take effect within a second, no restart. A mistake changes nothing and
+is explained in the window. Settings and shortcuts are separate on purpose:
+flat keys and `[colors]` are settings, `[keys]` is the shortcuts class,
+`[[profiles]]` is the list of tab kinds.
 
 ## How it's built
 
@@ -81,8 +102,10 @@ src/
   main.rs        entry point (Windows)
   cli.rs         command-line flags
   config/        settings in groups: shell, font, typography, window, cursor,
-                 mouse, terminal, render, colors, shortcuts; edit.rs saves one
-                 key back into your file
+                 mouse, terminal, render, colors, shortcuts; themes.rs (the 13
+                 bundled themes), profiles.rs ([[profiles]]), reload.rs (what
+                 changed between two configs); edit.rs saves one key back
+                 into your file
   session.rs     the backend: panes, tabs, shells, apart from the window
   shell.rs       finds installed shells, decides how to launch each one
   term.rs        terminal state (alacritty_terminal does the VT parsing)
@@ -100,7 +123,8 @@ src/
   boxdraw.rs     pixel-exact box drawing, blocks, braille, powerline
   win/           Windows only
     app.rs       window, message loop, startup order
-    app/         pointer.rs (mouse), titlebar.rs (frameless window + menu)
+    app/         pointer.rs (mouse), titlebar.rs (frameless window + menu),
+                 reload.rs (watches the config file and applies changes live)
     pty.rs       ConPTY (via portable-pty): runs the shell
     fonts.rs     picks and measures the font, finds fallback fonts
     glyph.rs     draws one character (shared by both renderers)
@@ -143,6 +167,6 @@ request that closes an issue. See [CONTRIBUTING.md](CONTRIBUTING.md) and
 - [x] **M3**: splits and tabs (kitty-style `splits` layout), shortcuts you can change
 - [x] **M3.5**: settings in groups, a separate shortcuts class, typography, the backend apart from the window, the manual, the GitHub workflow
 - [x] **M4a**: the hidden title bar with its menu
-- [ ] **M4b**: themes, live config reload, shell profiles
-- [ ] **M5**: installer (Inno Setup) with a shell picker that sets up MSYS2 and zsh
+- [x] **M4b**: themes, live config reload, shell profiles
+- [ ] **M5**: installer (Inno Setup) with a shell picker that sets up MSYS2 and zsh. *Script written (`installer/`), not yet built or tried on a real PC.*
 - [ ] **M6**: kitty keyboard and graphics protocols

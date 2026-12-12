@@ -192,6 +192,33 @@ impl Fonts {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    /// Change family, size, padding and spacing together (a config reload).
+    /// Returns true if anything changed.
+    pub fn configure(
+        &mut self,
+        family: &str,
+        size: f32,
+        padding: u32,
+        (line_height, letter_spacing): (f32, f32),
+    ) -> bool {
+        let size = size.clamp(4.0, 96.0);
+        if family == self.family
+            && padding == self.padding
+            && (size - self.font_size).abs() <= f32::EPSILON
+            && (line_height - self.line_height).abs() <= f32::EPSILON
+            && (letter_spacing - self.letter_spacing).abs() <= f32::EPSILON
+        {
+            return false;
+        }
+        self.family = family.to_string();
+        self.padding = padding;
+        self.font_size = size;
+        self.line_height = line_height;
+        self.letter_spacing = letter_spacing;
+        self.rebuild();
+        true
+    }
+
     /// Returns true if anything changed.
     pub fn set_dpi(&mut self, dpi: u32) -> bool {
         if dpi == self.dpi {

@@ -160,6 +160,8 @@ pub enum Command {
     PrevTab,
     /// Tab number 1 to 9; 9 is also "the last one" like in browsers.
     Tab(u8),
+    /// A new tab running profile number 1 to 9 of `[[profiles]]`.
+    NewTabProfile(u8),
     MoveTabLeft,
     MoveTabRight,
     Copy,
@@ -200,6 +202,7 @@ impl Command {
             Command::NextTab => "next_tab".into(),
             Command::PrevTab => "prev_tab".into(),
             Command::Tab(n) => format!("tab_{n}"),
+            Command::NewTabProfile(n) => format!("new_tab_profile_{n}"),
             Command::MoveTabLeft => "move_tab_left".into(),
             Command::MoveTabRight => "move_tab_right".into(),
             Command::Copy => "copy".into(),
@@ -247,6 +250,15 @@ pub const COMMAND_NAMES: &[&str] = &[
     "tab_7",
     "tab_8",
     "tab_9",
+    "new_tab_profile_1",
+    "new_tab_profile_2",
+    "new_tab_profile_3",
+    "new_tab_profile_4",
+    "new_tab_profile_5",
+    "new_tab_profile_6",
+    "new_tab_profile_7",
+    "new_tab_profile_8",
+    "new_tab_profile_9",
     "move_tab_left",
     "move_tab_right",
     "copy",
@@ -265,6 +277,13 @@ pub fn parse_command(name: &str) -> Option<Option<Command>> {
     let name = name.trim().to_ascii_lowercase().replace(['-', ' '], "_");
     if name == "none" || name.is_empty() {
         return Some(None);
+    }
+    if let Some(n) = name.strip_prefix("new_tab_profile_") {
+        return n
+            .parse::<u8>()
+            .ok()
+            .filter(|n| (1..=9).contains(n))
+            .map(|n| Some(Command::NewTabProfile(n)));
     }
     if let Some(n) = name
         .strip_prefix("tab_")

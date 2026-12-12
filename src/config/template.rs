@@ -5,7 +5,8 @@
 /// that), and it lists every setting, in the same groups as the code
 /// (`src/config/`).
 pub const DEFAULT_CONFIG: &str = r##"# mittens terminal config
-# Changes apply the next time you open mittens.
+# mittens notices when you save this file and applies the changes to the open
+# window (a few settings, like renderer, need a restart; it tells you which).
 # The settings come in groups: shell, fonts, typography, window, cursor,
 # mouse, terminal, renderer, colors, shortcuts. docs/configuration.md explains each one.
 
@@ -24,6 +25,13 @@ msys2_root = 'C:\msys64'
 
 # MSYS2 environment: UCRT64 (recommended), MINGW64, CLANG64 or MSYS.
 msystem = "UCRT64"
+
+# Profiles are named ways to start a shell (see [[profiles]] at the end of this
+# file). default_profile is what new panes run; leave it out to use `shell`.
+# The first nine profiles open in a new tab with new_tab_profile_1 to
+# new_tab_profile_9 or from the title bar menu, and `mittens --profile work`
+# starts one.
+# default_profile = "work"
 
 # ---- Fonts -------------------------------------------------------------------
 
@@ -119,16 +127,27 @@ renderer = "auto"
 
 # ---- Colors ------------------------------------------------------------------
 
+# A color theme: catppuccin-mocha, dracula, gruvbox-dark, kanagawa, nord,
+# one-dark, rose-pine, solarized-dark, tokyo-night, and the light ones
+# catppuccin-latte, gruvbox-light, one-light, solarized-light. Your own are
+# files in a "themes" folder next to this file (themes\mine.toml is
+# theme = "mine"). Leave it commented for mittens' own colors.
+# theme = "catppuccin-mocha"
+
+# Colors you set here go on top of the theme, one at a time. Whatever you leave
+# out stays as the theme (or mittens) has it.
 [colors]
-foreground = "#d8dee9"
-background = "#14161b"
-cursor     = "#f2c66d"
-# black, red, green, yellow, blue, magenta, cyan, white,
-# then the bright versions of the same eight
-palette = [
-  "#1d2027", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",
-  "#5c6370", "#ef8189", "#a9d48a", "#f0d08f", "#7cc0f7", "#d68ef0", "#6fcbd6", "#ffffff",
-]
+# foreground = "#d8dee9"
+# background = "#14161b"
+# cursor     = "#f2c66d"
+# One color of the palette: color0 to color15
+# (black, red, green, yellow, blue, magenta, cyan, white, then the bright ones).
+# color1 = "#e06c75"
+# Or all 16 together:
+# palette = [
+#   "#1d2027", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",
+#   "#5c6370", "#ef8189", "#a9d48a", "#f0d08f", "#7cc0f7", "#d68ef0", "#6fcbd6", "#ffffff",
+# ]
 
 # ---- Shortcuts ---------------------------------------------------------------
 
@@ -145,4 +164,20 @@ palette = [
 #   toggle_tab_bar
 [keys]
 # "ctrl+shift+t" = "new_tab"
+# "ctrl+shift+1" = "new_tab_profile_1"
+
+# ---- Profiles ----------------------------------------------------------------
+
+# Named ways to start a shell. Only `name` and `shell` are needed.
+# [[profiles]]
+# name  = "work"
+# shell = "pwsh"                  # the same values as `shell` above
+# cwd   = 'C:\work'               # the folder to start in
+# env   = { EDITOR = "nvim" }     # extra environment variables
+# title = "Work"                  # shown instead of the shell's name
+# shell_args = ["-NoLogo"]        # unset: the arguments that suit the shell
+#
+# [[profiles]]
+# name  = "zsh"
+# shell = "zsh"
 "##;

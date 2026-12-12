@@ -6,7 +6,7 @@ You only need to keep the lines you change; anything missing uses its default.
 
 The settings are in **groups**, the same groups as the code (`src/config/`, one
 file per group). In the file they are flat keys at the top, plus the `[colors]`
-and `[keys]` tables:
+and `[keys]` tables and the `[[profiles]]` list:
 
 ```toml
 font_family = "Cascadia Mono"
@@ -24,9 +24,23 @@ If the file can't be loaded, mittens starts with the defaults and shows the
 reason in the window, with the line number. A setting name with a typo is
 caught and corrected for you: ``unknown setting `fnot_size`, did you mean `font_size`?``
 
-Changes apply the next time mittens starts. The title bar menu (see
-[The title bar](title-bar.md)) changes a few of them while it runs and saves
-the change into this file, keeping your comments and the order of your lines.
+## Changes apply while mittens runs
+
+Save the file and the open window follows, usually within a second: colors,
+themes, fonts, line height, padding, the cursor and its trail, the tab bar, the
+title bar, shortcuts, scrollback, and the shell that new panes start. Text on
+the screen and in the scrollback stays. A few settings need a new window
+(`renderer`, `columns`, `rows`); mittens names them in the window and they take
+effect the next time it starts.
+
+If the saved file has a mistake, **nothing changes**: the settings in use stay,
+and the mistake is printed in the window with its line number. Fix it and save
+again. (`--shell` and `--profile` from the command line keep winning over the
+file.)
+
+The title bar menu (see [The title bar](title-bar.md)) changes a few settings
+while it runs and saves the change into this file, keeping your comments and the
+order of your lines.
 
 ## Shell
 
@@ -36,8 +50,36 @@ the change into this file, keeping your comments and the order of your lines.
 | `shell_args` | (sensible defaults) | Extra arguments for the shell, e.g. `["--login", "-i"]`. |
 | `msys2_root` | `'C:\msys64'` | Where MSYS2 is installed. zsh, bash, fish and `pacman` come from there. |
 | `msystem` | `"UCRT64"` | The MSYS2 environment: `UCRT64` (recommended), `MINGW64`, `CLANG64` or `MSYS`. |
+| `default_profile` | `""` | The `name` of a profile (below) that new panes run. Empty: use `shell`. |
 
-More in [Shells](shells.md).
+More in [Shells](shells.md), which also explains profiles.
+
+### Profiles
+
+Named ways to start a shell, as a list of `[[profiles]]` tables at the end of the
+file:
+
+```toml
+default_profile = "work"
+
+[[profiles]]
+name  = "work"
+shell = "pwsh"                 # the same values as `shell`
+cwd   = 'C:\work'              # the folder to start in
+env   = { EDITOR = "nvim" }    # extra environment variables
+title = "Work"                 # shown instead of the shell's name
+shell_args = ["-NoLogo"]       # unset: the arguments that suit the shell
+
+[[profiles]]
+name  = "zsh"
+shell = "zsh"
+```
+
+Only `name` and `shell` are needed. The first nine profiles open in a new tab with
+`new_tab_profile_1` to `new_tab_profile_9` (see [Shortcuts](shortcuts.md)) or from
+the title bar menu, and `mittens --profile work` starts one. Which one wins: a
+profile named on the command line, then `--shell`, then `default_profile`, then
+`shell`.
 
 ## Font
 
@@ -105,7 +147,17 @@ See [Mouse and clipboard](mouse.md).
 
 ## Colors
 
+`theme` picks a color theme by name; the `[colors]` table puts colors on top of
+it. See [Appearance](appearance.md#themes) for the themes.
+
+| Key | Default | |
+|---|---|---|
+| `theme` | `""` | A bundled theme, one of your own in the `themes` folder, or a path to a theme file. Empty: mittens' own colors. |
+
 The `[colors]` table. Colors are `"#rrggbb"`. An unknown key here is an error.
+Everything is optional: what you leave out comes from the theme (or from
+mittens). `color0` to `color15` set one palette entry, like kitty (`color1` is
+red).
 
 ```toml
 [colors]
@@ -117,7 +169,13 @@ palette = [
   "#1d2027", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",
   "#5c6370", "#ef8189", "#a9d48a", "#f0d08f", "#7cc0f7", "#d68ef0", "#6fcbd6", "#ffffff",
 ]
+# or one entry:
+color1 = "#ff5555"
 ```
+
+A color that is exactly one of mittens' own defaults doesn't count as a choice
+when a theme is set. The first config file mittens wrote listed all of them, and
+that must not hide the theme you pick later.
 
 ## Shortcuts
 

@@ -4,9 +4,11 @@
 //! window is created, so both start up at the same time.
 
 mod pointer;
+mod reload;
 mod titlebar;
 
 use self::pointer::{Down, Pointer};
+use self::reload::{RELOAD_TICK, Reload};
 use self::titlebar::TitleBar;
 use super::fonts::Fonts;
 use super::gpu::Device;
@@ -81,6 +83,7 @@ const TRAIL_TICK: u32 = 8;
 const TIMER_SELECT: usize = 7;
 /// The title bar is waiting to show or hide: look where the pointer is.
 const TIMER_TITLE: usize = 8;
+const TIMER_RELOAD: usize = 9;
 /// Max bytes parsed per message, so a flood (`cat huge.log`) can't freeze the window.
 const BATCH_BYTES: usize = 2 * 1024 * 1024;
 /// Output that isn't answering a keypress is drawn at most once per FRAME.
@@ -234,6 +237,11 @@ struct App {
     cli_config: Option<std::path::PathBuf>,
     /// The config file in use (`--config` or the default one).
     config_path: Option<std::path::PathBuf>,
+    /// Live reload of the config file.
+    reload: Reload,
+    /// `--shell` and `--profile`: they keep winning when the config changes.
+    cli_shell: Option<String>,
+    cli_profile: Option<String>,
     base_font_size: f32,
     bench: bool,
     /// `--bench`: when the first frame with shell output was drawn, in ms.
@@ -1192,6 +1200,12 @@ impl App {
 
     /// A new pane of `cols` x `rows` cells running the shell.
     fn new_pane(&mut self, cols: i32, rows: i32) -> Pane {
+        let spec = self.spec.clone();
+        self.new_pane_with(spec.as_ref(), cols, rows)
+    }
+
+    /// A new pane running `spec` (a profile, say) instead of the usual shell.
+    fn new_pane_with(&mut self, spec: Option<&ShellSpec>, cols: i32, rows: i32) -> Pane {
         let id = self.session.alloc_id();
         let size = GridSize {
             cols: cols.max(1) as usize,
@@ -1203,7 +1217,7 @@ impl App {
         let mut label = String::from("replay");
         if let Some(bytes) = &self.replay {
             terminal.feed(bytes, &self.theme, cell);
-        } else if let Some(spec) = &self.spec {
+        } else if let Some(spec) = spec {
             label = spec.label.clone();
             let shell_size = (size.cols as u16, size.rows as u16);
             match spawn_shell(spec, id, shell_size, self.tx.clone(), &self.shared) {
@@ -1230,6 +1244,45 @@ impl App {
         self.session.push_tab(pane);
         self.relayout();
         self.update_window_title();
+    }
+
+    /// A new tab running profile number `n` (1 to 9) of `[[profiles]]`.
+    fn new_tab_profile(&mut self, n: u8) {
+        let Some(name) = self
+            .cfg
+            .profiles
+            .get(n as usize - 1)
+            .map(|p| p.name.clone())
+        else {
+            let text = format!(
+                "\r\n\x1b[33mmittens: there is no profile number {n} ([[profiles]] in the config has {}).\x1b[0m\r\n",
+                self.cfg.profiles.len()
+            );
+            self.feed_active(&text);
+            self.redraw_now();
+            return;
+        };
+        let probe = Probe::from_system(&self.cfg);
+        match probe.launch(&self.cfg, Some(&name), None) {
+            Ok((spec, note)) => {
+                let area = self.area_for(self.session.tabs.len() + 1);
+                let mut pane = self.new_pane_with(Some(&spec), area.w, area.h);
+                if let Some(note) = note {
+                    let text =
+                        format!("\x1b[33mmittens: {}\x1b[0m\r\n", note.replace('\n', "\r\n"));
+                    let cell = self.cell_px();
+                    pane.terminal.feed(text.as_bytes(), &self.theme, cell);
+                }
+                self.session.push_tab(pane);
+                self.relayout();
+                self.update_window_title();
+            }
+            Err(e) => {
+                let e = e.replace('\n', "\r\n");
+                self.feed_active(&format!("\r\n\x1b[31mmittens: {e}\x1b[0m\r\n"));
+                self.redraw_now();
+            }
+        }
     }
 
     /// Split the focused pane: `None` splits across its longer side.
@@ -1357,6 +1410,7 @@ impl App {
             Command::NextTab => self.switch_tab(self.session.neighbor_tab(true)),
             Command::PrevTab => self.switch_tab(self.session.neighbor_tab(false)),
             Command::Tab(n) => self.switch_tab(self.session.tab_number(n)),
+            Command::NewTabProfile(n) => self.new_tab_profile(n),
             Command::MoveTabLeft => self.move_tab(true),
             Command::MoveTabRight => self.move_tab(false),
             // Always used up, even with nothing selected: Ctrl+Shift+C must
@@ -1600,6 +1654,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 with_app(|a| a.on_select_tick());
                 return 0;
             }
+            WM_TIMER if wp == TIMER_RELOAD => {
+                with_app(|a| a.reload_check());
+                return 0;
+            }
             WM_TIMER if wp == TIMER_TITLE => {
                 with_app(|a| a.on_title_timer());
                 return 0;
@@ -1832,6 +1890,21 @@ fn list_shells(cfg: &Config) -> String {
     out
 }
 
+/// `--init-config`: make the config file if it isn't there (see `config::init`).
+fn init_config(args: &Args) -> (bool, String) {
+    let Some(path) = args.config.clone().or_else(config::default_path) else {
+        return (
+            false,
+            "mittens: can't tell where the config file goes".into(),
+        );
+    };
+    match config::init(&path, args.shell.as_deref()) {
+        Ok(true) => (true, format!("created {}", path.display())),
+        Ok(false) => (true, format!("kept {} as it is", path.display())),
+        Err(e) => (false, format!("mittens: {e}")),
+    }
+}
+
 pub fn run() {
     let start = Instant::now();
     let args: Args = match cli::parse(std::env::args().skip(1)) {
@@ -1843,6 +1916,15 @@ pub fn run() {
     }
     if args.version {
         return report(concat!("mittens ", env!("CARGO_PKG_VERSION")));
+    }
+
+    if args.init_config {
+        // No message box here: the installer runs this without anyone looking.
+        let (done, text) = init_config(&args);
+        if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 || cfg!(debug_assertions) {
+            println!("{text}");
+        }
+        std::process::exit(if done { 0 } else { 1 });
     }
 
     let (cfg, cfg_err) = config::load(args.config.as_deref());
@@ -1895,10 +1977,6 @@ pub fn run() {
     }
     let (tx, rx) = mpsc::channel::<(PaneId, Vec<u8>)>();
     let probe = Probe::from_system(&cfg);
-    let choice = args
-        .shell
-        .clone()
-        .unwrap_or_else(|| cfg.shell.program.clone());
     let mut title = String::from("mittens");
     let mut conpty = String::new();
     // --replay: show a file instead of running a shell (for testing rendering).
@@ -1915,22 +1993,17 @@ pub fn run() {
         title = String::from("mittens · replay");
         None
     } else {
-        let resolved = match probe.resolve(&choice, cfg.shell.args.as_deref()) {
-            Err(e) if !choice.trim().eq_ignore_ascii_case("auto") => {
-                match probe.resolve("auto", None) {
-                    // The chosen shell is missing: use the first one that exists instead.
-                    Ok(found) => {
-                        notes += &format!(
-                            "\x1b[33mmittens: {e}\r\n     starting {} instead.\x1b[0m\r\n\r\n",
-                            found.label
-                        );
-                        Ok(found)
-                    }
-                    Err(_) => Err(e),
+        let resolved = probe
+            .launch(&cfg, args.profile.as_deref(), args.shell.as_deref())
+            .map(|(found, note)| {
+                if let Some(note) = note {
+                    notes += &format!(
+                        "\x1b[33mmittens: {}\x1b[0m\r\n\r\n",
+                        note.replace('\n', "\r\n")
+                    );
                 }
-            }
-            other => other,
-        };
+                found
+            });
         match resolved {
             Ok(found) => {
                 title = format!("mittens · {}", found.label);
@@ -2095,6 +2168,9 @@ pub fn run() {
         title: TitleBar::new(&cfg),
         cli_config: args.config.clone(),
         config_path: args.config.clone().or_else(config::default_path),
+        reload: Reload::new(args.config.clone().or_else(config::default_path).as_deref()),
+        cli_shell: args.shell.clone(),
+        cli_profile: args.profile.clone(),
         base_font_size: cfg.font.size,
         bench: args.bench,
         first_frame_ms: None,
@@ -2174,6 +2250,7 @@ pub fn run() {
             // Some setups (seen under Wine) drop the very first frame of a window
             // that was just shown; one more costs about a millisecond.
             SetTimer(hwnd, TIMER_REPAINT, 50, None);
+            SetTimer(hwnd, TIMER_RELOAD, RELOAD_TICK, None);
             with_app(|a| {
                 if a.bench {
                     a.shown_ms = Some(a.shared.start.elapsed().as_secs_f64() * 1000.0);

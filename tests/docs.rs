@@ -42,8 +42,11 @@ fn the_configuration_page_describes_every_setting() {
 fn the_shortcuts_page_describes_every_command() {
     let text = page("shortcuts.md");
     for name in COMMAND_NAMES {
-        // The table writes the nine tab commands as `tab_1` … `tab_9`.
-        if let Some(n) = name.strip_prefix("tab_")
+        // The table writes the numbered commands as a range: `tab_1` … `tab_9`.
+        let number = name
+            .strip_prefix("new_tab_profile_")
+            .or_else(|| name.strip_prefix("tab_"));
+        if let Some(n) = number
             && n != "1"
             && n != "9"
         {
@@ -53,6 +56,32 @@ fn the_shortcuts_page_describes_every_command() {
             text.contains(&format!("`{name}`")),
             "docs/shortcuts.md doesn't mention the command `{name}`"
         );
+    }
+}
+
+#[test]
+fn the_appearance_page_names_every_bundled_theme() {
+    let text = page("appearance.md");
+    for name in mittens::config::themes::names() {
+        assert!(
+            text.contains(&format!("`{name}`")),
+            "docs/appearance.md doesn't mention the theme `{name}`"
+        );
+    }
+}
+
+#[test]
+fn the_getting_started_page_lists_every_command_line_flag() {
+    let text = page("getting-started.md");
+    // Every `--flag` of `mittens --help`.
+    for word in mittens::cli::HELP.split_whitespace() {
+        let flag = word.trim_end_matches(',');
+        if flag.starts_with("--") && flag.len() > 2 {
+            assert!(
+                text.contains(flag),
+                "docs/getting-started.md doesn't mention {flag}"
+            );
+        }
     }
 }
 
@@ -140,13 +169,13 @@ fn links_between_pages_and_to_headings_work() {
     }
 }
 
-/// The contents of every ```toml block in a text.
-fn toml_blocks(text: &str) -> Vec<String> {
+/// The contents of every block opened with `fence` (a line like ```` ```toml ````).
+fn blocks(text: &str, fence: &str) -> Vec<String> {
     let mut blocks = Vec::new();
     let mut current: Option<String> = None;
     for line in text.lines() {
         match (&mut current, line.trim_end()) {
-            (None, "```toml") => current = Some(String::new()),
+            (None, l) if l == fence => current = Some(String::new()),
             (Some(_), "```") => blocks.extend(current.take()),
             (Some(block), _) => {
                 block.push_str(line);
@@ -166,7 +195,7 @@ fn every_config_example_in_the_manual_is_a_valid_config() {
     let mut seen = 0;
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
-        for block in toml_blocks(&text) {
+        for block in blocks(&text, "```toml") {
             seen += 1;
             if let Err(e) = mittens::config::parse(&block) {
                 panic!(
@@ -177,6 +206,23 @@ fn every_config_example_in_the_manual_is_a_valid_config() {
         }
     }
     assert!(seen >= 4, "expected several config examples, found {seen}");
+}
+
+/// A theme file has the entries of `[colors]` and no header.
+#[test]
+fn every_theme_file_example_is_a_valid_theme() {
+    let mut seen = 0;
+    for name in pages() {
+        for block in blocks(&page(&name), "```toml theme-file") {
+            seen += 1;
+            let parsed: Result<mittens::config::ColorOverrides, _> = toml::from_str(&block);
+            assert!(
+                parsed.is_ok(),
+                "a theme example in docs/{name} doesn't load: {parsed:?}"
+            );
+        }
+    }
+    assert!(seen >= 1, "expected a theme file example");
 }
 
 #[test]

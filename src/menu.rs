@@ -8,7 +8,7 @@
 //! Size, Minimize, Maximize. Then the few settings that are easy to change
 //! while you work, and `Options…` for the rest.
 
-use crate::config::{TabBarMode, TitleBarMode};
+use crate::config::{TabBarMode, TitleBarMode, themes};
 
 /// What an entry does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +23,10 @@ pub enum Choice {
     TitleBar(TitleBarMode),
     CursorTrail,
     CopyOnSelect,
+    /// A bundled color theme by name; "" is mittens' own colors.
+    Theme(&'static str),
+    /// A new tab running profile number 1 to 9 of `[[profiles]]`.
+    NewTabProfile(u8),
     /// Open `config.toml` in an editor.
     Options,
     NewWindow,
@@ -30,7 +34,7 @@ pub enum Choice {
 }
 
 /// What the menu needs to know to draw itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
     pub maximized: bool,
     pub tab_bar: TabBarMode,
@@ -38,6 +42,11 @@ pub struct State {
     /// `cursor_trail` is not 0.
     pub trail: bool,
     pub copy_on_select: bool,
+    /// The bundled theme in use ("" for mittens' own colors or one of your
+    /// own themes: none of the entries is ticked then).
+    pub theme: &'static str,
+    /// The names of the `[[profiles]]`, in file order.
+    pub profiles: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +103,22 @@ fn toggle(choice: Choice, label: &str, on: bool) -> Entry {
     with(item(choice, label), |i| i.checked = on)
 }
 
+/// The theme list: mittens' own colors, the dark themes, the light themes.
+fn theme_entries(s: &State) -> Vec<Entry> {
+    let mut out = vec![radio(
+        Choice::Theme(""),
+        "mittens (default)",
+        s.theme.is_empty(),
+    )];
+    for light in [false, true] {
+        out.push(Entry::Separator);
+        for t in themes::BUILTIN.iter().filter(|t| t.light == light) {
+            out.push(radio(Choice::Theme(t.name), t.name, s.theme == t.name));
+        }
+    }
+    out
+}
+
 /// The entries of the menu, top to bottom.
 pub fn build(s: &State) -> Vec<Entry> {
     use Entry::{Separator, Submenu};
@@ -147,10 +172,41 @@ pub fn build(s: &State) -> Vec<Entry> {
         },
         toggle(Choice::CursorTrail, "Cursor trail", s.trail),
         toggle(Choice::CopyOnSelect, "Copy on select", s.copy_on_select),
+        Submenu {
+            label: "Theme".into(),
+            entries: theme_entries(s),
+        },
         item(Choice::Options, "Options…"),
         Separator,
+    ]
+    .into_iter()
+    .chain(profile_entries(s))
+    .chain([
         item(Choice::NewWindow, "New Window"),
         with(item(Choice::Close, "Close"), |i| i.hint = "Alt+F4"),
+    ])
+    .collect()
+}
+
+/// "New tab with profile" and the first nine profiles (nothing if the config
+/// has none).
+fn profile_entries(s: &State) -> Vec<Entry> {
+    if s.profiles.is_empty() {
+        return Vec::new();
+    }
+    let entries = s
+        .profiles
+        .iter()
+        .take(9)
+        .enumerate()
+        .map(|(i, name)| item(Choice::NewTabProfile(i as u8 + 1), name))
+        .collect();
+    vec![
+        Entry::Submenu {
+            label: "New Tab with Profile".into(),
+            entries,
+        },
+        Entry::Separator,
     ]
 }
 
@@ -165,6 +221,7 @@ pub fn setting(choice: Choice, s: &State) -> Option<(&'static str, String)> {
             if s.trail { 0 } else { TRAIL_ON }.to_string(),
         )),
         Choice::CopyOnSelect => Some(("copy_on_select", (!s.copy_on_select).to_string())),
+        Choice::Theme(name) => Some(("theme", format!("\"{name}\""))),
         _ => None,
     }
 }
@@ -194,6 +251,8 @@ mod tests {
             title_bar: TitleBarMode::Hover,
             trail: true,
             copy_on_select: false,
+            theme: "",
+            profiles: vec![],
         }
     }
 
@@ -282,12 +341,94 @@ mod tests {
     }
 
     #[test]
+    fn every_bundled_theme_can_be_picked_and_loads_back() {
+        let menu = build(&state());
+        let picked = |name: &str| {
+            items(&menu)
+                .into_iter()
+                .any(|i| i.choice == Choice::Theme(name_static(name)))
+        };
+        fn name_static(n: &str) -> &'static str {
+            themes::names().find(|x| *x == n).unwrap_or("")
+        }
+        assert!(picked(""));
+        for name in themes::names() {
+            assert!(picked(name), "{name} is not in the menu");
+            let (k, v) = setting(Choice::Theme(name_static(name)), &state()).unwrap();
+            let cfg = parse(&format!("{k} = {v}")).unwrap();
+            assert_eq!(cfg.colors, themes::builtin(name).unwrap().colors());
+        }
+        // "mittens (default)" turns the theme off.
+        let (k, v) = setting(Choice::Theme(""), &state()).unwrap();
+        assert_eq!(
+            parse(&format!("{k} = {v}")).unwrap().colors,
+            Config::default().colors
+        );
+    }
+
+    #[test]
+    fn profiles_get_a_submenu_only_when_there_are_some() {
+        let none = build(&state());
+        assert!(
+            items(&none)
+                .iter()
+                .all(|i| !matches!(i.choice, Choice::NewTabProfile(_)))
+        );
+        let many: Vec<String> = (1..=12).map(|i| format!("p{i}")).collect();
+        let menu = build(&State {
+            profiles: many,
+            ..state()
+        });
+        let picks: Vec<_> = items(&menu)
+            .into_iter()
+            .filter_map(|i| match i.choice {
+                Choice::NewTabProfile(n) => Some((n, i.label.clone())),
+                _ => None,
+            })
+            .collect();
+        // Only nine: the commands stop at new_tab_profile_9.
+        assert_eq!(picks.len(), 9);
+        assert_eq!(picks[0], (1, "p1".to_string()));
+        assert_eq!(picks[8], (9, "p9".to_string()));
+        // A profile is not a setting.
+        assert_eq!(setting(Choice::NewTabProfile(1), &state()), None);
+        // The menu still ends with New Window and Close.
+        let all = items(&menu);
+        assert_eq!(all[all.len() - 2].choice, Choice::NewWindow);
+        assert_eq!(all[all.len() - 1].choice, Choice::Close);
+    }
+
+    #[test]
+    fn the_current_theme_is_the_one_dot() {
+        let menu = build(&State {
+            theme: "nord",
+            ..state()
+        });
+        let on: Vec<_> = items(&menu)
+            .into_iter()
+            .filter(|i| matches!(i.choice, Choice::Theme(_)) && i.checked)
+            .collect();
+        assert_eq!(on.len(), 1);
+        assert_eq!(on[0].choice, Choice::Theme("nord"));
+        // A theme of your own: none ticked.
+        let menu = build(&State {
+            theme: "my-own-thing",
+            ..state()
+        });
+        assert!(
+            items(&menu)
+                .iter()
+                .all(|i| !matches!(i.choice, Choice::Theme(_)) || !i.checked)
+        );
+    }
+
+    #[test]
     fn switches_flip_the_current_value() {
         let on = state();
         let off = State {
             trail: false,
             copy_on_select: true,
-            ..on
+            ..on.clone()
         };
         let (k, v) = setting(Choice::CursorTrail, &on).unwrap();
         assert_eq!(parse(&format!("{k} = {v}")).unwrap().cursor.trail, 0);

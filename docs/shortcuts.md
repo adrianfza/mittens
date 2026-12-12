@@ -34,6 +34,7 @@ Ctrl+V is deliberately not paste, because Neovim needs it for visual block mode.
 | Ctrl+Shift+Q | `close_tab` | Close the tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | `next_tab` `prev_tab` | Next / previous tab |
 | Alt+1 … Alt+9, Ctrl+Shift+1 … 9 | `tab_1` … `tab_9` | Go to tab 1 … 9 (9 = the last tab) |
+| (none) | `new_tab_profile_1` … `new_tab_profile_9` | New tab running the 1st … 9th profile of `[[profiles]]` (see [Configuration](configuration.md#profiles)) |
 | Ctrl+Shift+PageUp / PageDown | `move_tab_left` `move_tab_right` | Move the tab left / right |
 | Ctrl+Shift+C, Ctrl+Insert | `copy` | Copy the selection |
 | Ctrl+Shift+V, Shift+Insert | `paste` | Paste |

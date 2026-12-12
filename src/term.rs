@@ -86,13 +86,15 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    pub fn new(cfg: &Config, size: GridSize) -> Self {
+    /// What the config says about the terminal itself: scrollback, the cursor
+    /// shape programs start from, and what they may do with the clipboard.
+    fn term_config(cfg: &Config) -> TermConfig {
         let shape = match cfg.cursor.style {
             CfgCursor::Block => CursorShape::Block,
             CfgCursor::Beam => CursorShape::Beam,
             CfgCursor::Underline => CursorShape::Underline,
         };
-        let term_cfg = TermConfig {
+        TermConfig {
             scrolling_history: cfg.terminal.scrollback,
             default_cursor_style: CursorStyle {
                 shape,
@@ -104,9 +106,18 @@ impl Terminal {
                 Osc52Mode::ReadWrite => Osc52::CopyPaste,
             },
             ..TermConfig::default()
-        };
+        }
+    }
+
+    /// Apply changed settings to a terminal that is already running (a config
+    /// reload). The text on screen and in the scrollback stays.
+    pub fn apply_config(&mut self, cfg: &Config) {
+        self.term.set_options(Self::term_config(cfg));
+    }
+
+    pub fn new(cfg: &Config, size: GridSize) -> Self {
         let events = Listener::default();
-        let term = Term::new(term_cfg, &size, events.clone());
+        let term = Term::new(Self::term_config(cfg), &size, events.clone());
         Self {
             term,
             parser: Processor::new(),

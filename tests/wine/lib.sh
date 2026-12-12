@@ -79,6 +79,12 @@ same() {
     && echo "ok       $1 == $2" || { echo "FAILED   $1 != $2"; FAILED=1; }
 }
 
+# differ <name-a> <name-b>: two screenshots of this run must NOT look the same.
+differ() {
+  python3 "$ROOT/tests/wine/compare.py" "$OUT/$1.png" "$OUT/$2.png" "$OUT/$1.diff.png" >/dev/null \
+    && { echo "FAILED   $1 == $2 (it should have changed)"; FAILED=1; } || echo "ok       $1 != $2"
+}
+
 # has_line <file> <regex> <label>: the file must have a line like this.
 has_line() {
   grep -Eq "$2" "$1" && echo "ok       $3" || { echo "FAILED   $3 (no line like $2 in $1)"; FAILED=1; }

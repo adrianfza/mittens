@@ -71,6 +71,11 @@ impl TitleBar {
     pub(super) fn visible(&self) -> bool {
         self.reveal.visible()
     }
+
+    /// New delays (the config was reloaded).
+    pub(super) fn set_delays(&mut self, show_after_ms: u32, hide_after_ms: u32) {
+        self.reveal.set_delays(show_after_ms, hide_after_ms);
+    }
 }
 
 /// The frame changed (title bar mode): ask Windows to compute it again.
@@ -388,11 +393,15 @@ impl App {
             title_bar: self.cfg.window.title_bar,
             trail: self.cfg.cursor.trail > 0,
             copy_on_select: self.cfg.mouse.copy_on_select,
+            theme: config::themes::builtin(&self.cfg.theme.name)
+                .map(|t| t.name)
+                .unwrap_or(""),
+            profiles: self.cfg.profiles.iter().map(|p| p.name.clone()).collect(),
         }
     }
 
     /// Where the config file is (`--config` or the default place).
-    fn config_file(&self) -> Option<std::path::PathBuf> {
+    pub(super) fn config_file(&self) -> Option<std::path::PathBuf> {
         self.config_path.clone().or_else(config::default_path)
     }
 
@@ -444,14 +453,21 @@ impl App {
             Choice::CopyOnSelect => {
                 self.cfg.mouse.copy_on_select = !state.copy_on_select;
             }
+            // Applied by reading the file back (below): the theme is a
+            // setting like the others, with the [colors] on top of it.
+            Choice::Theme(_) => {}
+            Choice::NewTabProfile(n) => self.new_tab_profile(n),
         }
         if let Some((key, value)) = menu::setting(choice, &state) {
             self.save_setting(key, &value);
+            if matches!(choice, Choice::Theme(_)) {
+                self.reload_config(true);
+            }
         }
     }
 
     /// Switch between the Windows title bar and the hidden one while running.
-    fn set_title_mode(&mut self, mode: TitleBarMode) {
+    pub(super) fn set_title_mode(&mut self, mode: TitleBarMode) {
         self.cfg.window.title_bar = mode;
         set_frameless(mode == TitleBarMode::Hover);
         self.title_hide_now();

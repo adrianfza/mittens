@@ -12,8 +12,10 @@ and changes in the same pull request as the code it describes.
 | [Shortcuts](shortcuts.md) | Every key, every command, and how to change them |
 | [Mouse and clipboard](mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
 | [The title bar](title-bar.md) | The hidden title bar and its right-click menu |
-| [Appearance](appearance.md) | Fonts, icons, line height and letter spacing, colors, the cursor trail |
+| [Appearance](appearance.md) | Fonts, icons, line height and letter spacing, themes and colors, the cursor trail |
+| [The installer](installer.md) | The setup program: what it asks, what it downloads (nothing, unless you tick it), silent install |
 | [Shells](shells.md) | zsh, bash, fish, Git Bash, PowerShell, cmd, WSL; MSYS2 and `pacman` |
+| [Privacy](privacy.md) | What mittens does and doesn't do with your data; `--log`; using AI tools on the project |
 | [Architecture](architecture.md) | How the code is divided, and why |
 | [Testing](testing.md) | The kinds of tests, how to run them, how to add one |
 | [Workflow](workflow.md) | Issues, branches, pull requests, protected `main` |
@@ -25,6 +27,7 @@ and changes in the same pull request as the code it describes.
   with every option explained. Settings are grouped (shell, font, typography,
   window, cursor, mouse, terminal, renderer, colors, shortcuts).
 - Shortcuts are separate from settings: the `[keys]` table of the same file.
+- Save the file and the open window follows (colors, themes, fonts, shortcuts, profiles...).
 - If the file has a mistake, mittens still starts, with defaults, and shows the
   error (with the line number) at the top of the window.
 - `mittens --help` lists the command-line flags.

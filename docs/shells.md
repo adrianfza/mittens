@@ -47,6 +47,27 @@ that script isn't there. Two things used to cause it; mittens handles both:
 `msys_shells_do_not_inherit_the_parents_prompt` and
 `bash_gets_a_harmless_git_prompt_function`.)
 
+## Profiles
+
+A profile is a named way to start a shell: which shell, in which folder, with
+which extra environment variables. They are `[[profiles]]` in the config file
+([Configuration](configuration.md#profiles) has the full example):
+
+```toml
+[[profiles]]
+name  = "work"
+shell = "pwsh"
+cwd   = 'C:\work'
+```
+
+- `mittens --profile work` starts with it; `default_profile = "work"` makes new
+  panes use it; the first nine open in a new tab with `new_tab_profile_1` to
+  `new_tab_profile_9`, or from the title bar menu (New Tab with Profile).
+- A profile whose shell isn't installed falls back to the first one that is, and
+  says so in the new tab, like `shell` does.
+- `shell_args` of a profile replace the shell's own arguments; a profile does not
+  inherit the top-level `shell_args`.
+
 ## Faster ConPTY
 
 See [Getting started](getting-started.md#faster-conpty-recommended).

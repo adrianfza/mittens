@@ -25,6 +25,21 @@ scenario() {
 
 finish() { shot "$1"; mittens_stop; check "$1"; }
 
+# --init-config (what the installer runs): writes the config with the chosen
+# shell, never changes a file that exists, shows no window.
+if [[ -z $FILTER || init-config == *$FILTER* ]]; then
+  ic=$OUT/init-config
+  rm -rf "$ic"; mkdir -p "$ic"
+  zdir() { printf 'Z:%s' "$1" | tr / '\\'; }
+  "$WINE" "$EXE" --init-config --shell zsh --config "$(zdir "$ic/new/config.toml")" >/dev/null 2>&1
+  if grep -q '^shell = "zsh"' "$ic/new/config.toml" 2>/dev/null; then echo "ok       init-config creates the file with the shell"
+  else echo "FAILED   init-config did not create the file with shell = \"zsh\""; FAILED=1; fi
+  echo 'font_size = 19' > "$ic/mine.toml"
+  "$WINE" "$EXE" --init-config --shell fish --config "$(zdir "$ic/mine.toml")" >/dev/null 2>&1
+  if [ "$(cat "$ic/mine.toml")" = 'font_size = 19' ]; then echo "ok       init-config leaves an existing file alone"
+  else echo "FAILED   init-config changed an existing config file"; FAILED=1; fi
+fi
+
 for renderer in gdi gpu; do
   n() { echo "$1-$renderer"; }
 
@@ -134,6 +149,42 @@ for renderer in gdi gpu; do
       xdotool mousemove --window "$WID" 400 300; sleep 1.5;        shot "$name-tabs"
       mittens_stop
       check "$name-tabs"
+    fi
+  fi
+
+  # Live reload: saving the config file changes the open window (a theme, a
+  # bigger font), and a file with a mistake changes nothing but says so.
+  name=$(n reload)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    cfg=$OUT/$name.toml
+    cp "$ROOT/tests/wine/config.toml" "$cfg"
+    CONFIG=$cfg scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      prepend() { { echo "$1"; cat "$cfg"; } > "$cfg.new" && mv "$cfg.new" "$cfg"; }
+      shot "$name-before"
+      prepend 'theme = "nord"';  sleep 2.5; shot "$name-theme"
+      differ "$name-before" "$name-theme"; check "$name-theme"
+      prepend 'font_size = 17';  sleep 2.5; shot "$name-font"
+      differ "$name-theme" "$name-font"; check "$name-font"
+      echo 'font_siez = 14' >> "$cfg"; sleep 3.5; shot "$name-mistake"
+      check "$name-mistake"
+      mittens_stop
+    fi
+  fi
+
+  # Profiles show up in the title bar menu (when the config has some).
+  name=$(n titlebar-profiles)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    cfg=$OUT/$name.toml
+    { cat "$ROOT/tests/wine/titlebar.toml"; printf '\n[[profiles]]\nname = "work"\nshell = "cmd"\n[[profiles]]\nname = "zsh"\nshell = "zsh"\n'; } > "$cfg"
+    CONFIG=$cfg scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      xdotool mousemove --window "$WID" 400 2; sleep 1.0
+      xdotool mousemove --window "$WID" 300 10 click 3; sleep 1.0
+      shot_screen "$name"
+      xdotool key Escape; sleep 0.3
+      mittens_stop
+      check "$name"
     fi
   fi
 

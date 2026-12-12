@@ -96,6 +96,13 @@ request.
 Anything you can see or configure is written down in [docs/](docs/index.md) in
 the same pull request.
 
+## Line endings
+
+`.gitattributes` decides them, so you don't have to: text files are LF on every
+system, and `tests/fixtures/` is never touched (those files need their CR LF).
+If `cargo test` says a fixture "has lines but no carriage returns", restore it
+with `git checkout -- tests/fixtures`.
+
 ## First time setup of the repository
 
 1. Put the project in the repository and push it to `main` once, while it is

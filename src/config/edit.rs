@@ -4,7 +4,7 @@
 //! title bar...). The file is the user's own, with their comments and their
 //! order, so this edits the text instead of writing it out again.
 
-use super::{DEFAULT_CONFIG, parse};
+use super::{DEFAULT_CONFIG, parse_in};
 use std::path::Path;
 
 /// Where the flat keys end: the first `[table]` header (or the end of the text).
@@ -52,6 +52,17 @@ fn trailing_comment(line: &str) -> &str {
 /// The result is checked like a config file is when mittens starts; if it
 /// wouldn't load, nothing is changed and the reason comes back.
 pub fn set_key(text: &str, key: &str, value: &str) -> Result<String, String> {
+    set_key_in(text, key, value, None)
+}
+
+/// Like [`set_key`], for a config file in the folder `dir` (a `theme` is
+/// checked against the files in `dir\themes` too).
+pub fn set_key_in(
+    text: &str,
+    key: &str,
+    value: &str,
+    dir: Option<&Path>,
+) -> Result<String, String> {
     let lines: Vec<&str> = text.lines().collect();
     let end = flat_end(&lines);
     let flat = &lines[..end];
@@ -78,7 +89,7 @@ pub fn set_key(text: &str, key: &str, value: &str) -> Result<String, String> {
     if text.ends_with('\n') || text.is_empty() {
         result.push('\n');
     }
-    parse(&result)?;
+    parse_in(&result, dir)?;
     Ok(result)
 }
 
@@ -90,7 +101,7 @@ pub fn save_key(path: &Path, key: &str, value: &str) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => DEFAULT_CONFIG.to_string(),
         Err(e) => return Err(format!("can't read {}: {e}", path.display())),
     };
-    let text = set_key(&text, key, value)?;
+    let text = set_key_in(&text, key, value, path.parent())?;
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -100,10 +111,93 @@ pub fn save_key(path: &Path, key: &str, value: &str) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("can't replace {}: {e}", path.display()))
 }
 
+/// `text` as a TOML string: in quotes, with `\` and `"` escaped.
+pub fn toml_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Create the config file with its comments, if there is none yet, and set
+/// `shell` in it when one is given. This is what the installer calls. A file
+/// that exists is never touched: it is the user's. Returns whether the file
+/// was created.
+pub fn init(path: &Path, shell: Option<&str>) -> Result<bool, String> {
+    if path.exists() {
+        return Ok(false);
+    }
+    match shell {
+        Some(shell) => save_key(path, "shell", &toml_string(shell))?,
+        None => {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            std::fs::write(path, DEFAULT_CONFIG)
+                .map_err(|e| format!("can't write {}: {e}", path.display()))?;
+        }
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Config, TabBarMode, TitleBarMode};
+    use crate::config::{Config, TabBarMode, TitleBarMode, parse};
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("mittens-init-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn init_writes_the_template_with_the_chosen_shell() {
+        let dir = scratch("shell");
+        let path = dir.join("config.toml");
+        assert_eq!(init(&path, Some("zsh")), Ok(true));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("shell = \"zsh\""), "{text}");
+        assert!(text.contains("# font_size") || text.contains("font_size ="));
+        assert_eq!(parse(&text).unwrap().shell.program, "zsh");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn init_without_a_shell_is_the_template() {
+        let dir = scratch("plain");
+        let path = dir.join("sub").join("config.toml");
+        assert_eq!(init(&path, None), Ok(true));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), DEFAULT_CONFIG);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn init_never_touches_a_file_that_exists() {
+        let dir = scratch("keep");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "font_size = 19\n").unwrap();
+        assert_eq!(init(&path, Some("fish")), Ok(false));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "font_size = 19\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_shell_path_is_quoted_so_the_file_still_loads() {
+        let quoted = toml_string(r"C:\Program Files\PowerShell\7\pwsh.exe");
+        assert_eq!(quoted, r#""C:\\Program Files\\PowerShell\\7\\pwsh.exe""#);
+        let cfg = parse(&format!("shell = {quoted}")).unwrap();
+        assert_eq!(cfg.shell.program, r"C:\Program Files\PowerShell\7\pwsh.exe");
+        assert_eq!(toml_string("a\"b"), r#""a\"b""#);
+    }
 
     #[test]
     fn changes_a_line_in_place_and_keeps_its_comment() {

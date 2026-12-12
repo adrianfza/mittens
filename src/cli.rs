@@ -10,9 +10,13 @@ Usage: mittens [options]
 
   -s, --shell <name|path>  shell to start (zsh, bash, fish, gitbash, pwsh,
                            powershell, cmd, wsl, auto, or a path to an .exe)
+  -p, --profile <name>     start the profile of that name from [[profiles]] in the config
   -c, --config <path>      use this config file instead of %APPDATA%\\mittens\\config.toml
   -r, --renderer <name>    gpu, gdi or auto (overrides the config)
       --list-shells        print the shells found on this PC and exit
+      --init-config        write the config file (with --shell in it) if there is
+                           none yet, print where it is and exit; never changes an
+                           existing file (the installer uses this)
       --bench              show startup timings in the title bar
       --log                record everything sent to/from the shell in %TEMP%\\mittens.log
       --replay <file>      show a file of raw terminal output instead of starting a
@@ -30,9 +34,11 @@ Usage: mittens [options]
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
     pub shell: Option<String>,
+    pub profile: Option<String>,
     pub config: Option<PathBuf>,
     pub renderer: Option<RendererChoice>,
     pub list_shells: bool,
+    pub init_config: bool,
     pub bench: bool,
     pub log: bool,
     pub replay: Option<PathBuf>,
@@ -60,9 +66,11 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         };
         match flag.as_str() {
             "-s" | "--shell" => out.shell = Some(value("--shell")?),
+            "-p" | "--profile" => out.profile = Some(value("--profile")?),
             "-c" | "--config" => out.config = Some(PathBuf::from(value("--config")?)),
             "-r" | "--renderer" => out.renderer = Some(value("--renderer")?.parse()?),
             "--list-shells" => out.list_shells = true,
+            "--init-config" => out.init_config = true,
             "--bench" => out.bench = true,
             "--log" => out.log = true,
             "--replay" => out.replay = Some(PathBuf::from(value("--replay")?)),
@@ -104,10 +112,16 @@ mod tests {
         assert!(a.bench);
         assert_eq!(p(&["--shell=pwsh"]).unwrap().shell.as_deref(), Some("pwsh"));
         assert_eq!(
+            p(&["--profile", "work"]).unwrap().profile.as_deref(),
+            Some("work")
+        );
+        assert_eq!(p(&["-p", "dev"]).unwrap().profile.as_deref(), Some("dev"));
+        assert_eq!(
             p(&["-c", "x.toml"]).unwrap().config,
             Some(PathBuf::from("x.toml"))
         );
         assert!(p(&["--list-shells"]).unwrap().list_shells);
+        assert!(p(&["--init-config"]).unwrap().init_config);
         assert!(p(&["--log"]).unwrap().log);
         assert_eq!(
             p(&["--replay", "x.ans"]).unwrap().replay,

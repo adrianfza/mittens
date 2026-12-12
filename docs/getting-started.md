@@ -29,17 +29,21 @@ placed next to `mittens.exe` win over that folder (a portable setup).
 
 The first start writes `%APPDATA%\mittens\config.toml`, with every option and a
 comment for it. Open it from the title bar menu (right-click the bar, `Options…`)
-or by hand. Changes apply the next time mittens starts, except the ones you
-make from the title bar menu, which apply at once and are saved into the file.
-See [Configuration](configuration.md).
+or by hand. **Save the file and the open window follows within a second**: colors,
+themes, font, cursor, shortcuts and shell; only the renderer and the starting
+size need a restart. A file with a mistake changes nothing and the error shows
+in the window. The settings you change from the title bar menu apply at once and
+are saved into the file. See [Configuration](configuration.md).
 
 ## Command line
 
 ```
 mittens --shell <name|path>   zsh, bash, fish, gitbash, pwsh, powershell, cmd, wsl, auto
 mittens --list-shells         show which shells were found
+mittens --init-config         write the config file if there is none (the installer uses this)
 mittens --bench               show startup timings in the title bar
 mittens --log                 record all shell input/output to %TEMP%\mittens.log (for debugging)
+mittens --profile <name>      start the profile of that name from [[profiles]] in the config
 mittens --config <file>       use a different config file
 mittens --renderer <name>     gpu, gdi or auto
 mittens --replay <file>       show a file of raw terminal output instead of a shell (testing)

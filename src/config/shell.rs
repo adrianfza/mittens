@@ -14,5 +14,8 @@ settings! {
         msys2_root: PathBuf, "msys2_root", PathBuf::from(r"C:\msys64");
         /// The MSYS2 environment: UCRT64, MINGW64, CLANG64 or MSYS.
         msystem: String, "msystem", "UCRT64".to_string();
+        /// The profile new panes run (a `name` from `[[profiles]]`); empty
+        /// uses `shell`.
+        default_profile: String, "default_profile", String::new();
     }
 }

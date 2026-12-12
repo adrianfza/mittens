@@ -23,16 +23,22 @@ on any OS:
   the panes and divider lines always cover the window exactly, with no pane too small.
 - `tests/keymap_config.rs` checks the default shortcuts, that programs keep the keys they need
   (Ctrl+C, Alt+B ...), rebinding from the config, and that the config template loads.
+- `tests/installer.rs` reads `installer/mittens.iss` as text and checks it against the
+  program (shell list, flags, MSYS2 folder, version, packed files, internet tasks off by
+  default). It can't prove the script builds; that needs Inno Setup on Windows.
 - `tests/docs.rs` keeps the manual honest: every setting (`config::known_keys()`) and every
-  command (`keymap::COMMAND_NAMES`) must be described in `docs/`, every page must be in the
-  index, links between pages (and to headings) must work, and every ```` ```toml ```` example
-  must load as a config.
+  command (`keymap::COMMAND_NAMES`) must be described in `docs/`, every bundled theme must be
+  named in `docs/appearance.md`, every `--flag` of the help text must be in the getting-started
+  page, every page must be in the index, links between pages (and to headings) must work, and
+  every ```` ```toml ```` example must load as a config (a ```` ```toml theme-file ```` example
+  must load as a theme file).
 - `src/trail.rs`, `src/titlebar.rs`, `src/menu.rs`, `src/select.rs`, `src/mouse.rs` and
-  `src/config/edit.rs` have their own tests at the bottom: when a trail starts, when the
-  title bar appears and hides, what the menu contains and which setting each entry writes,
-  how a selection turns into text, mouse reports, and how one key is saved into your config.
-- `src/trail.rs` has its own tests at the bottom: when a trail starts, which corners
-  move fastest, that it always ends on the cursor, and how the shape is filled in pixels.
+  `src/config/*.rs` have their own tests at the bottom: when a trail starts (which corners
+  move fastest, that it always ends on the cursor), when the title bar appears and hides,
+  what the menu contains and which setting each entry writes, how a selection turns into
+  text, mouse reports, how one key is saved into your config, that every bundled theme is
+  readable (contrast), how a profile overrides the shell, and which part of the window has
+  to change when the config file changes (`config/reload.rs`).
 - `common/mod.rs` holds the helpers (`Screen`, `fixture`, `golden`).
 
 **Adding a screen test:** put the raw output in `tests/fixtures/name.ans` (an
@@ -65,7 +71,8 @@ UPDATE=1 tests/wine/run.sh         # accept the current look as the new referenc
 Every scenario runs for both renderers (`-gdi`, `-gpu`). The groups: `session`, `nvim`,
 `icons`, `colors`, `unicode`, `splits`, `tabs`, `keys`, `mouse`, `typography` (line height
 and letter spacing), `select` (drag, click, double and triple click: mouse
-selection), `titlebar` and `titlebar-menu` (the hidden title bar and its menu), and `trail`.
+selection), `titlebar` and `titlebar-menu` (the hidden title bar and its menu),
+`titlebar-profiles` (the menu when the config has `[[profiles]]`), `reload` (below) and `trail`.
 
 The window is made with `title_bar = "native"` in `tests/wine/config.toml` so every picture has
 the same frame; only the title bar scenarios use `tests/wine/titlebar.toml` (bar on hover, short
@@ -75,6 +82,13 @@ message arrives but the X window doesn't grow. That part is for the real-Windows
 The helpers in `tests/wine/lib.sh` (`scenario`, `finish`, `shot`, `check`, `click`, `drag`,
 `key`, and `shot_screen`, `same`, `has_line` for whole-screen pictures, comparing two pictures
 and checking a config file) are what a new scenario is made of.
+
+The `reload` scenario changes the config file while mittens is open and checks that
+saving is enough: `theme = "nord"` repaints the window, `font_size = 17` makes the text
+bigger (so the glyph atlas and the grid are rebuilt, in both renderers), and a file with
+a typo (`font_siez`) changes nothing but shows the error, with a "did you mean", in the
+window. Each step is checked twice: it must differ from the step before, and it must match
+its reference picture.
 
 There is also a `trail` scenario: it clicks the other pane so the cursor jumps, takes
 pictures right away (a trail must show) and later (it must be gone). All the other

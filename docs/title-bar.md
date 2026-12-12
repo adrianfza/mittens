@@ -39,7 +39,9 @@ Minimize, Maximize. Then:
 | Title bar | Hidden until hover, or the Windows title bar (`title_bar`) |
 | Cursor trail | On or off (`cursor_trail`; on means `3`) |
 | Copy on select | On or off (`copy_on_select`) |
+| Theme | One of the bundled color themes, or mittens' own colors (`theme`) |
 | Options… | Opens `config.toml` (written from the template if it isn't there) |
+| New Tab with Profile | Only when the config has `[[profiles]]`: the first nine, each in a new tab |
 | New Window | Starts another mittens with the same config file |
 | Close | Closes the window (Alt+F4) |
 

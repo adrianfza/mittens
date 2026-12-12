@@ -59,6 +59,12 @@ impl Reveal {
         }
     }
 
+    /// New delays (the config was reloaded).
+    pub fn set_delays(&mut self, show_after_ms: u32, hide_after_ms: u32) {
+        self.show_after = show_after_ms as u64;
+        self.hide_after = hide_after_ms as u64;
+    }
+
     pub fn visible(&self) -> bool {
         matches!(self.state, State::Shown | State::Leaving(_))
     }

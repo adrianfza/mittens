@@ -153,9 +153,23 @@ pub fn tests_dir() -> PathBuf {
 }
 
 /// The bytes of `tests/fixtures/<name>`.
+///
+/// A fixture is raw terminal output, so its lines end in CR LF. When Git
+/// converts line endings (`core.autocrlf` on Windows) the CRs disappear and
+/// every screen test fails in a confusing way; `.gitattributes` keeps Git from
+/// touching these files, and this check says so if it happens anyway.
 pub fn fixture(name: &str) -> Vec<u8> {
     let path = tests_dir().join("fixtures").join(name);
-    std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {}: {e}", path.display()))
+    let bytes =
+        std::fs::read(&path).unwrap_or_else(|e| panic!("can't read {}: {e}", path.display()));
+    assert!(
+        !(bytes.contains(&b'\n') && !bytes.contains(&b'\r')),
+        "{} has lines but no carriage returns: Git converted its line endings. \
+         Restore the file (`git checkout -- tests/fixtures`) with the .gitattributes \
+         of the repository in place; the fixtures must keep their CR LF.",
+        path.display()
+    );
+    bytes
 }
 
 /// Compare `actual` with `tests/golden/<name>`. Run the tests with

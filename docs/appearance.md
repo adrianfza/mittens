@@ -32,6 +32,40 @@ text doesn't stick to the top. Box drawing and powerline symbols are drawn to
 the bigger cell, so lines still touch. The GPU and GDI renderers produce the
 same picture.
 
+## Themes
+
+`theme = "nord"` in the config, or Theme in the title bar menu, picks a color
+theme. The bundled ones (colors as each project publishes them for terminals):
+
+- Dark: `catppuccin-mocha`, `dracula`, `gruvbox-dark`, `kanagawa`, `nord`,
+  `one-dark`, `rose-pine`, `solarized-dark`, `tokyo-night`
+- Light: `catppuccin-latte`, `gruvbox-light`, `one-light`, `solarized-light`
+
+Names ignore case, and `_` or a space counts as `-`. A theme sets the foreground,
+background, cursor and the 16 palette colors; the `[colors]` table goes on top,
+so you can take a theme and change one color:
+
+```toml
+theme = "nord"
+
+[colors]
+color1 = "#ff5555"      # a brighter red than Nord's
+```
+
+**Your own theme** is a file in a `themes` folder next to the config file:
+`%APPDATA%\mittens\themes\mine.toml` is `theme = "mine"`. It has the entries of
+the `[colors]` table, with no header:
+
+```toml theme-file
+foreground = "#e6e1cf"
+background = "#0f1419"
+color1 = "#f07178"
+```
+
+A file of yours with the name of a bundled theme wins over it. `theme` can also
+be a path (relative paths start in the config folder). Themes are read when the
+config is, so saving the file or the theme applies it to the open window.
+
 ## Colors
 
 The `[colors]` table: `foreground`, `background`, `cursor` and the 16-color

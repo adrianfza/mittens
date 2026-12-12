@@ -9,7 +9,9 @@ src/
   main.rs       the program: under #[cfg(windows)], re-imports the library and starts win::app
 
   -- the library: the "backend" ------------------------------------------------
-  config/       settings, one file per group (see below)
+  config/       settings, one file per group (see below); also themes.rs (the
+                bundled color themes), profiles.rs ([[profiles]]), reload.rs (what a
+                changed file changes) and edit.rs (saving one key into the file)
   keymap.rs     shortcuts: the Command enum, key combinations, the default bindings
   keys.rs       keyboard events -> the bytes a terminal program expects
   session.rs    tabs, panes, focus, zoom, split plans, resizing; no window in it
@@ -31,6 +33,7 @@ src/
   win/app.rs            the window, the message loop, startup order, running commands
   win/app/pointer.rs    the mouse: selection, reports, divider drags, right click, wheel
   win/app/titlebar.rs   the frameless window, the bar, the pop-up menu
+  win/app/reload.rs     live config reload: look at the file, apply what changed
   win/tabs.rs           aliases that fix `session` to the real ConPTY type
   win/pty.rs            ConPTY (via portable-pty): runs the shell
   win/fonts.rs          picks and measures the font, finds fallbacks (both renderers)
@@ -38,6 +41,12 @@ src/
   win/render.rs         chooses GPU or GDI, recovers from a lost GPU; the Scene to draw
   win/gpu.rs            Direct3D 11 renderer: glyph atlas, the screen in one draw call
   win/gdi.rs            GDI fallback renderer
+
+  -- around the code -----------------------------------------------------------
+  installer/    mittens.iss, the Inno Setup script (see docs/installer.md)
+  scripts/      get-conpty.ps1, build-installer.ps1, github-setup.sh
+  tests/        see docs/testing.md; tests/wine/ takes real screenshots under Wine
+  docs/         this manual
 ```
 
 ## Why the split
@@ -56,6 +65,26 @@ generic over the child process: the window uses `Session<Pty>` (the aliases in
 `win/tabs.rs`), the tests use a fake child that records what is written to it.
 Closing the last pane of the last tab, moving a tab, `Alt+9` meaning "the last
 tab" are all tested without a window or a shell.
+
+## Why the config is not a program
+
+kitty has Python, WezTerm and nvim have Lua. mittens has TOML, and it is a
+decision, not a missing feature:
+
+- **Speed.** A scripting language has to start before the first frame. mittens
+  starts the shell before the window exists; a config that is data costs
+  microseconds to read, a program costs a runtime.
+- **Privacy and safety.** A config file you downloaded, or a theme a friend
+  sent, can't run code. A scripting config can read your files and use the
+  network with your rights.
+- **Predictability.** Data can be checked: a typo is reported with its line,
+  `config::parse` is tested, and the title bar menu can edit one line of the
+  file without understanding a program.
+
+What scripting is for (do something when X happens, build a layout) is covered
+by profiles, `--commands`, shortcuts, and live reload. If more is ever needed it
+will be a small local control channel, not a language inside the config, and it
+will be off until you turn it on.
 
 ## Settings and shortcuts are different classes
 

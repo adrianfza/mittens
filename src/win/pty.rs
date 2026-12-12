@@ -72,7 +72,7 @@ impl Pty {
         for (k, v) in &spec.env {
             cmd.env(k, v);
         }
-        if let Some(dir) = start_dir() {
+        if let Some(dir) = spec.cwd.clone().or_else(start_dir) {
             cmd.cwd(dir);
         }
 

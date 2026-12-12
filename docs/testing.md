@@ -7,7 +7,7 @@ OS; the Wine one needs Linux with Wine.
 |---|---|---|
 | Unit tests | `#[cfg(test)]` in `src/**` | Logic: config parsing and errors, shortcuts, layout, sessions, selections, mouse reports, the title bar timing, the menu, shell launch specs |
 | Golden screens | `tests/screen.rs`, `tests/golden/` | The terminal emulation: a recorded shell session or nvim-like screen is fed in and the resulting text/colors are compared with a file |
-| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs` | The pieces working together, and that these docs mention every setting and command |
+| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs`, `tests/installer.rs` | The pieces working together, that these docs mention every setting and command, and that the installer script agrees with the program (it can't be built here, so this is all that is checked off Windows) |
 | Screenshots under Wine | `tests/wine/` | What the window looks like and does: both renderers, tabs, splits, mouse, selection, typography, the cursor trail, the title bar |
 
 Run them:
@@ -63,6 +63,16 @@ Things to know when scripting the suite:
 
 `tests/windows/` has a smoke test to run by hand on Windows. See
 `tests/README.md`.
+
+## Line endings
+
+The files in `tests/fixtures/` are raw terminal output, and their lines end in
+CR LF on purpose. Git must not change them. On Windows, `core.autocrlf` used
+to remove every CR when the files were committed, and the screen tests then
+failed on GitHub while they passed on the PC. `.gitattributes` fixes that
+(`tests/fixtures/** -text`, and LF for every other text file on every system),
+and `tests/common/mod.rs` stops with an explanation if a fixture has lost its
+CRs anyway.
 
 ## CI
 

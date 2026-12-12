@@ -4,7 +4,7 @@
 //! They are started directly (not through `msys2_shell.cmd`), which skips a
 //! cmd.exe hop and makes startup faster.
 
-use crate::config::Config;
+use crate::config::{Config, profiles};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +19,8 @@ pub struct ShellSpec {
     /// Variables inherited from whoever started mittens that must not reach
     /// the shell (see [`MSYS_SCRUB`]).
     pub env_remove: Vec<String>,
+    /// The folder to start in (`None`: where mittens was started).
+    pub cwd: Option<PathBuf>,
 }
 
 /// Variables an MSYS2 / Git Bash shell must not inherit.
@@ -128,6 +130,7 @@ impl Probe<'_> {
                     args,
                     env,
                     env_remove: Self::msys_scrub(),
+                    cwd: None,
                 }
             })
         };
@@ -138,6 +141,7 @@ impl Probe<'_> {
             args: args.iter().map(|s| s.to_string()).collect(),
             env: vec![],
             env_remove: vec![],
+            cwd: None,
         };
 
         match id {
@@ -223,6 +227,7 @@ impl Probe<'_> {
                 args: vec![],
                 env,
                 env_remove,
+                cwd: None,
             }
         } else {
             return Err(format!(
@@ -234,6 +239,75 @@ impl Probe<'_> {
             spec.args = args.to_vec();
         }
         Ok(spec)
+    }
+
+    /// `resolve`, but when the shell you chose isn't installed the first one
+    /// that is takes its place (and the note says so).
+    pub fn resolve_or_auto(
+        &self,
+        choice: &str,
+        args: Option<&[String]>,
+    ) -> Result<(ShellSpec, Option<String>), String> {
+        match self.resolve(choice, args) {
+            Ok(spec) => Ok((spec, None)),
+            Err(e) if !choice.trim().eq_ignore_ascii_case("auto") => {
+                match self.resolve("auto", None) {
+                    Ok(found) => {
+                        let note = format!("{e}\n     starting {} instead.", found.label);
+                        Ok((found, Some(note)))
+                    }
+                    Err(_) => Err(e),
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// What to run for a new pane.
+    ///
+    /// - `profile`: a profile asked for by name (`--profile`, a command): it wins.
+    /// - `shell`: a shell asked for on the command line (`--shell`); it comes
+    ///   before the config's `default_profile` and `shell`.
+    /// - otherwise the `default_profile` of the config, or its `shell`.
+    ///
+    /// A profile's folder, variables and title go on top of what the shell
+    /// needs. The note, if any, says why the shell is not the one asked for.
+    pub fn launch(
+        &self,
+        cfg: &Config,
+        profile: Option<&str>,
+        shell: Option<&str>,
+    ) -> Result<(ShellSpec, Option<String>), String> {
+        let named = match (profile, shell) {
+            (Some(name), _) => Some(name),
+            (None, Some(_)) => None,
+            (None, None) => {
+                Some(cfg.shell.default_profile.as_str()).filter(|n| !n.trim().is_empty())
+            }
+        };
+        let Some(name) = named else {
+            let choice = shell.unwrap_or(&cfg.shell.program);
+            return self.resolve_or_auto(choice, cfg.shell.args.as_deref());
+        };
+        let p = profiles::find(&cfg.profiles, name).ok_or_else(|| {
+            let known: Vec<&str> = cfg.profiles.iter().map(|p| p.name.as_str()).collect();
+            if known.is_empty() {
+                format!("there is no profile called `{name}` (the config has no [[profiles]])")
+            } else {
+                format!(
+                    "there is no profile called `{name}` (the profiles are {})",
+                    known.join(", ")
+                )
+            }
+        })?;
+        let (mut spec, note) = self.resolve_or_auto(&p.shell, p.shell_args.as_deref())?;
+        spec.env
+            .extend(p.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+        spec.cwd = p.cwd.clone();
+        if let Some(title) = p.title.as_deref().filter(|t| !t.trim().is_empty()) {
+            spec.label = title.to_string();
+        }
+        Ok((spec, note))
     }
 
     fn not_installed_message(&self, id: &str) -> String {
@@ -407,6 +481,82 @@ mod tests {
         assert_eq!(
             probe_paths.lookup("pwsh").unwrap().program,
             Path::new("b").join("pwsh.exe")
+        );
+    }
+
+    fn config_with_profiles() -> Config {
+        crate::config::parse(
+            r#"
+shell = "bash"
+[[profiles]]
+name = "work"
+shell = "pwsh"
+cwd = 'C:\work'
+env = { EDITOR = "nvim" }
+title = "Work shell"
+[[profiles]]
+name = "z"
+shell = "zsh"
+shell_args = ["-l"]
+[[profiles]]
+name = "ghost"
+shell = "fish"
+"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_profile_adds_its_folder_variables_and_title() {
+        let set = fake(&["pwsh", "zsh", "bash"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let cfg = config_with_profiles();
+        let (spec, note) = probe.launch(&cfg, Some("WORK"), None).unwrap();
+        assert!(note.is_none());
+        assert_eq!(spec.id, "pwsh");
+        assert_eq!(spec.label, "Work shell");
+        assert_eq!(spec.cwd.as_deref(), Some(Path::new(r"C:\work")));
+        assert!(spec.env.contains(&("EDITOR".into(), "nvim".into())));
+        // Its own arguments replace the shell's.
+        let (spec, _) = probe.launch(&cfg, Some("z"), None).unwrap();
+        assert_eq!(spec.args, vec!["-l"]);
+        assert_eq!(spec.cwd, None);
+        // And a profile whose shell is missing falls back, with a note.
+        let (spec, note) = probe.launch(&cfg, Some("ghost"), None).unwrap();
+        assert_eq!(spec.id, "zsh");
+        assert!(note.unwrap().contains("fish is not installed"));
+        let e = probe.launch(&cfg, Some("nope"), None).unwrap_err();
+        assert!(e.contains("work, z, ghost"), "{e}");
+    }
+
+    #[test]
+    fn which_one_wins() {
+        let set = fake(&["pwsh", "zsh", "bash", "cmd"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let mut cfg = config_with_profiles();
+        // Nothing asked for: the `shell` setting.
+        assert_eq!(probe.launch(&cfg, None, None).unwrap().0.id, "bash");
+        // default_profile comes before `shell`...
+        cfg.shell.default_profile = "z".into();
+        assert_eq!(probe.launch(&cfg, None, None).unwrap().0.id, "zsh");
+        // ...--shell comes before default_profile...
+        assert_eq!(probe.launch(&cfg, None, Some("cmd")).unwrap().0.id, "cmd");
+        // ...and a profile asked for by name comes before everything.
+        assert_eq!(
+            probe.launch(&cfg, Some("work"), Some("cmd")).unwrap().0.id,
+            "pwsh"
+        );
+        // A profile does not inherit shell_args of the top level.
+        cfg.shell.args = Some(vec!["--top".into()]);
+        assert_eq!(
+            probe.launch(&cfg, Some("work"), None).unwrap().0.args,
+            vec!["-NoLogo"]
+        );
+        assert_eq!(
+            probe.launch(&cfg, None, Some("cmd")).unwrap().0.args,
+            vec!["--top"]
         );
     }
 }

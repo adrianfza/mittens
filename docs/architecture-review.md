@@ -14,7 +14,7 @@ order. Nothing here was measured on a real Windows PC: the speed numbers from
 | alacritty_terminal is a ceiling | **Half true** | No kitty graphics and no sixel: true. Kitty keyboard protocol: the library has it (mode stack, off by default); mittens does not turn it on and `keys.rs` does not write the CSI-u form, so the missing piece is in mittens. "Slow byte parser": outdated, vte 0.15 skips plain text with a SIMD search (`memchr`) and validates UTF-8 in bulk; only escape sequences go through the state machine. |
 | portable-pty hides ConPTY; load a bundled `conpty.dll` first | **False, already done** | The vendored copy (`vendor/portable-pty/src/win/psuedocon.rs`) already looks for `conpty.dll` + `OpenConsole.exe` next to the exe and in `%LOCALAPPDATA%\mittens\conpty` (full paths only), and falls back to the one in kernel32. It creates the console with flags `0`, like Alacritty. `scripts/get-conpty.ps1` and the installer task fetch Microsoft's build. |
 | The tab bar and dividers are tied to the text grid | **Was true, now mostly fixed** | Batch 6 draws dividers and the title bar as pixel rectangles (`Scene.fills`). Only the tab bar is still a hidden text terminal. |
-| A frameless window is hard (NCCALCSIZE, NCHITTEST, DPI, Snap Layouts) | **Mostly handled** | `WM_NCCALCSIZE`, `WM_NCHITTEST` (resize edges, caption) and `WM_DPICHANGED` are done in `win/app/titlebar.rs`. Missing: Snap Layouts, which needs `HTMAXBUTTON` over the maximize button. |
+| A frameless window is hard (NCCALCSIZE, NCHITTEST, DPI, Snap Layouts) | **Mostly handled** | `WM_NCCALCSIZE`, `WM_NCHITTEST` (resize edges, caption) and `WM_DPICHANGED` are done in `win/app/proc.rs` and `win/app/titlebar.rs`. Missing: Snap Layouts, which needs `HTMAXBUTTON` over the maximize button. |
 
 ## What the critique's "recommended path" is worth
 
@@ -67,8 +67,9 @@ Sizes: S = a day or less, M = a few days, L = a week or more.
   sentence in `AGENTS.md` into a failing check.
 - **Numbers.** Take a baseline with `mittens --bench` on the HP Victus and keep it
   in `docs/performance.md`; every speed claim should point at a number.
-- **Smaller files.** `win/app.rs` is 2,307 lines and `win/gpu.rs` 1,195. Split
-  by responsibility (window procedure, tabs and panes, rendering glue).
+- **Smaller files.** `win/app.rs` was 2,307 lines and `win/gpu.rs` 1,128; both are
+  now split by responsibility (see [Architecture](architecture.md)). The largest file
+  left is `boxdraw.rs` at 762 lines, and it is one table of shapes.
 - **Releases.** A tag builds the installer on a Windows runner and attaches it to a
   GitHub release; signing comes after the installer has been tried on a real PC.
 - **Issues.** Each numbered item above is one issue with a milestone, from the

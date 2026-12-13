@@ -130,7 +130,8 @@ src/
     glyph.rs     draws one character (shared by both renderers)
     render.rs    chooses GPU or GDI, recovers if the GPU is reset
     tabs.rs      tabs and the panes in them
-    gpu.rs       Direct3D 11 renderer: glyph atlas, one draw call per frame
+    gpu.rs       Direct3D 11 renderer: one draw call per frame
+    gpu/         device.rs (device, adapter, shaders), atlas.rs (glyph atlas)
     gdi.rs       GDI fallback renderer
 ```
 

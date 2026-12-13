@@ -366,10 +366,10 @@ The whole screen is drawn in one draw call. Every background run, glyph,
 underline and the cursor is an *instance* (a rectangle) in one buffer, and
 the GPU draws them all at once. Glyphs are rasterized once with GDI
 (ClearType, the same fonts the GDI renderer uses) into a texture atlas and
-then reused, so a frame costs almost nothing on the CPU.
+then reused, so a frame costs almost nothing on the CPU (`gpu/atlas.rs`).
 
 Startup: d3d11.dll and the shader compiler are loaded on demand from a
-background thread (see `Device::create`), and compiled shaders are cached
+background thread (see `Device::create` in `gpu/device.rs`), and compiled shaders are cached
 in %LOCALAPPDATA%\mittens. The window opens with the GDI renderer in the
 meantime and this one takes over when it's ready (see `app.rs`).
 

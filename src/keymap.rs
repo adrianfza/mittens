@@ -1,20 +1,9 @@
 //! Keyboard shortcuts: which key combination runs which command.
-//!
-//! The defaults mix what WezTerm, kitty and Windows Terminal users expect.
-//! Any of them can be changed in the `[keys]` table of the config file:
-//!
-//! ```toml
-//! [keys]
-//! "ctrl+shift+t" = "new_tab"
-//! "ctrl+shift+d" = "none"          # turn a default off
-//! ```
 
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum KeyId {
-    /// A letter (lowercase), digit or punctuation key, named by what's
-    /// printed on it without Shift: `=`, `-`, `[`, `]`, `,`, `.`, `;`, `/`, ...
     Char(char),
     Enter,
     Tab,
@@ -31,7 +20,6 @@ pub enum KeyId {
     PageDown,
     Insert,
     Delete,
-    /// The numeric keypad's + - and 0.
     Add,
     Subtract,
     Num0,
@@ -57,7 +45,6 @@ impl Combo {
     }
 }
 
-/// Names for keys that aren't a single letter or digit.
 const KEY_NAMES: &[(&str, KeyId)] = &[
     ("enter", KeyId::Enter),
     ("return", KeyId::Enter),
@@ -81,7 +68,6 @@ const KEY_NAMES: &[(&str, KeyId)] = &[
     ("numpad_minus", KeyId::Subtract),
     ("subtract", KeyId::Subtract),
     ("numpad0", KeyId::Num0),
-    // Punctuation by name, so config files don't need "+" in a "+"-separated list.
     ("plus", KeyId::Char('=')),
     ("equal", KeyId::Char('=')),
     ("minus", KeyId::Char('-')),
@@ -153,20 +139,16 @@ pub enum Command {
     Focus(crate::layout::Dir),
     NextPane,
     PrevPane,
-    /// Grow the pane toward a side.
     Resize(crate::layout::Dir),
     ToggleZoom,
     NextTab,
     PrevTab,
-    /// Tab number 1 to 9; 9 is also "the last one" like in browsers.
     Tab(u8),
-    /// A new tab running profile number 1 to 9 of `[[profiles]]`.
     NewTabProfile(u8),
     MoveTabLeft,
     MoveTabRight,
     Copy,
     Paste,
-    /// Select all the text in the pane, scrollback included.
     SelectAll,
     FontBigger,
     FontSmaller,
@@ -174,15 +156,12 @@ pub enum Command {
     ScrollPageUp,
     ScrollPageDown,
     ToggleTabBar,
-    /// Hidden title bar <-> the Windows one (saved in the config file).
     ToggleTitleBar,
-    /// The title bar's right-click menu, wherever the title bar is.
     Menu,
 }
 
 impl Command {
-    /// The name a command has in `config.toml` (`"new_tab"`, `"focus_left"`,
-    /// `"tab_3"`). The other way round is [`parse_command`].
+    /// The name a command has in `config.toml` (`"new_tab"`, `"focus_left"`, `"tab_3"`).
     pub fn name(self) -> String {
         use crate::layout::Dir;
         let side = |d: Dir| match d {
@@ -224,9 +203,7 @@ impl Command {
     }
 }
 
-/// Every command, by the name `config.toml` uses (`tab_1` to `tab_9` stand
-/// for nine). `docs/shortcuts.md` has to mention each of these; there is a
-/// test for that.
+/// Every command, by the name `config.toml` uses (`tab_1` to `tab_9` stand for nine).
 pub const COMMAND_NAMES: &[&str] = &[
     "new_tab",
     "close_pane",
@@ -398,13 +375,12 @@ impl Keymap {
         bind("ctrl+numpad0", Command::FontReset);
         bind("shift+pageup", Command::ScrollPageUp);
         bind("shift+pagedown", Command::ScrollPageDown);
-        // The way back from the Windows title bar, which has no menu of ours.
         bind("ctrl+shift+b", Command::ToggleTitleBar);
         bind("ctrl+shift+m", Command::Menu);
         Keymap { map }
     }
 
-    /// Apply the `[keys]` table of the config. Returns what was wrong with it.
+    /// Apply the `[keys]` table of the config.
     pub fn apply(&mut self, overrides: &BTreeMap<String, String>) -> Vec<String> {
         let mut problems = Vec::new();
         for (keys, command) in overrides {
@@ -513,7 +489,6 @@ mod tests {
 
     #[test]
     fn defaults_have_no_clashes_and_all_parse() {
-        // Building them panics on a typo; and nothing may silently replace another.
         let map = Keymap::defaults();
         assert!(map.map.len() > 50);
         let ctrl_shift = |k| Combo::new(true, false, true, k);
@@ -523,12 +498,10 @@ mod tests {
             map.get(Combo::new(false, true, false, KeyId::Char('2'))),
             Some(Command::Tab(2))
         );
-        // A plain letter is never a shortcut.
         assert_eq!(
             map.get(Combo::new(false, false, false, KeyId::Char('t'))),
             None
         );
-        // Ctrl+C must reach the shell.
         assert_eq!(
             map.get(Combo::new(true, false, false, KeyId::Char('c'))),
             None

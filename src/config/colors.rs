@@ -3,15 +3,13 @@
 use serde::Deserialize;
 
 /// The colors of text, background, cursor and the 16 palette entries.
-/// This group is a table (`[colors]`) of its own in the file; the result of
-/// a theme and the entries of that table put together.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorSettings {
     pub foreground: Hex,
     pub background: Hex,
     pub cursor: Hex,
-    /// black, red, green, yellow, blue, magenta, cyan, white, then the
-    /// bright versions of the same eight.
+    /// black, red, green, yellow, blue, magenta, cyan, white, then the bright versions of the same
+    /// eight.
     pub palette: [Hex; 16],
 }
 
@@ -44,11 +42,7 @@ impl Default for ColorSettings {
     }
 }
 
-/// What the `[colors]` table of the file (or a theme file) says. Every entry
-/// is optional: what is left out comes from the theme under it, or from
-/// mittens' own colors.
-///
-/// `colorN` sets one entry of the palette (`color1` is red), like kitty.
+/// What the `[colors]` table of the file (or a theme file) says.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ColorOverrides {
@@ -75,7 +69,6 @@ pub struct ColorOverrides {
 }
 
 impl ColorOverrides {
-    /// The single-entry overrides, in palette order.
     fn entries(&self) -> [Option<Hex>; 16] {
         [
             self.color0,
@@ -98,10 +91,6 @@ impl ColorOverrides {
     }
 
     /// `base` with these colors on top.
-    ///
-    /// A color that is exactly one of mittens' own defaults doesn't count as
-    /// a choice: the config file that older versions wrote lists all of them,
-    /// and it must not hide the theme you pick afterwards.
     pub fn apply(&self, base: ColorSettings) -> ColorSettings {
         let own = ColorSettings::default();
         let old_cursor = Hex::parse("#f2c66d").expect("built-in color");
@@ -118,8 +107,6 @@ impl ColorOverrides {
                 *slot = pick(Some(wanted), default, *slot);
             }
         }
-        // One entry named on its own is a deliberate choice, even if it
-        // happens to be the default.
         for (i, c) in self.entries().into_iter().enumerate() {
             if let Some(c) = c {
                 out.palette[i] = c;

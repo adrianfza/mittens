@@ -1,0 +1,391 @@
+# Internals
+
+The notes that used to sit at the top of each source file. The code itself
+has almost no comments; what a file is for and the rules it follows are here.
+
+## `src/boxdraw.rs`
+
+Box drawing, block elements, braille, sextants and powerline separators,
+drawn to fill the cell exactly instead of taken from a font.
+
+Fonts draw these slightly too short or too thin for the cell (their
+line height rarely matches ours), which leaves gaps between rows in nvim's
+window borders, tree guides and statusline arrows. Like kitty, WezTerm and
+Windows Terminal, mittens draws them itself, so a line in one cell meets
+the line in the next cell pixel for pixel.
+
+## `src/cmap.rs`
+
+Reads a font's character map (the TrueType/OpenType `cmap` table): which
+characters the font has, and the glyph number for each.
+
+Windows can hand us the raw table (`GetFontData`), and with it mittens
+decides which font draws a character before drawing it, the way kitty
+and WezTerm do, instead of finding out from an empty box on screen.
+
+## `src/config/edit.rs`
+
+Changing one setting in the config file without touching the rest of it.
+
+The window's right-click menu saves what you pick (tab bar, cursor trail,
+title bar...). The file is the user's own, with their comments and their
+order, so this edits the text instead of writing it out again.
+
+## `src/config/group.rs`
+
+The `settings!` macro: one place that says what a group of settings holds.
+
+kitty keeps its options in groups (fonts, cursor, mouse, window, ...) in
+`kitty/options/definition.py`. This is the same idea: every group is a
+struct with its own defaults and its own list of `config.toml` keys, and
+`Config` is just the groups side by side.
+
+## `src/config/mod.rs`
+
+User configuration, loaded from `%APPDATA%\mittens\config.toml`.
+
+Every setting has a default, so an empty file (or no file) is valid. On
+first launch the commented template in [`DEFAULT_CONFIG`] is written to disk
+so the user has something to edit.
+
+The settings are split in groups, one struct each, like the option groups of
+kitty. The file itself stays flat (`font_size = 12`), plus the tables
+`[colors]` and `[keys]` and the list `[[profiles]]`.
+
+| group                    | in `Config`   | what it holds                              |
+|--------------------------|---------------|--------------------------------------------|
+| [`ShellSettings`]        | `shell`       | which shell, MSYS2 location                |
+| [`FontSettings`]         | `font`        | font family, fallbacks, size               |
+| [`TypographySettings`]   | `typography`  | line height, letter spacing                |
+| [`WindowSettings`]       | `window`      | size, padding, title bar, tab bar          |
+| [`CursorSettings`]       | `cursor`      | shape and the trail                        |
+| [`MouseSettings`]        | `mouse`       | copy on select, right click                |
+| [`TerminalSettings`]     | `terminal`    | scrollback, OSC 52, bell                   |
+| [`RenderSettings`]       | `render`      | GPU or GDI                                 |
+| [`ThemeSettings`]        | `theme`       | which color theme                          |
+| [`ColorSettings`]        | `colors`      | the theme and `[colors]` put together      |
+| [`Shortcuts`]            | `shortcuts`   | `[keys]`                                   |
+
+## `src/config/profiles.rs`
+
+Shell profiles: named ways to start a shell.
+
+```toml
+default_profile = "work"        # optional: what new panes run
+
+[[profiles]]
+name = "work"
+shell = "pwsh"
+cwd = 'C:\work'
+env = { EDITOR = "nvim" }
+
+[[profiles]]
+name = "arch-ish"
+shell = "zsh"
+```
+
+The first nine profiles can be opened in a new tab with the commands
+`new_tab_profile_1` to `new_tab_profile_9`, from the title bar menu, or the
+first pane can use one with `mittens --profile work`.
+
+## `src/config/reload.rs`
+
+Live reload: what a freshly read config file changes in a running window.
+
+mittens looks at the config file about once a second; when it was saved it
+reads it again and compares the new settings with the ones in use. The
+window then applies exactly what differs (`win/app/reload.rs`). A file with
+a mistake in it changes nothing: the running settings stay, and the mistake
+is shown in the window.
+
+This module only decides *what* changed, so it is tested without a window.
+
+## `src/config/shortcuts.rs`
+
+Keyboard shortcuts: the `[keys]` table.
+
+This is only what the user wrote. The defaults, the key names and the
+commands are in `crate::keymap`, which combines them into the `Keymap`
+the window uses.
+
+## `src/config/themes.rs`
+
+Color themes: the ones that come with mittens, and your own.
+
+`theme = "nord"` in the config picks one. A theme sets the foreground,
+background, cursor and the 16 palette colors; whatever the `[colors]` table
+says is put on top of it, so a theme can be tweaked one color at a time.
+
+Your own themes are files in `themes\` next to the config file
+(`%APPDATA%\mittens\themes\mine.toml` is `theme = "mine"`). A theme file
+has the same entries as the `[colors]` table, with no table header.
+
+## `src/keymap.rs`
+
+Keyboard shortcuts: which key combination runs which command.
+
+The defaults mix what WezTerm, kitty and Windows Terminal users expect.
+Any of them can be changed in the `[keys]` table of the config file:
+
+```toml
+[keys]
+"ctrl+shift+t" = "new_tab"
+"ctrl+shift+d" = "none"          # turn a default off
+```
+
+## `src/keys.rs`
+
+Keyboard input → the bytes a shell expects (xterm conventions).
+
+Plain text arrives as characters (from Windows' WM_CHAR) and goes through
+[`encode_char`]. Keys without a character (arrows, F-keys, ...) go through
+[`encode_key`].
+
+## `src/layout.rs`
+
+How panes are arranged inside a tab: a tree of splits, like kitty's
+"splits" layout and WezTerm's panes.
+
+Everything is measured in terminal cells. Between two panes there is one
+cell for the divider, so panes always have a whole number of columns and
+rows and no pixels are wasted.
+
+## `src/lib.rs`
+
+mittens: a fast, kitty-like terminal for Windows.
+
+Everything that doesn't need Windows lives here, so it can be tested on any
+OS (see `tests/`). The window, the shell connection and the renderers are in
+the binary (`src/win/`).
+
+The library is the backend, the binary is the window:
+
+- [`config`]: settings in groups, and [`keymap`]: shortcuts
+- [`session`]: tabs and panes; [`layout`]: how panes are split
+- [`term`]: the terminal emulation (VT parsing, screen, scrollback)
+- [`select`], [`mouse`], [`keys`]: selection, and what to send for mouse and keys
+- [`theme`], [`trail`], [`chrome`], [`boxdraw`], [`cmap`]: how things look
+- [`titlebar`], [`menu`]: the hidden title bar and its right-click menu
+- [`shell`], [`cli`]: which shell to start, and the command line
+
+## `src/menu.rs`
+
+The right-click menu of the title bar.
+
+What is in it, which entries are ticked or grayed out, and which line of
+`config.toml` an entry changes. The window turns this into a Windows pop-up
+menu (`win/app/titlebar.rs`); keeping the list here makes it testable.
+
+The first group follows the system menu of Git Bash (mintty): Restore, Move,
+Size, Minimize, Maximize. Then the few settings that are easy to change
+while you work, and `Options…` for the rest.
+
+## `src/mouse.rs`
+
+Mouse reports for programs that ask for them (nvim, tmux, htop, less...).
+
+A program turns the mouse on with `ESC [ ? 1000 h` (clicks), `1002`
+(also drags), or `1003` (all movement) and picks how the position is
+written: the old X10 way, UTF-8 (`1005`) or SGR (`1006`, the one everyone
+should use). [`encode`] turns what the window saw into those bytes.
+
+## `src/select.rs`
+
+Selecting text with the mouse, and finding links in the text.
+
+The window only converts pixels to cells (see [`locate`]); everything else
+happens on the terminal grid here, so it can be tested without a window.
+The selection itself is `alacritty_terminal`'s: it knows about wide
+characters, wrapped lines, scrollback and moves along when the screen scrolls.
+
+## `src/session.rs`
+
+The terminal's backend: tabs, panes and what happens to them.
+
+Nothing here knows about windows, pixels or Windows. The window (`src/win`)
+tells the session what the user did ("split right", "go to tab 3") and gets
+back what changed, then draws it. Because of that every rule about tabs and
+panes is tested here, on any machine, without opening a window.
+
+```text
+  window (src/win)                         backend (this crate)
+  ───────────────                         ─────────────────────
+  keys, mouse, timers  ── commands ──▶  Session ── Tab ── Pane ── Terminal
+  draws the screen     ◀── results ───          Layout           Selection
+  starts shells (ConPTY)── Child ────▶  Pane.pty (a `Child`)
+```
+
+## `src/shell.rs`
+
+Finds the shells installed on this machine and decides how to launch them.
+
+zsh, bash and fish come from MSYS2, which is also where `pacman` lives.
+They are started directly (not through `msys2_shell.cmd`), which skips a
+cmd.exe hop and makes startup faster.
+
+## `src/term.rs`
+
+The terminal state machine: bytes from the shell go in, a grid of cells
+(plus replies the shell asked for) come out. Uses `alacritty_terminal`,
+the same core Alacritty is built on.
+
+## `src/titlebar.rs`
+
+The hidden title bar, like the top bar of the Zen browser.
+
+With `title_bar = "hover"` the window has no title bar. When the pointer
+rests at the top edge for a moment, a thin bar with the title and the
+window buttons appears over the first row; when the pointer leaves, it
+goes away again after a short wait.
+
+This file is the part that doesn't need Windows: when the bar shows or
+hides ([`Reveal`]), what it looks like ([`bar`]) and what is in its
+right-click menu ([`crate::menu`]). The window itself (hit testing,
+dragging, the pop-up menu) is in `win/app/titlebar.rs`.
+
+## `src/trail.rs`
+
+The cursor trail, like kitty's `cursor_trail` (see kitty/cursor_trail.c).
+
+When the cursor jumps, a quadrilateral stretches from where it was to
+where it is: its four corners chase the new cursor position, the ones at
+the front of the movement quickly and the ones at the back slowly, so the
+shape smears out and then catches up. This file is only the maths (no
+drawing, no clock), so it can be tested anywhere; the renderers draw the
+rectangles from [`fill`].
+
+The rules are kitty's:
+- a new cursor position only counts once the cursor has stayed there for
+  `cursor_trail` milliseconds, so a program that jumps the cursor around
+  while it redraws doesn't smear;
+- jumps of at most `cursor_trail_start_threshold` cells get no trail;
+- moving to another pane always gets one;
+- while a trail is running, it just follows the cursor.
+
+## `src/win/app.rs`
+
+The window and its message loop.
+
+Startup order is tuned for speed: the shell is launched *before* the
+window is created, so both start up at the same time.
+
+## `src/win/app/pointer.rs`
+
+The mouse: selecting and copying text, clicks and drags that programs ask
+for (nvim, tmux, htop...), links, and what the wheel does.
+
+What can be decided without a window lives in `crate::select` (cells,
+words, links) and `crate::mouse` (the bytes for programs, click counting),
+where it is tested. This file connects those to the window's messages.
+
+Rules, in the order they apply to a click in a pane:
+
+1. The tab bar and the lines between panes belong to mittens.
+2. A click on a pane that isn't focused only focuses it.
+3. If the program turned the mouse on and Shift is not held, the click goes
+   to the program. Shift always means "I want to select".
+4. Otherwise mittens selects text: drag, double click for a word, triple
+   click for a line, Ctrl+Alt drag for a rectangle, Shift+click to extend,
+   Ctrl+click on a link to open it.
+
+## `src/win/app/reload.rs`
+
+Live config reload: save `config.toml` and the open window follows.
+
+About once a second the file's modification time and size are looked at
+(one `stat`, nothing else). When they changed, the file is read again and
+compared with the settings in use (`crate::config::changes`, which is
+tested without a window); only what differs is applied here.
+
+- A file with a mistake changes nothing. The mistake, with its line, is
+  printed in the focused pane a moment later, and the settings in use stay.
+  (A moment, because an editor saving the file can be seen half way.)
+- Settings that need a new window (`renderer`, `columns`, `rows`) are
+  named once, and take effect the next time mittens starts.
+
+## `src/win/app/titlebar.rs`
+
+The hidden title bar: the window without its frame, the bar that shows
+when the pointer rests at the top, and its right-click menu.
+
+The timing, the look of the bar and the list of menu entries are in
+`crate::titlebar` and `crate::menu`, where they are tested. This file is
+the Windows part:
+
+- **No frame.** With `title_bar = "hover"` the window keeps the normal
+  overlapped style (so it still has a shadow, snaps to screen edges and
+  minimizes with the usual animation), but `WM_NCCALCSIZE` says the client
+  area is the whole window. Then `WM_NCHITTEST` gives back what the frame
+  would have done: resize borders, and the bar as the part you drag the
+  window by.
+- **The bar** is drawn like the tab bar: a one-row hidden terminal drawn
+  over the first row of the window, so it's the same font and the same code.
+- **The menu** is a normal Windows pop-up menu. It's shown outside of the
+  app borrow (its message loop would otherwise find the app busy).
+
+## `src/win/fonts.rs`
+
+Fonts and cell metrics, shared by both renderers.
+
+GDI picks the font and measures it. The GDI renderer draws with these
+fonts directly, and the GPU renderer rasterizes glyphs with them into its
+atlas, so text looks the same with either one.
+
+When the main font lacks a character (a file icon, an emoji, a Chinese
+character), [`Fonts::pick`] says which other font has it. It reads each
+candidate's character map, so nothing is drawn just to find out.
+
+## `src/win/gdi.rs`
+
+Fallback renderer: draws the grid with GDI into an off-screen bitmap, then
+copies it to the window in one go (no flicker).
+
+Used when Direct3D 11 isn't available (remote desktop on some setups, very
+old drivers) or when `renderer = "gdi"` is set.
+
+## `src/win/glyph.rs`
+
+Turns one character into pixels: the single place that knows how each kind
+of character is drawn. Both renderers use it.
+
+- Box drawing, blocks, braille, powerline: drawn by `boxdraw`, exact to the pixel.
+- Characters the main font has: drawn by GDI with that font (ClearType).
+- Everything else (icons, symbols, CJK): drawn by GDI with the fallback
+  font that has it (see `Fonts::pick`), shrunk if it's too big for its
+  cells, and lined up on the same baseline as the text.
+
+The result is a small bitmap: per-channel coverage (white on black), one
+cell tall. The GPU renderer copies it into its atlas and GDI blends it
+into its back buffer.
+
+## `src/win/gpu.rs`
+
+Direct3D 11 renderer.
+
+The whole screen is drawn in one draw call. Every background run, glyph,
+underline and the cursor is an *instance* (a rectangle) in one buffer, and
+the GPU draws them all at once. Glyphs are rasterized once with GDI
+(ClearType, the same fonts the GDI renderer uses) into a texture atlas and
+then reused, so a frame costs almost nothing on the CPU.
+
+Startup: d3d11.dll and the shader compiler are loaded on demand from a
+background thread (see `Device::create`), and compiled shaders are cached
+in %LOCALAPPDATA%\mittens. The window opens with the GDI renderer in the
+meantime and this one takes over when it's ready (see `app.rs`).
+
+## `tests/installer.rs`
+
+The installer script (`installer/mittens.iss`) can only be built on Windows
+with Inno Setup, so these tests read it as text and check what can be
+checked anywhere: that it agrees with the program and that the files it
+packs exist. They do not prove it builds; `scripts/build-installer.ps1` does.
+
+## `tests/screen.rs`
+
+What ends up on the screen when programs print things: shells, nvim-like
+full-screen apps, wide characters, scrolling regions, colors. The expected
+screens are in tests/golden/.
+
+These test the terminal model (where each character lands, with which
+colors). How the characters are *drawn* is checked with the Wine
+screenshots in tests/wine/.

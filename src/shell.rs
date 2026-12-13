@@ -1,8 +1,4 @@
 //! Finds the shells installed on this machine and decides how to launch them.
-//!
-//! zsh, bash and fish come from MSYS2, which is also where `pacman` lives.
-//! They are started directly (not through `msys2_shell.cmd`), which skips a
-//! cmd.exe hop and makes startup faster.
 
 use crate::config::{Config, profiles};
 use std::path::{Path, PathBuf};
@@ -16,35 +12,23 @@ pub struct ShellSpec {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// Variables inherited from whoever started mittens that must not reach
-    /// the shell (see [`MSYS_SCRUB`]).
+    /// Variables inherited from whoever started mittens that must not reach the shell (see
+    /// [`MSYS_SCRUB`]).
     pub env_remove: Vec<String>,
     /// The folder to start in (`None`: where mittens was started).
     pub cwd: Option<PathBuf>,
 }
 
 /// Variables an MSYS2 / Git Bash shell must not inherit.
-///
-/// When mittens is started from another MSYS2 or Git Bash window, that
-/// shell's exported `PS1` comes along. It often calls `__git_ps1`, which only
-/// exists where the git prompt script was sourced, so the new shell printed
-/// `bash: __git_ps1: command not found` before every prompt. The exported
-/// `PWD` is converted to a Windows path (`C:/Users/...`) on the way, which
-/// stops `\w` from showing `~`. The shell works both out for itself.
 pub const MSYS_SCRUB: [&str; 3] = ["PS1", "PWD", "OLDPWD"];
 
-/// Bash imports functions from `BASH_FUNC_<name>%%` variables. This defines a
-/// do-nothing `__git_ps1` before any startup file runs, so a prompt written
-/// for Git Bash (a `~/.bashrc` shared between Git Bash and MSYS2) can never
-/// fail where MSYS2 has no `git` package. The real one, from
-/// `pacman -S git`, replaces it when the git prompt script is sourced.
+/// Bash imports functions from `BASH_FUNC_<name>%%` variables.
 pub const GIT_PS1_FALLBACK: (&str, &str) = (
     "BASH_FUNC___git_ps1%%",
     "() { if [ $# -ge 2 ]; then PS1=\"$1$2\"; fi; }",
 );
 
-/// Where to look. Built from the real system by [`Probe::from_system`];
-/// tests build it by hand with a fake `exists`.
+/// Where to look.
 pub struct Probe<'a> {
     pub msys2_root: PathBuf,
     pub msystem: String,
@@ -106,14 +90,12 @@ impl Probe<'_> {
     fn msys_env(&self) -> Vec<(String, String)> {
         vec![
             ("MSYSTEM".into(), self.msystem.clone()),
-            // Start in the current folder instead of cd'ing to $HOME.
             ("CHERE_INVOKING".into(), "1".into()),
-            // Keep Windows tools (git, code, cargo...) on PATH inside MSYS2.
             ("MSYS2_PATH_TYPE".into(), "inherit".into()),
         ]
     }
 
-    /// Look up one shell by id. `None` if it isn't installed.
+    /// Look up one shell by id.
     pub fn lookup(&self, id: &str) -> Option<ShellSpec> {
         let login = || vec!["--login".to_string(), "-i".to_string()];
         let msys = |exe: &str, label: &str, args: Vec<String>| {
@@ -149,7 +131,6 @@ impl Probe<'_> {
             "bash" => msys("bash.exe", "bash (MSYS2)", login()),
             "fish" => msys("fish.exe", "fish (MSYS2)", vec!["--login".into()]),
             "gitbash" => {
-                // Git's bin\bash.exe is a launcher that sets up MINGW64 itself.
                 let p = self.program_files.join("Git").join("bin").join("bash.exe");
                 (self.exists)(&p).then(|| ShellSpec {
                     env: vec![("CHERE_INVOKING".into(), "1".into())],
@@ -210,7 +191,6 @@ impl Probe<'_> {
             if !(self.exists)(&program) {
                 return Err(format!("{choice} does not exist"));
             }
-            // A shell inside the MSYS2 folder still needs the MSYS2 environment.
             let (env, env_remove) = if program.starts_with(&self.msys2_root) {
                 (self.msys_env(), Self::msys_scrub())
             } else {
@@ -241,8 +221,8 @@ impl Probe<'_> {
         Ok(spec)
     }
 
-    /// `resolve`, but when the shell you chose isn't installed the first one
-    /// that is takes its place (and the note says so).
+    /// `resolve`, but when the shell you chose isn't installed the first one that is takes its
+    /// place (and the note says so).
     pub fn resolve_or_auto(
         &self,
         choice: &str,
@@ -264,14 +244,6 @@ impl Probe<'_> {
     }
 
     /// What to run for a new pane.
-    ///
-    /// - `profile`: a profile asked for by name (`--profile`, a command): it wins.
-    /// - `shell`: a shell asked for on the command line (`--shell`); it comes
-    ///   before the config's `default_profile` and `shell`.
-    /// - otherwise the `default_profile` of the config, or its `shell`.
-    ///
-    /// A profile's folder, variables and title go on top of what the shell
-    /// needs. The note, if any, says why the shell is not the one asked for.
     pub fn launch(
         &self,
         cfg: &Config,
@@ -354,7 +326,6 @@ mod tests {
         }
     }
 
-    // Paths are joined with the host separator, so compare via the probe itself.
     fn fake(installed: &[&str]) -> HashSet<PathBuf> {
         let base = Probe {
             msys2_root: PathBuf::from(r"C:\msys64"),
@@ -438,9 +409,7 @@ mod tests {
                 assert!(s.env_remove.iter().any(|v| v == var), "{id} keeps {var}");
             }
         }
-        // Other shells are left alone.
         assert!(probe.lookup("cmd").unwrap().env_remove.is_empty());
-        // A custom shell inside the MSYS2 folder counts as MSYS2.
         let custom = Path::new(r"C:\msys64")
             .join("usr")
             .join("bin")
@@ -459,7 +428,6 @@ mod tests {
         let probe = probe_with(&ex);
         let has = |s: &ShellSpec| s.env.iter().any(|(k, _)| k == GIT_PS1_FALLBACK.0);
         assert!(has(&probe.lookup("bash").unwrap()));
-        // Only bash reads exported functions.
         assert!(!has(&probe.lookup("zsh").unwrap()));
         // The variable name bash looks for, and a body that never prints.
         assert_eq!(GIT_PS1_FALLBACK.0, "BASH_FUNC___git_ps1%%");
@@ -518,11 +486,9 @@ shell = "fish"
         assert_eq!(spec.label, "Work shell");
         assert_eq!(spec.cwd.as_deref(), Some(Path::new(r"C:\work")));
         assert!(spec.env.contains(&("EDITOR".into(), "nvim".into())));
-        // Its own arguments replace the shell's.
         let (spec, _) = probe.launch(&cfg, Some("z"), None).unwrap();
         assert_eq!(spec.args, vec!["-l"]);
         assert_eq!(spec.cwd, None);
-        // And a profile whose shell is missing falls back, with a note.
         let (spec, note) = probe.launch(&cfg, Some("ghost"), None).unwrap();
         assert_eq!(spec.id, "zsh");
         assert!(note.unwrap().contains("fish is not installed"));
@@ -536,19 +502,14 @@ shell = "fish"
         let ex = |p: &Path| set.contains(p);
         let probe = probe_with(&ex);
         let mut cfg = config_with_profiles();
-        // Nothing asked for: the `shell` setting.
         assert_eq!(probe.launch(&cfg, None, None).unwrap().0.id, "bash");
-        // default_profile comes before `shell`...
         cfg.shell.default_profile = "z".into();
         assert_eq!(probe.launch(&cfg, None, None).unwrap().0.id, "zsh");
-        // ...--shell comes before default_profile...
         assert_eq!(probe.launch(&cfg, None, Some("cmd")).unwrap().0.id, "cmd");
-        // ...and a profile asked for by name comes before everything.
         assert_eq!(
             probe.launch(&cfg, Some("work"), Some("cmd")).unwrap().0.id,
             "pwsh"
         );
-        // A profile does not inherit shell_args of the top level.
         cfg.shell.args = Some(vec!["--top".into()]);
         assert_eq!(
             probe.launch(&cfg, Some("work"), None).unwrap().0.args,

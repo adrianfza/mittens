@@ -1,5 +1,5 @@
-//! Helpers shared by the integration tests: a terminal screen you can feed
-//! bytes and read back as text, fixture files and golden-file checks.
+//! Helpers shared by the integration tests: a terminal screen you can feed bytes and read back as
+//! text, fixture files and golden-file checks.
 #![allow(dead_code)]
 
 use alacritty_terminal::index::{Column, Line, Point};
@@ -51,8 +51,8 @@ impl Screen {
         self.term.resize(GridSize { cols, rows });
     }
 
-    /// The cell at column `x` of screen row `y` (as shown: scrolled back
-    /// into the history if the user scrolled).
+    /// The cell at column `x` of screen row `y` (as shown: scrolled back into the history if the
+    /// user scrolled).
     pub fn cell(&self, x: usize, y: i32) -> &Cell {
         let grid = self.term.term.grid();
         let line = y - grid.display_offset() as i32;
@@ -153,11 +153,6 @@ pub fn tests_dir() -> PathBuf {
 }
 
 /// The bytes of `tests/fixtures/<name>`.
-///
-/// A fixture is raw terminal output, so its lines end in CR LF. When Git
-/// converts line endings (`core.autocrlf` on Windows) the CRs disappear and
-/// every screen test fails in a confusing way; `.gitattributes` keeps Git from
-/// touching these files, and this check says so if it happens anyway.
 pub fn fixture(name: &str) -> Vec<u8> {
     let path = tests_dir().join("fixtures").join(name);
     let bytes =
@@ -172,8 +167,7 @@ pub fn fixture(name: &str) -> Vec<u8> {
     bytes
 }
 
-/// Compare `actual` with `tests/golden/<name>`. Run the tests with
-/// `UPDATE_GOLDEN=1` to write the file instead (then look at the diff!).
+/// Compare `actual` with `tests/golden/<name>`.
 pub fn golden(name: &str, actual: &str) {
     let path = tests_dir().join("golden").join(name);
     if std::env::var_os("UPDATE_GOLDEN").is_some() {
@@ -186,7 +180,6 @@ pub fn golden(name: &str, actual: &str) {
             path.display()
         )
     });
-    // Git on Windows may turn \n into \r\n in checked-out files.
     let expected = expected.replace("\r\n", "\n");
     assert!(
         expected == actual,

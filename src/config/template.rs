@@ -1,9 +1,6 @@
 //! The file written on first launch.
 
-/// The commented template written to `%APPDATA%\mittens\config.toml` the first
-/// time mittens runs. It must parse to `Config::default()` (there is a test for
-/// that), and it lists every setting, in the same groups as the code
-/// (`src/config/`).
+/// The commented template written to `%APPDATA%\mittens\config.toml` the first time mittens runs.
 pub const DEFAULT_CONFIG: &str = r##"# mittens terminal config
 # mittens notices when you save this file and applies the changes to the open
 # window (a few settings, like renderer, need a restart; it tells you which).

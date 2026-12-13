@@ -23,7 +23,8 @@ So that it isn't annoying:
   like any window. **Double click** it to maximize or restore.
 - The **buttons** minimize, maximize (restore, when maximized) and close. The
   one under the pointer lights up, close in red. The bar is 32 pixels tall (at
-  100% scale) and each button is as tall as the bar, like in Windows.
+  100% scale) and each button is as tall as the bar, like in Windows. Their
+  pictures are drawn as lines, so they sit exactly in the middle of the button.
 - The edges of the window resize it, as usual, even though there is no frame
   to see.
 - **Right click** the bar for the menu.

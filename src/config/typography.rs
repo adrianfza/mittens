@@ -1,12 +1,8 @@
 //! How text is laid out in the grid.
 
 settings! {
-    /// Spacing of the text inside its cells.
     TypographySettings {
-        /// Height of a line as a multiple of the font's own: 1.0 is what the
-        /// font asks for, 1.2 adds a fifth more room between lines.
         line_height: f32, "line_height", 1.0;
-        /// Extra pixels between letters (negative squeezes them together).
         letter_spacing: f32, "letter_spacing", 0.0;
     }
 }

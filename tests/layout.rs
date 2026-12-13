@@ -1,10 +1,8 @@
-//! The split layout under stress: random sequences of splits, closes,
-//! resizes and divider drags must always leave the window tiled exactly,
-//! with every pane big enough to use.
+//! The split layout under stress: random sequences of splits, closes, resizes and divider drags
+//! must always leave the window tiled exactly, with every pane big enough to use.
 
 use mittens::layout::{Axis, Dir, Layout, MIN_COLS, MIN_ROWS, PaneId, Rect};
 
-/// A small deterministic random number generator (no dependencies).
 struct Rng(u64);
 
 impl Rng {
@@ -21,8 +19,6 @@ impl Rng {
 
 const DIRS: [Dir; 4] = [Dir::Left, Dir::Right, Dir::Up, Dir::Down];
 
-/// Every cell of `area` belongs to exactly one pane or one divider, and every
-/// pane is at least MIN_COLS x MIN_ROWS.
 fn check_tiling(layout: &Layout, area: Rect) {
     let mut seen = vec![0u8; (area.w * area.h) as usize];
     let mut mark = |r: Rect, what: &str| {
@@ -148,8 +144,6 @@ fn shrinking_and_growing_the_window_keeps_it_tiled() {
         (200, 70),
     ] {
         let a = Rect::new(0, 0, w, h);
-        // Panes that no longer fit are the caller's problem (it won't shrink
-        // the window that far); until then the tiling must hold.
         let rects = layout.rects(a);
         let covered: i32 = rects.iter().map(|(_, r)| r.w * r.h).sum::<i32>()
             + layout

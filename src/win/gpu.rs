@@ -1,19 +1,9 @@
 //! Direct3D 11 renderer.
-//!
-//! The whole screen is drawn in one draw call. Every background run, glyph,
-//! underline and the cursor is an *instance* (a rectangle) in one buffer, and
-//! the GPU draws them all at once. Glyphs are rasterized once with GDI
-//! (ClearType, the same fonts the GDI renderer uses) into a texture atlas and
-//! then reused, so a frame costs almost nothing on the CPU.
-//!
-//! Startup: d3d11.dll and the shader compiler are loaded on demand from a
-//! background thread (see `Device::create`), and compiled shaders are cached
-//! in %LOCALAPPDATA%\mittens. The window opens with the GDI renderer in the
-//! meantime and this one takes over when it's ready (see `app.rs`).
 
 use super::fonts::{Fonts, style_of, wide};
 use super::glyph::{Rasterizer, cells_for};
 use super::render::{PaneView, Scene, fade};
+use crate::padding;
 use crate::theme::Theme;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::RenderableContent;
@@ -35,7 +25,6 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 
-/// Glyph atlas size in pixels (square). Holds thousands of glyphs at any font size.
 const ATLAS: u32 = 2048;
 
 const SHADER: &str = r#"
@@ -111,7 +100,6 @@ const KIND_GLYPH: u32 = 1;
 const KIND_UNDERCURL: u32 = 2;
 const KIND_DASHED: u32 = 3;
 
-/// One rectangle for the GPU. Must match `Inst` in the shader and `input_layout`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Instance {
@@ -121,7 +109,6 @@ struct Instance {
     kind: u32,
 }
 
-/// How `Instance` fields map to the shader's `Inst` inputs.
 fn input_layout() -> [D3D11_INPUT_ELEMENT_DESC; 4] {
     let field = |name: PCSTR, format, offset| D3D11_INPUT_ELEMENT_DESC {
         SemanticName: name,
@@ -157,9 +144,6 @@ fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
     move |e| format!("{what}: {e}")
 }
 
-// ---------------------------------------------------------------------------
-// Device: everything that doesn't need the window. Created on a helper thread.
-
 pub struct Device {
     /// The graphics card's name, for `--bench`.
     pub adapter: String,
@@ -179,7 +163,6 @@ unsafe impl Send for Device {}
 
 type ProcAddr = unsafe extern "system" fn() -> isize;
 
-/// Look up a function in a DLL from System32, loading it if needed.
 fn system_proc(dll: &str, name: &CStr) -> Option<ProcAddr> {
     let w = wide(dll);
     unsafe {
@@ -223,15 +206,6 @@ type CreateFactoryFn = unsafe extern "system" fn(
     factory: *mut *mut c_void,
 ) -> HRESULT;
 
-/// Which graphics card to draw with, and its name.
-///
-/// On laptops with two GPUs, Direct3D's default can be the gaming GPU, which
-/// is usually powered off and can take up to a second to wake up. Instead:
-/// 1. the GPU the window's monitor is plugged into, so finished frames never
-///    have to be copied from one GPU to the other, or else
-/// 2. the most power-efficient GPU (the integrated one, which is always on).
-///
-/// `None` lets Direct3D choose.
 fn pick_adapter(hwnd: isize) -> Option<(IDXGIAdapter1, String)> {
     let create = system_proc("dxgi.dll", c"CreateDXGIFactory1")?;
     // SAFETY: CreateDXGIFactory1 has exactly this signature.
@@ -256,7 +230,7 @@ fn pick_adapter(hwnd: isize) -> Option<(IDXGIAdapter1, String)> {
         .map_while(|i| unsafe { factory.EnumAdapters1(i).ok() })
         .find(|a| hardware(a) && shows_window(a))
         .or_else(|| {
-            let factory: IDXGIFactory6 = factory.cast().ok()?; // Windows 10 1803+
+            let factory: IDXGIFactory6 = factory.cast().ok()?;
             (0u32..)
                 .map_while(|i| unsafe {
                     factory
@@ -280,14 +254,11 @@ fn pick_adapter(hwnd: isize) -> Option<(IDXGIAdapter1, String)> {
 }
 
 impl Device {
-    /// Creates the D3D11 device, shaders and pipeline states for drawing into
-    /// `hwnd`. Slow-ish (tens of ms on some laptops), so `app` runs it on a
-    /// helper thread.
+    /// Creates the D3D11 device, shaders and pipeline states for drawing into `hwnd`.
     pub fn create(hwnd: isize) -> Result<Device, String> {
         let (device, ctx, adapter) = create_device(hwnd)?;
         let (vs, ps, layout) = match make_shaders(&device, true) {
             Ok(s) => s,
-            // A broken cache file: compile again and overwrite it.
             Err(_) => make_shaders(&device, false)?,
         };
         unsafe {
@@ -336,15 +307,12 @@ fn create_device(hwnd: isize) -> Result<(ID3D11Device, ID3D11DeviceContext, Stri
     let f = system_proc("d3d11.dll", c"D3D11CreateDevice").ok_or("d3d11.dll was not found")?;
     // SAFETY: D3D11CreateDevice has exactly this signature.
     let f: CreateDeviceFn = unsafe { std::mem::transmute(f) };
-    // Shader model 4 is all we need, so Direct3D 10-class GPUs work too.
     let levels = [
         D3D_FEATURE_LEVEL_11_1,
         D3D_FEATURE_LEVEL_11_0,
         D3D_FEATURE_LEVEL_10_1,
         D3D_FEATURE_LEVEL_10_0,
     ];
-    // No SINGLETHREADED flag: the device is created on a helper thread and then
-    // used on the UI thread, and the flag's rules don't allow that.
     let flags = 0;
     let try_create = |adapter: Option<&IDXGIAdapter1>| {
         let mut device = null_mut();
@@ -370,7 +338,7 @@ fn create_device(hwnd: isize) -> Result<(ID3D11Device, ID3D11DeviceContext, Stri
         };
         let mut hr = call(&levels);
         if hr == E_INVALIDARG {
-            hr = call(&levels[1..]); // older runtimes don't know 11_1
+            hr = call(&levels[1..]);
         }
         if hr.is_err() || device.is_null() || ctx.is_null() {
             return Err(hr);
@@ -388,7 +356,6 @@ fn create_device(hwnd: isize) -> Result<(ID3D11Device, ID3D11DeviceContext, Stri
     {
         return Ok((device, ctx, name));
     }
-    // Let Direct3D pick (also covers Windows versions without IDXGIFactory6).
     match try_create(None) {
         Ok((device, ctx)) => Ok((device, ctx, String::new())),
         Err(hr) => Err(format!(
@@ -398,7 +365,6 @@ fn create_device(hwnd: isize) -> Result<(ID3D11Device, ID3D11DeviceContext, Stri
     }
 }
 
-/// FNV-1a: a stable hash for the shader cache file name.
 fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf29ce484222325, |h, &b| {
         (h ^ b as u64).wrapping_mul(0x100000001b3)
@@ -424,7 +390,6 @@ fn make_shaders(device: &ID3D11Device, use_cache: bool) -> Result<Shaders, Strin
         .filter(|_| use_cache)
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|bytes| {
-            // File layout: vertex shader length (u32 LE), vertex shader, pixel shader.
             let n = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
             let vs = bytes.get(4..4 + n)?.to_vec();
             let ps = bytes.get(4 + n..)?.to_vec();
@@ -510,15 +475,9 @@ fn compile(entry: &CStr, target: &CStr) -> Result<Vec<u8>, String> {
     Ok(blob_bytes(code))
 }
 
-// ---------------------------------------------------------------------------
-// Glyph atlas.
-
-/// Where a glyph lives in the atlas and where it goes relative to its cell.
 #[derive(Clone, Copy, Debug)]
 struct Glyph {
-    /// Offset from the cell's left edge (negative when it overhangs to the left).
     x: i16,
-    /// Width in pixels; 0 means the glyph has no ink (a space).
     w: u16,
     u: u16,
     v: u16,
@@ -531,7 +490,6 @@ const NO_INK: Glyph = Glyph {
     v: 0,
 };
 
-/// Hasher for the glyph keys, which are already well-spread integers.
 #[derive(Default)]
 struct KeyHasher(u64);
 
@@ -552,17 +510,13 @@ impl Hasher for KeyHasher {
 struct Atlas {
     texture: ID3D11Texture2D,
     srv: ID3D11ShaderResourceView,
-    /// Next free spot (shelf packing: rows of cell height).
     x: u32,
     y: u32,
     chars: HashMap<u64, Glyph, BuildHasherDefault<KeyHasher>>,
-    /// Characters with combining marks attached.
     clusters: HashMap<(String, u8), Glyph>,
-    /// `Fonts::generation` the glyphs were made with.
     generation: u32,
     raster: Rasterizer,
     cell_h: u32,
-    /// Ran out of room during this frame.
     full: bool,
 }
 
@@ -573,7 +527,6 @@ impl Atlas {
             Height: ATLAS,
             MipLevels: 1,
             ArraySize: 1,
-            // Same byte order as the GDI bitmap, so glyphs are copied as-is.
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
             SampleDesc: DXGI_SAMPLE_DESC {
                 Count: 1,
@@ -609,7 +562,6 @@ impl Atlas {
         }
     }
 
-    /// Forget every glyph (the texture is reused).
     fn clear(&mut self) {
         self.x = 0;
         self.y = 0;
@@ -618,7 +570,6 @@ impl Atlas {
         self.full = false;
     }
 
-    /// New fonts (zoom or DPI change): start over with the new cell size.
     fn set_fonts(&mut self, fonts: &Fonts) -> Result<(), String> {
         self.clear();
         self.raster = Rasterizer::new(fonts)?;
@@ -666,7 +617,6 @@ impl Atlas {
         }
     }
 
-    /// Rasterize and upload a glyph. `None` if the atlas is full.
     fn make(
         &mut self,
         ctx: &ID3D11DeviceContext,
@@ -719,9 +669,6 @@ impl Atlas {
     }
 }
 
-// ---------------------------------------------------------------------------
-// The renderer.
-
 pub struct Gpu {
     dev: Device,
     swapchain: IDXGISwapChain1,
@@ -731,7 +678,6 @@ pub struct Gpu {
     instances: Option<ID3D11Buffer>,
     capacity: usize,
     atlas: Atlas,
-    // Per-frame lists, kept to reuse their memory.
     under: Vec<Instance>,
     glyphs: Vec<Instance>,
     over: Vec<Instance>,
@@ -747,7 +693,7 @@ impl Gpu {
             let adapter = dxgi.GetAdapter().map_err(err("graphics adapter"))?;
             let factory: IDXGIFactory2 = adapter.GetParent().map_err(err("DXGI factory"))?;
             let desc = DXGI_SWAP_CHAIN_DESC1 {
-                Width: 0, // 0 = the window's current size
+                Width: 0,
                 Height: 0,
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 Stereo: false.into(),
@@ -757,7 +703,6 @@ impl Gpu {
                 },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
                 BufferCount: 2,
-                // Keep the image pinned to the top-left while resizing instead of stretching it.
                 Scaling: DXGI_SCALING_NONE,
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
                 AlphaMode: DXGI_ALPHA_MODE_IGNORE,
@@ -767,7 +712,6 @@ impl Gpu {
             let swapchain = factory
                 .CreateSwapChainForHwnd(&dev.device, hwnd, &desc, None, None)
                 .map_err(err("swap chain"))?;
-            // Alt+Enter is ours (or the shell's), not DXGI's fullscreen toggle.
             let _ = factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
             let actual = swapchain.GetDesc1().map_err(err("swap chain size"))?;
 
@@ -800,14 +744,12 @@ impl Gpu {
         }
     }
 
-    /// Match the swap chain to the window size and (re)create the render target view.
     fn fit(&mut self, w: u32, h: u32) -> Result<(), String> {
         if self.rtv.is_some() && self.size == (w, h) {
             return Ok(());
         }
         unsafe {
             let ctx = &self.dev.ctx;
-            // Nothing may still point at the old buffers when they're resized.
             ctx.OMSetRenderTargets(None, None::<&ID3D11DepthStencilView>);
             self.rtv = None;
             ctx.ClearState();
@@ -838,7 +780,6 @@ impl Gpu {
         Ok(())
     }
 
-    /// Upload `self.all`, growing the buffer if needed.
     fn upload(&mut self) -> Result<(), String> {
         let n = self.all.len().max(1);
         if self.instances.is_none() || n > self.capacity {
@@ -877,7 +818,6 @@ impl Gpu {
         Ok(())
     }
 
-    /// Turn the scene into instances (`self.all`).
     fn build(&mut self, fonts: &Fonts, scene: &Scene, theme: &Theme) {
         self.under.clear();
         self.glyphs.clear();
@@ -885,8 +825,6 @@ impl Gpu {
         for view in &scene.panes {
             self.build_pane(fonts, view, theme, scene.bg);
         }
-        // The cursor trail: over every background (and the cursor itself),
-        // under the text.
         if let Some(trail) = &scene.trail {
             for &[x, y, w, h] in &trail.rects {
                 self.under.push(solid(x, y, w, h, trail.color));
@@ -913,10 +851,14 @@ impl Gpu {
             self.all.extend_from_slice(&self.glyphs);
             self.all.extend_from_slice(&self.over);
         }
+        self.all.extend(
+            scene
+                .top
+                .iter()
+                .map(|f| solid(f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.color)),
+        );
     }
 
-    /// Add one pane's cells to the instance lists. `window_bg` is what the
-    /// window is cleared to.
     fn build_pane(&mut self, fonts: &Fonts, view: &PaneView, theme: &Theme, window_bg: Rgb) {
         let term = view.term;
         let focused = view.focused;
@@ -931,15 +873,22 @@ impl Gpu {
         let default_bg = theme.background(colors);
         let (cw, ch) = (fonts.cell_w, fonts.cell_h);
         let (ox, oy) = view.origin;
+        let (cols, rows) = (
+            term.grid().columns() as i32,
+            term.grid().screen_lines() as i32,
+        );
         if default_bg != window_bg {
-            // This program changed its background color: paint the whole pane with it.
-            let (cols, rows) = (
-                term.grid().columns() as i32,
-                term.grid().screen_lines() as i32,
-            );
-            self.under
-                .push(solid(ox, oy, cols * cw, rows * ch, default_bg));
+            let [x, y, w, h] = view.bounds.unwrap_or([ox, oy, cols * cw, rows * ch]);
+            self.under.push(solid(x, y, w, h, default_bg));
         }
+        if let Some(bounds) = view.bounds {
+            let edges = padding::edges(term, theme);
+            for f in padding::strips(bounds, view.origin, (cw, ch), &edges, default_bg) {
+                self.under
+                    .push(solid(f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.color));
+            }
+        }
+        let first_cell = self.under.len();
         let thick = fonts.line_thickness();
         let underline_y = fonts.ascent + 1;
 
@@ -961,7 +910,6 @@ impl Gpu {
                 1
             };
             let (x, y, w) = (ox + col * cw, oy + row * ch, width * cw);
-            // Selected text is shown in reverse video.
             let selected =
                 selection.is_some_and(|s| s.contains_cell(&indexed, cursor.point, cursor.shape));
             let shown = if selected {
@@ -972,12 +920,13 @@ impl Gpu {
             let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, shown, colors);
             let fg = fade(fg, bg, view.dim);
 
-            // Background: extend the previous rectangle when it's the same color.
             if bg != default_bg {
                 let color = rgba(bg);
+                let may_merge = self.under.len() > first_cell;
                 match self.under.last_mut() {
                     Some(last)
-                        if last.color == color
+                        if may_merge
+                            && last.color == color
                             && last.rect[1] == y as f32
                             && last.rect[0] + last.rect[2] == x as f32 =>
                     {
@@ -995,7 +944,6 @@ impl Gpu {
                     .atlas
                     .glyph(&self.dev.ctx, fonts, c, extra, style_of(flags), cells);
                 if g.w > 0 {
-                    // Text under a block cursor takes the background color.
                     let color = if block_cursor && row == cursor_row && col == cursor_col {
                         default_bg
                     } else {
@@ -1052,7 +1000,6 @@ impl Gpu {
             }
         }
 
-        // The cursor.
         let screen_lines = term.grid().screen_lines() as i32;
         if cursor.shape != CursorShape::Hidden && (0..screen_lines).contains(&cursor_row) {
             let cell = &term.grid()[cursor.point];
@@ -1070,7 +1017,6 @@ impl Gpu {
                 CursorShape::HollowBlock
             };
             match shape {
-                // Under the text, which is drawn in the background color on top.
                 CursorShape::Block => self.under.push(solid(x, y, w, ch, color)),
                 CursorShape::Beam => self.over.push(solid(x, y, bar, ch, color)),
                 CursorShape::Underline => self.over.push(solid(x, y + ch - bar, w, bar, color)),
@@ -1085,8 +1031,7 @@ impl Gpu {
         }
     }
 
-    /// Draw a frame. An error means the GPU was lost (driver update, reset)
-    /// and the renderer should be recreated.
+    /// Draw a frame.
     pub fn draw(
         &mut self,
         fonts: &Fonts,
@@ -1105,7 +1050,6 @@ impl Gpu {
         let bg = scene.bg;
         self.build(fonts, scene, theme);
         if self.atlas.full {
-            // More different glyphs than fit: start the atlas over with just this screen's.
             self.atlas.clear();
             self.build(fonts, scene, theme);
         }
@@ -1146,14 +1090,6 @@ impl Gpu {
             if !self.all.is_empty() {
                 ctx.DrawInstanced(4, self.all.len() as u32, 0, 0);
             }
-            // Sync interval 0: hand the frame over right away instead of
-            // blocking until the next screen refresh. In a window this never
-            // tears: Windows' compositor shows the newest frame at its next
-            // refresh and drops any frame replaced before then. So a keypress
-            // makes the very next refresh, and the UI thread is never stuck
-            // here. `App` limits how often output that isn't answering a
-            // keypress gets drawn, so floods of output don't draw thousands
-            // of frames a second.
             let hr = self.swapchain.Present(0, DXGI_PRESENT(0));
             if hr.is_err() {
                 return Err(format!(
@@ -1168,8 +1104,6 @@ impl Gpu {
 
 impl Drop for Gpu {
     fn drop(&mut self) {
-        // D3D11 destroys objects lazily; make sure the swap chain really lets go
-        // of the window now, so a new one (or GDI) can take over.
         self.rtv = None;
         unsafe {
             self.dev.ctx.ClearState();
@@ -1184,7 +1118,6 @@ mod tests {
 
     #[test]
     fn instance_layout_matches_shader() {
-        // float4 + float2 + uint + uint, tightly packed.
         assert_eq!(std::mem::size_of::<Instance>(), 32);
     }
 

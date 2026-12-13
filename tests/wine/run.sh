@@ -55,6 +55,18 @@ for renderer in gdi gpu; do
     finish "$name"
   fi
 
+  name=$(n padding)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer painted.ans
+    finish "$name"
+  fi
+
+  name=$(n padding-split)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer painted.ans --commands split_right,split_down
+    finish "$name"
+  fi
+
   name=$(n tabs)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then
     scenario "$name" $renderer shell_session.ans --commands split_right,new_tab,split_down,new_tab,tab_2

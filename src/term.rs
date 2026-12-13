@@ -1,6 +1,5 @@
-//! The terminal state machine: bytes from the shell go in, a grid of cells
-//! (plus replies the shell asked for) come out. Uses `alacritty_terminal`,
-//! the same core Alacritty is built on.
+//! The terminal state machine: bytes from the shell go in, a grid of cells (plus replies the shell
+//! asked for) come out.
 
 use crate::config::{Config, CursorStyle as CfgCursor, Osc52Mode};
 use crate::theme::Theme;
@@ -67,14 +66,11 @@ impl PartialEq for ClipboardReply {
 /// Something the window should do after feeding bytes.
 #[derive(Debug, PartialEq)]
 pub enum Action {
-    /// Send these bytes back to the shell (answers to queries).
     Reply(Vec<u8>),
     Title(String),
     ResetTitle,
     Bell,
-    /// A program put this text on the clipboard (OSC 52).
     ClipboardStore(String),
-    /// A program wants to read the clipboard (OSC 52).
     ClipboardLoad(ClipboardReply),
 }
 
@@ -86,8 +82,6 @@ pub struct Terminal {
 }
 
 impl Terminal {
-    /// What the config says about the terminal itself: scrollback, the cursor
-    /// shape programs start from, and what they may do with the clipboard.
     fn term_config(cfg: &Config) -> TermConfig {
         let shape = match cfg.cursor.style {
             CfgCursor::Block => CursorShape::Block,
@@ -109,8 +103,7 @@ impl Terminal {
         }
     }
 
-    /// Apply changed settings to a terminal that is already running (a config
-    /// reload). The text on screen and in the scrollback stays.
+    /// Apply changed settings to a terminal that is already running (a config reload).
     pub fn apply_config(&mut self, cfg: &Config) {
         self.term.set_options(Self::term_config(cfg));
     }
@@ -126,14 +119,14 @@ impl Terminal {
         }
     }
 
-    /// Feed shell output. `cell_px` is the cell size in pixels (for size queries).
+    /// Feed shell output.
     pub fn feed(&mut self, bytes: &[u8], theme: &Theme, cell_px: (u16, u16)) -> Vec<Action> {
         self.parser.advance(&mut self.term, bytes);
         self.take_actions(theme, cell_px)
     }
 
-    /// When a program starts a synchronized update (mode 2026), output is held
-    /// back until it ends or this deadline passes.
+    /// When a program starts a synchronized update (mode 2026), output is held back until it ends
+    /// or this deadline passes.
     pub fn sync_deadline(&self) -> Option<Instant> {
         self.parser.sync_timeout().sync_timeout()
     }
@@ -255,10 +248,8 @@ mod tests {
     #[test]
     fn programs_can_write_the_clipboard() {
         let (mut t, theme) = setup();
-        // "hello", base64 encoded.
         let actions = t.feed(b"\x1b]52;c;aGVsbG8=\x07", &theme, (8, 16));
         assert_eq!(actions, vec![Action::ClipboardStore("hello".into())]);
-        // Same for the primary selection letter some programs use.
         let actions = t.feed(b"\x1b]52;p;aGk=\x1b\\", &theme, (8, 16));
         assert_eq!(actions, vec![Action::ClipboardStore("hi".into())]);
     }
@@ -285,7 +276,6 @@ mod tests {
         let [Action::ClipboardLoad(reply)] = &actions[..] else {
             panic!("{actions:?}")
         };
-        // The answer is the text in base64, ended like the question was.
         assert_eq!(reply.bytes("hello"), b"\x1b]52;c;aGVsbG8=\x07");
         let actions = t.feed(b"\x1b]52;c;?\x1b\\", &theme, (8, 16));
         let [Action::ClipboardLoad(reply)] = &actions[..] else {

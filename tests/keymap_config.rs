@@ -86,8 +86,6 @@ fn every_default_shortcut_works() {
     }
 }
 
-/// Keys that shells, vim and emacs use must reach them: Ctrl+C, Ctrl+R,
-/// Alt+B, Ctrl+W and so on can't be taken for shortcuts.
 #[test]
 fn shortcuts_leave_the_keys_programs_need() {
     let keys = Keymap::defaults();

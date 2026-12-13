@@ -1,12 +1,4 @@
 //! Fonts and cell metrics, shared by both renderers.
-//!
-//! GDI picks the font and measures it. The GDI renderer draws with these
-//! fonts directly, and the GPU renderer rasterizes glyphs with them into its
-//! atlas, so text looks the same with either one.
-//!
-//! When the main font lacks a character (a file icon, an emoji, a Chinese
-//! character), [`Fonts::pick`] says which other font has it. It reads each
-//! candidate's character map, so nothing is drawn just to find out.
 
 use crate::boxdraw;
 use crate::cmap::{self, Cmap};
@@ -20,7 +12,6 @@ use windows_sys::Win32::Graphics::Gdi::*;
 
 const FALLBACK_FONTS: [&str; 3] = ["Cascadia Mono", "Cascadia Code", "Consolas"];
 
-/// System fonts looked at, in order, for characters the main font lacks.
 const SYSTEM_FALLBACKS: [&str; 12] = [
     "Segoe UI Symbol",
     "Segoe UI Emoji",
@@ -45,7 +36,6 @@ pub fn style_of(flags: Flags) -> usize {
     flags.contains(Flags::BOLD) as usize + 2 * flags.contains(Flags::ITALIC) as usize
 }
 
-/// Emoji and pictographs: Segoe UI Emoji is tried before the other symbol fonts.
 fn is_emoji(c: char) -> bool {
     matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF)
 }
@@ -71,32 +61,22 @@ fn create_font(height: i32, face: &[u16], bold: bool, italic: bool) -> HFONT {
     }
 }
 
-/// A font other than the main one, used for the characters the main one lacks.
 struct Face {
     name: String,
-    /// The icon font mittens carries itself.
     embedded: bool,
-    /// What the font has. `None` until looked up, or if it isn't installed.
     cmap: Option<Cmap>,
     looked_up: bool,
-    /// regular, bold, italic, bold italic at the current size (null until used).
     fonts: [HFONT; 4],
 }
 
 #[derive(Default)]
 struct Fallbacks {
     faces: Vec<Face>,
-    /// How many of `faces` came from the config file (they go first).
     configured: usize,
-    /// Where the embedded icon font is in `faces`.
     symbols: usize,
-    /// The main font's character map; `None` if it can't be read (then it's
-    /// assumed to have everything and no fallback happens).
     primary: Option<Cmap>,
     primary_looked_up: bool,
-    /// Memo of [`Fonts::pick`]: 0 is the main font, n is `faces[n - 1]`.
     picked: HashMap<char, u8>,
-    /// Handle from AddFontMemResourceEx for the embedded font.
     embedded_handle: Option<HANDLE>,
 }
 
@@ -109,8 +89,8 @@ pub struct Fonts {
     pub cell_h: i32,
     /// Distance from the top of a cell to the text's baseline.
     pub ascent: i32,
-    /// Where text starts inside its cell, past the extra room that line
-    /// height and letter spacing add.
+    /// Where text starts inside its cell, past the extra room that line height and letter spacing
+    /// add.
     pub text_dx: i32,
     pub text_dy: i32,
     /// Padding around the grid, in pixels.
@@ -124,11 +104,8 @@ pub struct Fonts {
     beam_setting: u32,
     family: String,
     padding: u32,
-    /// From `[typography]`: a multiple of the font's line height, and extra
-    /// pixels (at 96 DPI) between letters.
     line_height: f32,
     letter_spacing: f32,
-    /// Memory DC used for measuring.
     dc: HDC,
     fb: RefCell<Fallbacks>,
 }
@@ -195,7 +172,6 @@ impl Fonts {
     }
 
     /// Change family, size, padding and spacing together (a config reload).
-    /// Returns true if anything changed.
     pub fn configure(
         &mut self,
         family: &str,
@@ -262,8 +238,8 @@ impl Fonts {
         (self.cell_h / 16).max(1)
     }
 
-    /// Thickness of a light box-drawing line: about what a font draws (7% of
-    /// the font size), never thinner than a pixel.
+    /// Thickness of a light box-drawing line: about what a font draws (7% of the font size), never
+    /// thinner than a pixel.
     pub fn box_thickness(&self) -> i32 {
         ((self.em_px as f32 * 0.07).round() as i32).max(1)
     }
@@ -283,16 +259,15 @@ impl Fonts {
         )
     }
 
-    /// Whether `c` is drawn by something other than the main font's text:
-    /// mittens' own box drawing, or a fallback font.
+    /// Whether `c` is drawn by something other than the main font's text: mittens' own box drawing,
+    /// or a fallback font.
     pub fn is_special(&self, c: char) -> bool {
         boxdraw::is_special(c) || self.pick(c) != 0
     }
 
-    /// Which font draws `c`: 0 for the main font, or `n` for fallback font
-    /// number `n` (see [`Fonts::with_fallback_font`]).
+    /// Which font draws `c`: 0 for the main font, or `n` for fallback font number `n` (see
+    /// [`Fonts::with_fallback_font`]).
     pub fn pick(&self, c: char) -> usize {
-        // Every font people use covers Latin, Greek and Cyrillic's first block.
         if (c as u32) < 0x250 {
             return 0;
         }
@@ -314,9 +289,6 @@ impl Fonts {
             Some(p) if !p.has(c) => {}
             _ => return 0,
         }
-        // The order to try: your fonts, then (for icons) the embedded icon
-        // font, then Windows' symbol and CJK fonts (emoji font first for
-        // emoji), then the embedded font for everything else it knows.
         let mut order: Vec<usize> = (0..fb.configured).collect();
         let icon = boxdraw::is_icon(c);
         if icon {
@@ -341,7 +313,6 @@ impl Fonts {
         0
     }
 
-    /// The character map of `font`, selected into the measuring DC for the read.
     fn read_cmap(&self, font: HFONT) -> Option<Cmap> {
         const TAG: u32 = u32::from_le_bytes(*b"cmap");
         unsafe {
@@ -363,14 +334,12 @@ impl Fonts {
         }
     }
 
-    /// Looks up what fallback font `i` has (once), if the font is installed.
     fn load_face(&self, fb: &mut Fallbacks, i: usize) {
         if fb.faces[i].looked_up {
             return;
         }
         fb.faces[i].looked_up = true;
         if fb.faces[i].embedded {
-            // Private to this process: nothing is installed on the system.
             let mut count = 0u32;
             let handle = unsafe {
                 AddFontMemResourceEx(
@@ -402,9 +371,7 @@ impl Fonts {
         unsafe { DeleteObject(font) };
     }
 
-    /// The glyph number `c` has in fallback font number `face`. Drawing by
-    /// glyph number works for every character, including those above U+FFFF
-    /// (Material Design icons, emoji), which text drawing can mangle.
+    /// The glyph number `c` has in fallback font number `face`.
     pub fn fallback_glyph(&self, face: usize, c: char) -> Option<u16> {
         self.fb
             .borrow()
@@ -415,9 +382,7 @@ impl Fonts {
             .glyph(c)
     }
 
-    /// Runs `f` with fallback font number `face` (from [`Fonts::pick`]) at
-    /// `em_px` pixels. Fonts at the normal size are kept; others are made for
-    /// the call and deleted after.
+    /// Runs `f` with fallback font number `face` (from [`Fonts::pick`]) at `em_px` pixels.
     pub fn with_fallback_font<R>(
         &self,
         face: usize,
@@ -428,7 +393,6 @@ impl Fonts {
         let mut fb = self.fb.borrow_mut();
         let face = &mut fb.faces[face - 1];
         let name = wide(&face.name);
-        // The icon font has no bold or italic: asking for them only smears it.
         let style = if face.embedded { 0 } else { style };
         let (bold, italic) = (style & 1 != 0, style & 2 != 0);
         if em_px == self.em_px {
@@ -444,8 +408,6 @@ impl Fonts {
         }
     }
 
-    /// Put a stock font back in the DC so ours can be deleted
-    /// (GDI refuses to delete an object that is still selected).
     fn deselect(&self) {
         unsafe { SelectObject(self.dc, GetStockObject(SYSTEM_FONT)) };
     }
@@ -512,8 +474,6 @@ impl Fonts {
             let mut sz = SIZE { cx: 0, cy: 0 };
             let m = [b'M' as u16];
             GetTextExtentPoint32W(self.dc, m.as_ptr(), 1, &mut sz);
-            // Extra line height and letter spacing make the cell bigger; the
-            // text stays in the middle of the extra room.
             let extra_h = (tm.tmHeight as f32 * (self.line_height - 1.0)).round() as i32;
             let spacing = self.scale(self.letter_spacing);
             self.cell_w = (sz.cx + spacing).max(1);
@@ -524,8 +484,6 @@ impl Fonts {
         }
         self.deselect();
         self.pad = self.scale(self.padding as f32);
-        // The main font's character map doesn't change with its size, but
-        // it's cheap to read again and this keeps it simple.
         let fb = self.fb.get_mut();
         fb.primary_looked_up = false;
         fb.picked.clear();

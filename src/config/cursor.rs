@@ -15,7 +15,6 @@ pub enum CursorStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]
 pub enum TrailColor {
-    /// The same as the cursor.
     Cursor,
     Rgb(Hex),
 }
@@ -34,19 +33,12 @@ impl TryFrom<String> for TrailColor {
 }
 
 settings! {
-    /// The cursor's shape and the smear kitty draws behind it when it jumps.
     CursorSettings {
         style: CursorStyle, "cursor_style", CursorStyle::Beam;
-        /// Width of the beam in pixels; 0 is half a cell.
         thickness: u32, "cursor_thickness", 0;
-        /// Milliseconds the cursor must stay put before the trail follows it.
-        /// 0 turns the trail off.
         trail: u32, "cursor_trail", 3;
-        /// Seconds the front and the back of the trail take to catch up.
         trail_decay: [f32; 2], "cursor_trail_decay", [0.1, 0.4];
-        /// Jumps of up to this many cells get no trail.
         trail_start_threshold: u32, "cursor_trail_start_threshold", 2;
-        /// Thickness in pixels; 0 is as big as the cursor.
         trail_thickness: u32, "cursor_trail_thickness", 2;
         trail_color: TrailColor, "cursor_trail_color", TrailColor::Rgb(Hex { r: 255, g: 255, b: 255 });
     }

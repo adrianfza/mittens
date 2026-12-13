@@ -1,9 +1,4 @@
 //! Mouse reports for programs that ask for them (nvim, tmux, htop, less...).
-//!
-//! A program turns the mouse on with `ESC [ ? 1000 h` (clicks), `1002`
-//! (also drags), or `1003` (all movement) and picks how the position is
-//! written: the old X10 way, UTF-8 (`1005`) or SGR (`1006`, the one everyone
-//! should use). [`encode`] turns what the window saw into those bytes.
 
 use crate::keys::Mods;
 use alacritty_terminal::term::TermMode;
@@ -29,14 +24,12 @@ impl Button {
 pub enum Event {
     Press(Button),
     Release(Button),
-    /// The pointer moved to another cell, with this button held (if any).
     Move(Option<Button>),
     WheelUp,
     WheelDown,
 }
 
-/// The bytes to send for `event` at cell (`col`, `row`), counted from 0 in
-/// the pane. `None` when the program didn't ask for this kind of event.
+/// The bytes to send for `event` at cell (`col`, `row`), counted from 0 in the pane.
 pub fn encode(event: Event, col: usize, row: usize, mods: Mods, mode: TermMode) -> Option<Vec<u8>> {
     if !mode.intersects(TermMode::MOUSE_MODE) {
         return None;
@@ -72,7 +65,6 @@ pub fn encode(event: Event, col: usize, row: usize, mods: Mods, mode: TermMode) 
         return Some(format!("\x1b[<{code};{};{}{end}", col + 1, row + 1).into_bytes());
     }
 
-    // ESC [ M, then button, column and row, each plus 32.
     let mut out = b"\x1b[M".to_vec();
     let mut push = |value: usize| -> Option<()> {
         let v = value + 32;
@@ -91,12 +83,10 @@ pub fn encode(event: Event, col: usize, row: usize, mods: Mods, mode: TermMode) 
     Some(out)
 }
 
-/// Counts presses in quick succession on the same spot: 1 is a click,
-/// 2 a double click (select a word), 3 a triple click (select the line).
-/// The fourth starts over at 1.
+/// Counts presses in quick succession on the same spot: 1 is a click, 2 a double click (select a
+/// word), 3 a triple click (select the line).
 #[derive(Debug, Default)]
 pub struct Clicks {
-    /// What was pressed on last: where, when (ms) and the count so far.
     last: Option<Press>,
 }
 
@@ -110,9 +100,7 @@ struct Press {
 }
 
 impl Clicks {
-    /// A button went down at pixel (`x`, `y`) on `target` (any id, such as
-    /// the pane) at `now_ms`. `interval_ms` is how long Windows waits for a
-    /// second click and `slop` how far the pointer may move meanwhile.
+    /// A button went down at pixel (`x`, `y`) on `target` (any id, such as the pane) at `now_ms`.
     pub fn press(
         &mut self,
         target: u64,
@@ -209,12 +197,10 @@ mod tests {
     #[test]
     fn old_encoding() {
         let m = TermMode::MOUSE_REPORT_CLICK;
-        // 32 + button, 32 + column, 32 + row (columns and rows count from 1).
         assert_eq!(
             encode(Event::Press(Button::Left), 4, 9, NONE, m).unwrap(),
             [0x1b, b'[', b'M', 32, 32 + 5, 32 + 10]
         );
-        // A release doesn't say which button: always 3.
         assert_eq!(
             encode(Event::Release(Button::Right), 0, 0, NONE, m).unwrap(),
             [0x1b, b'[', b'M', 35, 33, 33]
@@ -236,7 +222,6 @@ mod tests {
         let s = String::from_utf8(bytes).unwrap();
         let chars: Vec<u32> = s.chars().map(|c| c as u32).collect();
         assert_eq!(chars, [0x1b, '[' as u32, 'M' as u32, 32, 32 + 300, 33]);
-        // Still has a limit.
         assert_eq!(encode(Event::Press(Button::Left), 2100, 0, NONE, m), None);
     }
 
@@ -273,13 +258,10 @@ mod tests {
         let click = modes(&[TermMode::MOUSE_REPORT_CLICK, TermMode::SGR_MOUSE]);
         let drag = modes(&[TermMode::MOUSE_DRAG, TermMode::SGR_MOUSE]);
         let any = modes(&[TermMode::MOUSE_MOTION, TermMode::SGR_MOUSE]);
-        // Click-only: no motion at all.
         assert_eq!(encode(held, 1, 1, NONE, click), None);
         assert_eq!(encode(free, 1, 1, NONE, click), None);
-        // Drag: only with a button down.
         assert_eq!(text(encode(held, 1, 1, NONE, drag)), "\x1b[<32;2;2M");
         assert_eq!(encode(free, 1, 1, NONE, drag), None);
-        // Any motion: also without (button code 3, plus 32).
         assert_eq!(text(encode(held, 1, 1, NONE, any)), "\x1b[<32;2;2M");
         assert_eq!(text(encode(free, 1, 1, NONE, any)), "\x1b[<35;2;2M");
         assert_eq!(
@@ -303,15 +285,11 @@ mod tests {
     fn slow_or_far_or_elsewhere_is_a_new_click() {
         let mut c = Clicks::default();
         assert_eq!(c.press(1, (10, 10), 0, 500, (2, 2)), 1);
-        // Too slow.
         assert_eq!(c.press(1, (10, 10), 501, 500, (2, 2)), 1);
-        // Too far.
         assert_eq!(c.press(1, (13, 10), 600, 500, (2, 2)), 1);
         assert_eq!(c.press(1, (13, 13), 700, 500, (2, 2)), 1);
-        // Another pane.
         assert_eq!(c.press(1, (13, 13), 800, 500, (2, 2)), 2);
         assert_eq!(c.press(2, (13, 13), 900, 500, (2, 2)), 1);
-        // reset forgets.
         assert_eq!(c.press(2, (13, 13), 950, 500, (2, 2)), 2);
         c.reset();
         assert_eq!(c.press(2, (13, 13), 960, 500, (2, 2)), 1);

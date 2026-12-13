@@ -26,7 +26,6 @@ impl std::str::FromStr for RendererChoice {
 
 settings! {
     RenderSettings {
-        /// "auto" draws with the GPU and falls back to GDI; "gpu" or "gdi" forces one.
         renderer: RendererChoice, "renderer", RendererChoice::Auto;
     }
 }

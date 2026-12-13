@@ -1,28 +1,12 @@
 //! The terminal's backend: tabs, panes and what happens to them.
-//!
-//! Nothing here knows about windows, pixels or Windows. The window (`src/win`)
-//! tells the session what the user did ("split right", "go to tab 3") and gets
-//! back what changed, then draws it. Because of that every rule about tabs and
-//! panes is tested here, on any machine, without opening a window.
-//!
-//! ```text
-//!   window (src/win)                         backend (this crate)
-//!   ───────────────                         ─────────────────────
-//!   keys, mouse, timers  ── commands ──▶  Session ── Tab ── Pane ── Terminal
-//!   draws the screen     ◀── results ───          Layout           Selection
-//!   starts shells (ConPTY)── Child ────▶  Pane.pty (a `Child`)
-//! ```
 
 use crate::layout::{Axis, Dir, Layout, PaneId, Rect};
 use crate::term::Terminal;
 use std::time::Instant;
 
-/// What a pane needs from whatever runs its program. On Windows that is a
-/// ConPTY; the tests use a fake that records what it was sent.
+/// What a pane needs from whatever runs its program.
 pub trait Child {
-    /// Send keystrokes (or anything else) to the program.
     fn write(&mut self, bytes: &[u8]);
-    /// Stop the program.
     fn kill(&mut self);
 }
 
@@ -115,8 +99,8 @@ pub fn find_pane<C: Child>(tabs: &mut [Tab<C>], id: PaneId) -> Option<&mut Pane<
     tabs.iter_mut().find_map(|t| t.pane_mut(id))
 }
 
-/// A focus change: which pane had it before, and whether the tab is zoomed
-/// (then the shown pane changes too, so the sizes change).
+/// A focus change: which pane had it before, and whether the tab is zoomed (then the shown pane
+/// changes too, so the sizes change).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Focused {
     pub old: PaneId,
@@ -126,17 +110,13 @@ pub struct Focused {
 /// What closing a pane or a tab did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Closed {
-    /// It was the last pane of the last tab. Nothing was removed: the window
-    /// should close instead.
     Window,
-    /// The pane's tab went with it.
     Tab,
-    /// Only the pane went.
     Pane,
 }
 
-/// A split that fits: how, which pane is cut and the id and size (in cells)
-/// the new pane will have, so its shell can start at the right size.
+/// A split that fits: how, which pane is cut and the id and size (in cells) the new pane will have,
+/// so its shell can start at the right size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SplitPlan {
     pub axis: Axis,
@@ -159,8 +139,7 @@ impl<C: Child> Default for Session<C> {
 }
 
 impl<C: Child> Session<C> {
-    /// A session without tabs. Add the first one with [`Session::push_tab`]
-    /// before using anything else.
+    /// A session without tabs.
     pub fn new() -> Self {
         Session {
             tabs: Vec::new(),
@@ -197,16 +176,13 @@ impl<C: Child> Session<C> {
         find_pane(&mut self.tabs, id)
     }
 
-    // ---- tabs
-
     /// Adds a tab after the others and shows it.
     pub fn push_tab(&mut self, pane: Pane<C>) {
         self.tabs.push(Tab::new(pane));
         self.current = self.tabs.len() - 1;
     }
 
-    /// Shows tab `i`. Returns the active pane of the tab left and of the tab
-    /// shown (they get focus reports), or `None` if nothing changed.
+    /// Shows tab `i`.
     pub fn switch_tab(&mut self, i: usize) -> Option<(PaneId, PaneId)> {
         if i >= self.tabs.len() || i == self.current {
             return None;
@@ -226,7 +202,7 @@ impl<C: Child> Session<C> {
         }
     }
 
-    /// The tab for "go to tab `n`" (1 to 9). 9 is the last one, like in browsers.
+    /// The tab for "go to tab `n`" (1 to 9).
     pub fn tab_number(&self, n: u8) -> usize {
         if n >= 9 {
             self.tabs.len() - 1
@@ -235,7 +211,7 @@ impl<C: Child> Session<C> {
         }
     }
 
-    /// Moves the current tab one place left or right. Returns false at the end.
+    /// Moves the current tab one place left or right.
     pub fn move_tab(&mut self, left: bool) -> bool {
         let i = self.current;
         let j = if left {
@@ -253,8 +229,7 @@ impl<C: Child> Session<C> {
         }
     }
 
-    /// Removes tab `i` and stops its programs. The only tab is left alone
-    /// ([`Closed::Window`]).
+    /// Removes tab `i` and stops its programs.
     pub fn remove_tab(&mut self, i: usize) -> Closed {
         if self.tabs.len() == 1 {
             return Closed::Window;
@@ -296,10 +271,7 @@ impl<C: Child> Session<C> {
         }
     }
 
-    // ---- panes of the current tab
-
-    /// Gives focus to pane `id` of the current tab. `None` if it has it
-    /// already or isn't there.
+    /// Gives focus to pane `id` of the current tab.
     pub fn focus(&mut self, id: PaneId) -> Option<Focused> {
         let tab = self.tab_mut();
         if tab.active == id || !tab.layout.contains(id) {
@@ -326,13 +298,12 @@ impl<C: Child> Session<C> {
         tab.layout.cycle(tab.active, forward)
     }
 
-    /// Leaves the zoom. Returns true if the tab was zoomed.
+    /// Leaves the zoom.
     pub fn unzoom(&mut self) -> bool {
         self.tab_mut().zoomed.take().is_some()
     }
 
-    /// Zooms the focused pane, or lets go of the zoom. A tab with one pane
-    /// can't be zoomed.
+    /// Zooms the focused pane, or lets go of the zoom.
     pub fn toggle_zoom(&mut self) {
         let tab = self.tab_mut();
         if tab.zoomed.is_some() {
@@ -342,8 +313,7 @@ impl<C: Child> Session<C> {
         }
     }
 
-    /// Moves the edge of the focused pane. Returns true if something moved
-    /// (not while zoomed).
+    /// Moves the edge of the focused pane.
     pub fn resize(&mut self, area: Rect, dir: Dir) -> bool {
         let tab = self.tab_mut();
         if tab.zoomed.is_some() {
@@ -361,9 +331,8 @@ impl<C: Child> Session<C> {
         true
     }
 
-    /// Works out a split of the focused pane (`None` for the longer side of
-    /// it) without doing it, so the new shell can start at its final size.
-    /// `None` if there is no room.
+    /// Works out a split of the focused pane (`None` for the longer side of it) without doing it,
+    /// so the new shell can start at its final size.
     pub fn plan_split(
         &self,
         axis: Option<Axis>,
@@ -396,8 +365,8 @@ impl<C: Child> Session<C> {
         })
     }
 
-    /// Carries out a split from [`Session::plan_split`] with the new pane
-    /// (whose id came from [`Session::alloc_id`]); the new pane gets focus.
+    /// Carries out a split from [`Session::plan_split`] with the new pane (whose id came from
+    /// [`Session::alloc_id`]); the new pane gets focus.
     pub fn commit_split(&mut self, plan: SplitPlan, pane: Pane<C>) {
         debug_assert_eq!(pane.id, plan.new_id, "the pane must have the planned id");
         let tab = self.tab_mut();
@@ -415,7 +384,6 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// Records what happened to it.
     #[derive(Default, Clone)]
     struct Fake {
         log: Rc<RefCell<Vec<String>>>,
@@ -451,7 +419,6 @@ mod tests {
         }
     }
 
-    /// A session with one tab and a shared log of what its programs saw.
     fn start() -> (Session<Fake>, Rc<RefCell<Vec<String>>>) {
         let log = Rc::new(RefCell::new(Vec::new()));
         let mut s = Session::new();
@@ -486,7 +453,6 @@ mod tests {
         s.commit_split(plan, p);
         assert_eq!(s.tab().active, 2);
         assert_eq!(ids(&s), [1, 2]);
-        // The panes really have the size that was planned.
         let rect = s
             .tab()
             .layout
@@ -512,7 +478,6 @@ mod tests {
     #[test]
     fn auto_split_cuts_the_longer_side() {
         let (s, _) = start();
-        // 100 cells of 8px are wider than 30 rows of 16px: side by side.
         let plan = s.plan_split(None, AREA, (8, 16)).unwrap();
         assert_eq!(plan.axis, Axis::Columns);
         let tall = Rect {
@@ -536,7 +501,6 @@ mod tests {
             })
         );
         assert_eq!(s.tab().active, 1);
-        // Already there, or not in this tab.
         assert_eq!(s.focus(1), None);
         assert_eq!(s.focus(99), None);
     }
@@ -561,7 +525,6 @@ mod tests {
         s.toggle_zoom();
         assert_eq!(s.tab().zoomed, Some(second));
         assert_eq!(s.tab().visible(AREA), vec![(second, AREA)]);
-        // Moving focus while zoomed shows the other pane.
         assert_eq!(
             s.focus(1),
             Some(Focused {
@@ -570,7 +533,6 @@ mod tests {
             })
         );
         assert_eq!(s.tab().zoomed, Some(1));
-        // Not resizable while zoomed.
         assert!(!s.resize(AREA, Dir::Right));
         assert!(s.unzoom());
         assert!(!s.unzoom());
@@ -605,7 +567,6 @@ mod tests {
         assert_eq!((s.tabs.len(), s.current), (2, 1));
         assert_eq!(s.close_pane(1, 2), Closed::Tab);
         assert_eq!((s.tabs.len(), s.current), (1, 0));
-        // The very last pane is not removed: the window closes instead.
         assert_eq!(s.close_pane(0, 1), Closed::Window);
         assert_eq!(s.tabs.len(), 1);
         assert_eq!(log.borrow().as_slice(), ["kill"]);
@@ -618,7 +579,6 @@ mod tests {
             let p = pane(&mut s, &log);
             s.push_tab(p);
         }
-        // Tabs: [1, 2, 3, 4], showing the last.
         assert_eq!(s.current, 3);
         s.switch_tab(2);
         assert_eq!(s.remove_tab(0), Closed::Tab);

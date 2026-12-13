@@ -100,7 +100,7 @@ profile named on the command line, then `--shell`, then `default_profile`, then
 
 | Key | Default | |
 |---|---|---|
-| `padding` | `6` | Pixels around the text. |
+| `padding` | `6` | Pixels around the text. A program that paints its own background (nvim) keeps it there: the margin takes the color of the cells next to it. |
 | `columns`, `rows` | `110`, `30` | The size the window starts with, in cells. |
 | `dark_title_bar` | `true` | Dark Windows title bar (when `title_bar = "native"`). |
 | `title_bar` | `"hover"` | `"hover"`: no title bar until the pointer rests at the top edge. `"native"`: the usual Windows one. |

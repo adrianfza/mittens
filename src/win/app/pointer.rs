@@ -1,19 +1,5 @@
-//! The mouse: selecting and copying text, clicks and drags that programs ask
-//! for (nvim, tmux, htop...), links, and what the wheel does.
-//!
-//! What can be decided without a window lives in `crate::select` (cells,
-//! words, links) and `crate::mouse` (the bytes for programs, click counting),
-//! where it is tested. This file connects those to the window's messages.
-//!
-//! Rules, in the order they apply to a click in a pane:
-//!
-//! 1. The tab bar and the lines between panes belong to mittens.
-//! 2. A click on a pane that isn't focused only focuses it.
-//! 3. If the program turned the mouse on and Shift is not held, the click goes
-//!    to the program. Shift always means "I want to select".
-//! 4. Otherwise mittens selects text: drag, double click for a word, triple
-//!    click for a line, Ctrl+Alt drag for a rectangle, Shift+click to extend,
-//!    Ctrl+click on a link to open it.
+//! The mouse: selecting and copying text, clicks and drags that programs ask for (nvim, tmux,
+//! htop...), links, and what the wheel does.
 
 use super::*;
 use crate::config::RightClick;
@@ -21,49 +7,32 @@ use crate::mouse::{self, Button, Clicks};
 use crate::select::{self, Edge, Hit};
 use alacritty_terminal::selection::SelectionType;
 
-/// How often the view scrolls while a drag is held below or above the pane.
 const SELECT_TICK: u32 = 50;
 
-/// What the window has to do after a button went down.
 pub(super) enum Down {
     Nothing,
-    /// Keep getting mouse messages while the button is held.
     Capture,
-    /// The last tab was closed with a middle click.
     CloseWindow,
-    /// Show the title bar's menu here.
     Menu,
 }
 
-/// What is going on with the pointer between messages.
 #[derive(Default)]
 pub(super) struct Pointer {
-    /// A left-button drag is selecting text in this pane.
     select: Option<PaneId>,
-    /// This button went down on a program that asked for the mouse; its
-    /// drag and release go there too.
     report: Option<(PaneId, Button)>,
-    /// The last cell a motion was reported for, so a report goes out only
-    /// when the pointer reaches another cell.
     last_cell: Option<(PaneId, usize, usize)>,
     clicks: Clicks,
-    /// Where the pointer is, in window pixels.
     pos: (i32, i32),
-    /// TIMER_SELECT runs.
     scroll_timer: bool,
 }
 
 impl Pointer {
-    /// Is a button being held that wants the pointer captured?
     pub(super) fn holding(&self) -> bool {
         self.select.is_some() || self.report.is_some()
     }
 }
 
 impl App {
-    // ---- where things are
-
-    /// The pane under a pixel.
     pub(super) fn pane_at(&self, x: i32, y: i32) -> Option<PaneId> {
         let (cx, cy) = self.cell_at(x, y);
         self.tab()
@@ -73,7 +42,6 @@ impl App {
             .map(|(id, _)| id)
     }
 
-    /// The divider under a pixel.
     fn divider_at(&self, x: i32, y: i32) -> Option<crate::layout::Divider> {
         let tab = self.tab();
         if tab.zoomed.is_some() {
@@ -86,7 +54,6 @@ impl App {
             .find(|d| d.rect.contains(cx, cy))
     }
 
-    /// The top-left corner of a pane, in window pixels.
     fn pane_origin(&self, id: PaneId) -> Option<(i32, i32)> {
         let f = &self.renderer.fonts;
         let (_, r) = self
@@ -97,8 +64,6 @@ impl App {
         Some((f.pad + r.x * f.cell_w, f.pad + r.y * f.cell_h))
     }
 
-    /// The cell of pane `id` under window pixel (`x`, `y`). Pixels outside
-    /// the pane give the nearest cell.
     fn hit(&self, id: PaneId, x: i32, y: i32) -> Option<Hit> {
         let (ox, oy) = self.pane_origin(id)?;
         let f = &self.renderer.fonts;
@@ -112,16 +77,12 @@ impl App {
         ))
     }
 
-    /// Did the program in pane `id` ask for mouse reports?
     fn wants_mouse(&self, id: PaneId) -> bool {
         self.tab()
             .pane(id)
             .is_some_and(|p| p.terminal.mode().intersects(TermMode::MOUSE_MODE))
     }
 
-    // ---- telling programs
-
-    /// Tell the program in pane `id` about a mouse event, if it asked.
     fn report_mouse(&mut self, id: PaneId, event: mouse::Event, hit: &Hit, mods: Mods) {
         let Some(p) = find_pane(&mut self.session.tabs, id) else {
             return;
@@ -135,8 +96,6 @@ impl App {
         }
     }
 
-    /// Focus in/out reports (`ESC [ I` / `ESC [ O`) for programs that asked
-    /// with mode 1004, such as nvim (which uses them to check files again).
     pub(super) fn report_focus(&mut self, id: PaneId, gained: bool) {
         let Some(p) = find_pane(&mut self.session.tabs, id) else {
             return;
@@ -150,19 +109,14 @@ impl App {
         }
     }
 
-    // ---- buttons
-
-    /// A mouse button went down at window pixel (`x`, `y`).
     pub(super) fn on_button_down(&mut self, button: Button, x: i32, y: i32) -> Down {
         self.pointer.pos = (x, y);
         let (cx, cy) = self.cell_at(x, y);
 
-        // The title bar, when it is shown, is over everything else.
         if self.on_title_bar(x, y) {
             return self.title_button_down(button, x, y);
         }
 
-        // The tab bar.
         if self.bar_for(self.session.tabs.len()) && cy == 0 {
             if let Some(i) = chrome::tab_at(&self.layers.spans, cx) {
                 match button {
@@ -178,7 +132,6 @@ impl App {
             return Down::Nothing;
         }
 
-        // The lines between panes.
         if button == Button::Left
             && let Some(d) = self.divider_at(x, y)
         {
@@ -202,7 +155,6 @@ impl App {
         };
         let mods = current_mods();
 
-        // A program that asked for the mouse gets it, unless Shift is held.
         if self.wants_mouse(id) && !mods.shift {
             self.report_mouse(id, mouse::Event::Press(button), &hit, mods);
             self.pointer.report = Some((id, button));
@@ -224,9 +176,7 @@ impl App {
         }
     }
 
-    /// Left button on text: select, or open a link.
     fn left_press(&mut self, id: PaneId, hit: Hit, at: (i32, i32), mods: Mods) -> Down {
-        // Ctrl+click opens a link (Ctrl+Alt is the rectangle selection).
         if mods.ctrl
             && !mods.alt
             && let Some(pane) = self.tab().pane(id)
@@ -260,7 +210,6 @@ impl App {
         };
         let term = &mut pane.terminal.term;
         if mods.shift && count == 1 && select::has_text(term) {
-            // Shift+click moves the end of what is selected.
             select::extend(term, &hit);
         } else {
             select::start(term, kind, &hit);
@@ -270,8 +219,6 @@ impl App {
         Down::Capture
     }
 
-    /// Right button on text. Like Windows Terminal: with something selected it
-    /// copies (and lets go of the selection), without it pastes.
     fn right_click(&mut self, id: PaneId) {
         if self.cfg.mouse.right_click == RightClick::None {
             return;
@@ -291,7 +238,6 @@ impl App {
         }
     }
 
-    /// A mouse button was let go.
     pub(super) fn on_button_up(&mut self, button: Button, x: i32, y: i32) {
         self.pointer.pos = (x, y);
         if button == Button::Left && self.title_button_up(x, y) {
@@ -324,13 +270,11 @@ impl App {
                     self.copy_selection_of(id);
                 }
             } else if select::clear(&mut pane.terminal.term) {
-                // A click without a drag lets go of the old selection.
                 self.redraw_now();
             }
         }
     }
 
-    /// The window lost the mouse (another window took it, or we let go).
     pub(super) fn on_capture_lost(&mut self) {
         self.title_capture_lost();
         self.drag = None;
@@ -341,14 +285,12 @@ impl App {
         }
     }
 
-    // ---- moving
-
     pub(super) fn on_mouse_move(&mut self, x: i32, y: i32) {
         self.pointer.pos = (x, y);
         self.title_update(Some((x, y)));
         self.title_hover(x, y);
         if self.on_title_bar(x, y) && !self.pointer.holding() && self.drag.is_none() {
-            return; // over the bar, not over the program under it
+            return;
         }
         if self.drag.is_some() {
             self.drag_divider(x, y);
@@ -366,12 +308,10 @@ impl App {
                 .pane(id)
                 .is_some_and(|p| p.terminal.mode().contains(TermMode::MOUSE_MOTION))
         {
-            // Programs that asked for every movement (mode 1003).
             self.report_motion(id, x, y, None, mods);
         }
     }
 
-    /// Report that the pointer moved, if it reached another cell.
     fn report_motion(&mut self, id: PaneId, x: i32, y: i32, held: Option<Button>, mods: Mods) {
         let Some(hit) = self.hit(id, x, y) else {
             return;
@@ -383,7 +323,6 @@ impl App {
         self.report_mouse(id, mouse::Event::Move(held), &hit, mods);
     }
 
-    /// A divider is being dragged.
     fn drag_divider(&mut self, x: i32, y: i32) {
         let Some(path) = self.drag.clone() else {
             return;
@@ -413,7 +352,6 @@ impl App {
         }
     }
 
-    /// The pointer moved while the left button selects.
     fn drag_selection(&mut self, id: PaneId) {
         let (x, y) = self.pointer.pos;
         let Some(hit) = self.hit(id, x, y) else {
@@ -423,7 +361,6 @@ impl App {
         if let Some(p) = self.tab_mut().pane_mut(id) {
             select::extend(&mut p.terminal.term, &hit);
         }
-        // Past the top or bottom edge the view keeps scrolling by itself.
         if hit.edge == Edge::Inside {
             self.stop_autoscroll();
         } else if !self.pointer.scroll_timer {
@@ -433,7 +370,6 @@ impl App {
         self.redraw_now();
     }
 
-    /// TIMER_SELECT: scroll while a drag is held past the edge.
     pub(super) fn on_select_tick(&mut self) {
         let Some(id) = self.pointer.select else {
             self.stop_autoscroll();
@@ -452,7 +388,6 @@ impl App {
             .tab()
             .pane(id)
             .map_or(0, |p| p.terminal.term.screen_lines() as i32);
-        // How far past the edge, in cells: further away scrolls faster.
         let far = match hit.edge {
             Edge::Above => (oy - y) / cell_h,
             Edge::Below => (y - (oy + rows * cell_h)) / cell_h,
@@ -469,7 +404,6 @@ impl App {
                 -lines
             });
         }
-        // The cell under the pointer is another one now.
         if let Some(hit) = self.hit(id, x, y)
             && let Some(p) = self.tab_mut().pane_mut(id)
         {
@@ -485,18 +419,13 @@ impl App {
         }
     }
 
-    // ---- the wheel
-
-    /// The wheel turned with the mouse at (`x`, `y`) in the window.
     pub(super) fn on_wheel(&mut self, delta: i16, x: i32, y: i32) {
-        // 120 units per notch, 3 lines per notch.
         self.wheel_rest += delta as i32;
         let lines = self.wheel_rest / 40;
         self.wheel_rest -= lines * 40;
         if lines == 0 {
             return;
         }
-        // The pane under the mouse gets it, focused or not.
         let id = self.pane_at(x, y).unwrap_or(self.tab().active);
         let mods = current_mods();
         let mode = match self.tab().pane(id) {
@@ -525,7 +454,6 @@ impl App {
             return;
         };
         if mode.contains(TermMode::ALT_SCREEN) {
-            // Full-screen apps (less, vim) get arrow keys instead.
             if mode.contains(TermMode::ALTERNATE_SCROLL) {
                 let key = if lines > 0 { Key::Up } else { Key::Down };
                 let bytes =
@@ -540,15 +468,10 @@ impl App {
             }
         } else {
             pane.terminal.scroll(lines);
-            // A selection moves with the text, so it keeps its meaning.
             self.redraw_now();
         }
     }
 
-    // ---- clipboard
-
-    /// Copy what is selected in the focused pane. Returns whether there was
-    /// something to copy.
     pub(super) fn copy_selection(&mut self) -> bool {
         let id = self.tab().active;
         self.copy_selection_of(id)
@@ -565,15 +488,11 @@ impl App {
         }
     }
 
-    /// Select everything in the focused pane, scrollback included.
     pub(super) fn select_all(&mut self) {
         select::select_all(&mut self.tab_mut().active_pane_mut().terminal.term);
         self.redraw_now();
     }
 
-    // ---- the pointer's shape
-
-    /// Which mouse cursor to show at a pixel.
     pub(super) fn cursor_at(&self, x: i32, y: i32) -> windows_sys::core::PCWSTR {
         let axis_cursor = |axis| match axis {
             Axis::Columns => IDC_SIZEWE,
@@ -599,7 +518,6 @@ impl App {
         if let Some(d) = self.divider_at(x, y) {
             return axis_cursor(d.axis);
         }
-        // A hand over a link while Ctrl is held, which is what opens it.
         let mods = current_mods();
         if mods.ctrl
             && !mods.alt
@@ -615,8 +533,6 @@ impl App {
     }
 }
 
-/// Open a web address in the default browser. Only `select::find_url`'s
-/// schemes (https, http, ftp) get here, never `file:` or a program path.
 fn open_url(hwnd: HWND, url: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let verb = wide("open");

@@ -53,7 +53,6 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut out = Args::default();
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
-        // Support both "--shell zsh" and "--shell=zsh".
         let (flag, inline) = match arg.split_once('=') {
             Some((f, v)) if f.starts_with("--") => (f.to_string(), Some(v.to_string())),
             _ => (arg.clone(), None),

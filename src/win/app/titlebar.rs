@@ -1,20 +1,5 @@
-//! The hidden title bar: the window without its frame, the bar that shows
-//! when the pointer rests at the top, and its right-click menu.
-//!
-//! The timing, the look of the bar and the list of menu entries are in
-//! `crate::titlebar` and `crate::menu`, where they are tested. This file is
-//! the Windows part:
-//!
-//! - **No frame.** With `title_bar = "hover"` the window keeps the normal
-//!   overlapped style (so it still has a shadow, snaps to screen edges and
-//!   minimizes with the usual animation), but `WM_NCCALCSIZE` says the client
-//!   area is the whole window. Then `WM_NCHITTEST` gives back what the frame
-//!   would have done: resize borders, and the bar as the part you drag the
-//!   window by.
-//! - **The bar** is drawn like the tab bar: a one-row hidden terminal drawn
-//!   over the first row of the window, so it's the same font and the same code.
-//! - **The menu** is a normal Windows pop-up menu. It's shown outside of the
-//!   app borrow (its message loop would otherwise find the app busy).
+//! The hidden title bar: the window without its frame, the bar that shows when the pointer rests at
+//! the top, and its right-click menu.
 
 use super::*;
 use crate::config::TitleBarMode;
@@ -23,23 +8,15 @@ use crate::titlebar::{self, BarColors, Button as BarButton, ButtonSpan, Reveal, 
 use windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
-/// How often the pointer is looked at while the bar waits to show or hide (ms).
 const TITLE_TICK: u32 = 30;
-/// Resize border around a frameless window, in pixels at 96 DPI.
 const RESIZE_BORDER: f32 = 5.0;
-/// The strip along the top edge that asks for the bar, at 96 DPI.
 const EDGE: f32 = 6.0;
 const BAR_HEIGHT: f32 = 32.0;
+const ICON_SIZE: f32 = 10.0;
 
-/// Command ids of the entries mittens adds to the system menu. The system
-/// uses the low four bits of the id, so they are multiples of 16 below 0xF000.
 pub(super) const IDM_MENU: u32 = 0x0100;
 pub(super) const IDM_TITLE_BAR: u32 = 0x0110;
 
-/// Put mittens' own entries at the bottom of the window's system menu (the
-/// one you get by right-clicking the Windows title bar, clicking the icon or
-/// pressing Alt+Space). With the Windows title bar there is no other way to
-/// the mittens menu with its settings, or back to the hidden title bar.
 pub(super) fn add_system_menu(hwnd: HWND) {
     unsafe {
         let menu = GetSystemMenu(hwnd, 0);
@@ -54,11 +31,7 @@ pub(super) fn add_system_menu(hwnd: HWND) {
     }
 }
 
-/// True while the window has no frame of its own (`title_bar = "hover"`).
-/// A static because `WM_NCCALCSIZE` already arrives while the window is being
-/// created, before there is an `App`.
 static FRAMELESS: AtomicBool = AtomicBool::new(false);
-/// A pop-up menu is open: the bar stays as it is until it's closed.
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn set_frameless(on: bool) {
@@ -69,15 +42,11 @@ pub(super) fn frameless() -> bool {
     FRAMELESS.load(SeqCst)
 }
 
-/// What the window has to do for the bar between messages.
 pub(super) struct TitleBar {
     reveal: Reveal,
-    /// TIMER_TITLE runs.
     timer: bool,
-    /// The button under the pointer, and the one a press started on.
     hover: Option<BarButton>,
     pressed: Option<BarButton>,
-    /// Where the buttons are in the bar, in cells.
     spans: Vec<ButtonSpan>,
 }
 
@@ -96,13 +65,11 @@ impl TitleBar {
         self.reveal.visible()
     }
 
-    /// New delays (the config was reloaded).
     pub(super) fn set_delays(&mut self, show_after_ms: u32, hide_after_ms: u32) {
         self.reveal.set_delays(show_after_ms, hide_after_ms);
     }
 }
 
-/// The frame changed (title bar mode): ask Windows to compute it again.
 pub(super) fn refresh_frame(hwnd: HWND) {
     unsafe {
         SetWindowPos(
@@ -117,9 +84,6 @@ pub(super) fn refresh_frame(hwnd: HWND) {
     }
 }
 
-/// `WM_NCCALCSIZE` for a window without a frame: all of it is client area.
-/// (A maximized window is made bigger than the screen by the size of the
-/// frame that is no longer there, so that part is cut off again.)
 pub(super) fn calc_size(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if wparam != 0 && IsZoomed(hwnd) != 0 {
@@ -143,7 +107,6 @@ impl App {
         self.shared.start.elapsed().as_millis() as u64
     }
 
-    /// What the bar and the window caption say.
     pub(super) fn title_text(&self) -> String {
         let p = self.active();
         match &p.title {
@@ -165,9 +128,6 @@ impl App {
         (self.bar_px() - self.renderer.fonts.cell_h) / 2
     }
 
-    /// How many cells the bar needs to cover the window's width, and where
-    /// its left side is (at most one cell off the window, so that the buttons
-    /// end exactly at the right edge).
     pub(super) fn bar_cells(&self) -> (i32, i32) {
         let (w, _) = client_size(self.hwnd);
         let cw = self.renderer.fonts.cell_w.max(1);
@@ -178,8 +138,6 @@ impl App {
     pub(super) fn title_visible(&self) -> bool {
         self.title.visible()
     }
-
-    // ---- when it shows
 
     fn spot(&self, x: i32, y: i32) -> Spot {
         let (w, _) = client_size(self.hwnd);
@@ -194,9 +152,6 @@ impl App {
         }
     }
 
-    /// The pointer is at `pos` (window pixels), or somewhere else (`None`).
-    /// Shows or hides the bar when it's time, and keeps the timer running
-    /// for as long as there is something to wait for.
     pub(super) fn title_update(&mut self, pos: Option<(i32, i32)>) {
         if !frameless() || MENU_OPEN.load(SeqCst) {
             return;
@@ -219,29 +174,22 @@ impl App {
         }
     }
 
-    /// TIMER_TITLE: look where the pointer is now.
     pub(super) fn on_title_timer(&mut self) {
         let mut pt = POINT { x: 0, y: 0 };
         unsafe {
             GetCursorPos(&mut pt);
-            // Over another window that covers ours: same as being away.
             let ours = WindowFromPoint(pt) == self.hwnd;
             ScreenToClient(self.hwnd, &mut pt);
             self.title_update(ours.then_some((pt.x, pt.y)));
         }
     }
 
-    /// Show the bar for as long as it takes to hide again (the user asked
-    /// for it from the keyboard or a menu).
     pub(super) fn title_hide_now(&mut self) {
         self.title.reveal.hide();
         self.title.hover = None;
         self.layers.dirty = true;
     }
 
-    // ---- buttons
-
-    /// The button of the visible bar under a window pixel.
     fn bar_button_at(&self, x: i32, y: i32) -> Option<BarButton> {
         if !self.title.visible() || y < 0 || y >= self.bar_px() {
             return None;
@@ -251,13 +199,11 @@ impl App {
         titlebar::button_at(&self.title.spans, (x - left).div_euclid(cw))
     }
 
-    /// Is this pixel on the visible bar?
     pub(super) fn on_title_bar(&self, x: i32, y: i32) -> bool {
         let (w, _) = client_size(self.hwnd);
         self.title.visible() && y >= 0 && y < self.bar_px() && x >= 0 && x < w
     }
 
-    /// A button went down on the bar. Returns what the window must do.
     pub(super) fn title_button_down(&mut self, button: mouse::Button, x: i32, y: i32) -> Down {
         match button {
             mouse::Button::Left => match self.bar_button_at(x, y) {
@@ -272,8 +218,6 @@ impl App {
         }
     }
 
-    /// The left button went up: a press that started on a button and ends on
-    /// the same button does what the button says.
     pub(super) fn title_button_up(&mut self, x: i32, y: i32) -> bool {
         let Some(pressed) = self.title.pressed.take() else {
             return false;
@@ -286,8 +230,6 @@ impl App {
                 BarButton::Maximize => SC_MAXIMIZE,
                 BarButton::Close => SC_CLOSE,
             };
-            // Posted, not done here: the window changes size and that
-            // message needs the app, which is borrowed right now.
             unsafe { PostMessageW(self.hwnd, WM_SYSCOMMAND, command as usize, 0) };
         }
         true
@@ -297,7 +239,6 @@ impl App {
         self.title.pressed = None;
     }
 
-    /// The pointer moved over the bar: light up the button under it.
     pub(super) fn title_hover(&mut self, x: i32, y: i32) {
         let hover = self.bar_button_at(x, y);
         if hover != self.title.hover {
@@ -307,10 +248,6 @@ impl App {
         }
     }
 
-    // ---- hit testing
-
-    /// `WM_NCHITTEST` for the frameless window: the edges resize it, the bar
-    /// moves it, everything else is the terminal.
     pub(super) fn nc_hit(&self, sx: i32, sy: i32) -> LRESULT {
         let mut pt = POINT { x: sx, y: sy };
         unsafe { ScreenToClient(self.hwnd, &mut pt) };
@@ -341,7 +278,6 @@ impl App {
         HTCLIENT as LRESULT
     }
 
-    /// The pointer moved over the part of the bar that moves the window.
     pub(super) fn on_nc_move(&mut self, sx: i32, sy: i32) {
         let mut pt = POINT { x: sx, y: sy };
         unsafe { ScreenToClient(self.hwnd, &mut pt) };
@@ -349,9 +285,6 @@ impl App {
         self.title_hover(pt.x, pt.y);
     }
 
-    // ---- the layer
-
-    /// Redraw the bar's hidden terminal (called from `rebuild_layers`).
     pub(super) fn build_title_layer(&mut self) {
         self.layers.title = None;
         if !self.title.visible() {
@@ -376,13 +309,7 @@ impl App {
         };
         let (cols, left) = self.bar_cells();
         let maximized = unsafe { IsZoomed(self.hwnd) } != 0;
-        let (bytes, spans) = titlebar::bar(
-            &self.title_text(),
-            cols,
-            maximized,
-            self.title.hover,
-            &colors,
-        );
+        let (bytes, spans) = titlebar::bar(&self.title_text(), cols, self.title.hover, &colors);
         let (w, _) = client_size(self.hwnd);
         let height = self.bar_px();
         let cw = self.renderer.fonts.cell_w;
@@ -401,6 +328,23 @@ impl App {
                 color,
             });
         }
+        let (size, thickness) = {
+            let f = &self.renderer.fonts;
+            (f.scale(ICON_SIZE), f.scale(1.0).max(1))
+        };
+        for span in &spans {
+            let area = [left + span.x0 * cw, 0, (span.x1 - span.x0) * cw, height];
+            let lit = span.button == BarButton::Close && self.title.hover == Some(BarButton::Close);
+            let color = if lit { colors.close_text } else { colors.text };
+            self.layers.top.extend(titlebar::icon(
+                span.button,
+                maximized,
+                area,
+                size,
+                thickness,
+                color,
+            ));
+        }
         let mut cfg = self.cfg.clone();
         cfg.terminal.scrollback = 0;
         let size = GridSize {
@@ -413,8 +357,6 @@ impl App {
         self.layers.title = Some(t);
         self.title.spans = spans;
     }
-
-    // ---- the menu
 
     pub(super) fn menu_state(&self) -> menu::State {
         menu::State {
@@ -430,14 +372,10 @@ impl App {
         }
     }
 
-    /// Where the config file is (`--config` or the default place).
     pub(super) fn config_file(&self) -> Option<std::path::PathBuf> {
         self.config_path.clone().or_else(config::default_path)
     }
 
-    /// Save one setting in the config file. A file that can't be changed
-    /// (not valid, read-only) only gets a beep: the change still applies to
-    /// the window that is open.
     fn save_setting(&self, key: &str, value: &str) {
         let saved = self
             .config_file()
@@ -449,7 +387,6 @@ impl App {
         }
     }
 
-    /// Do what a menu entry says.
     pub(super) fn run_choice(&mut self, choice: Choice, state: menu::State) {
         let hwnd = self.hwnd;
         let post = |command: u32| unsafe {
@@ -483,8 +420,6 @@ impl App {
             Choice::CopyOnSelect => {
                 self.cfg.mouse.copy_on_select = !state.copy_on_select;
             }
-            // Applied by reading the file back (below): the theme is a
-            // setting like the others, with the [colors] on top of it.
             Choice::Theme(_) => {}
             Choice::NewTabProfile(n) => self.new_tab_profile(n),
         }
@@ -496,8 +431,6 @@ impl App {
         }
     }
 
-    /// Hidden title bar <-> the Windows one, and remember it in the config
-    /// file (so it is the same the next time).
     pub(super) fn toggle_title_bar(&mut self) {
         let mode = match self.cfg.window.title_bar {
             TitleBarMode::Hover => TitleBarMode::Native,
@@ -507,7 +440,6 @@ impl App {
         self.run_choice(Choice::TitleBar(mode), state);
     }
 
-    /// Switch between the Windows title bar and the hidden one while running.
     pub(super) fn set_title_mode(&mut self, mode: TitleBarMode) {
         self.cfg.window.title_bar = mode;
         set_frameless(mode == TitleBarMode::Hover);
@@ -516,13 +448,9 @@ impl App {
             self.title.timer = false;
             unsafe { KillTimer(self.hwnd, TIMER_TITLE) };
         }
-        // Posted: changing the frame resizes the window, and the resize
-        // message needs the app, which is borrowed right now.
         unsafe { PostMessageW(self.hwnd, WM_APP_FRAME, 0, 0) };
     }
 
-    /// `Options…`: open the config file (written from the template first if
-    /// it isn't there yet) in whatever opens `.toml`, else in Notepad.
     fn open_config(&self) {
         let Some(path) = self.config_file() else {
             return;
@@ -558,7 +486,6 @@ impl App {
         }
     }
 
-    /// `New Window`: another mittens, with the same config file.
     fn new_window(&self) {
         let Ok(exe) = std::env::current_exe() else {
             return;
@@ -571,8 +498,6 @@ impl App {
     }
 }
 
-/// The menu at the mouse pointer, or at the top-left of the window when the
-/// pointer is somewhere else (the `menu` command from the keyboard).
 pub(super) fn pop_up_at_pointer(hwnd: HWND) {
     let mut pt = POINT { x: 0, y: 0 };
     let mut r: RECT = unsafe { std::mem::zeroed() };
@@ -590,9 +515,6 @@ pub(super) fn pop_up_at_pointer(hwnd: HWND) {
     pop_up(hwnd, pt.x, pt.y);
 }
 
-/// Show the menu at a screen position and wait for a choice. Called from the
-/// window procedure with the app *not* borrowed: the menu runs its own
-/// message loop, and the window has to keep painting meanwhile.
 pub(super) fn pop_up(hwnd: HWND, x: i32, y: i32) {
     let Some(state) = with_app(|a| a.menu_state()) else {
         return;
@@ -621,12 +543,9 @@ pub(super) fn pop_up(hwnd: HWND, x: i32, y: i32) {
             with_app(|a| a.run_choice(choice, state));
         }
     }
-    // The pointer may be anywhere now: let the bar decide again.
     with_app(|a| a.title_update(None));
 }
 
-/// A Windows menu for `entries`. The command id of the n-th item (counting
-/// from 1) is `n`; `ids[n - 1]` says what it does.
 unsafe fn build_menu(entries: &[Entry], ids: &mut Vec<Choice>) -> HMENU {
     unsafe {
         let hmenu = CreatePopupMenu();

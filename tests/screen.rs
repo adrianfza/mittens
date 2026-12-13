@@ -1,10 +1,5 @@
-//! What ends up on the screen when programs print things: shells, nvim-like
-//! full-screen apps, wide characters, scrolling regions, colors. The expected
-//! screens are in tests/golden/.
-//!
-//! These test the terminal model (where each character lands, with which
-//! colors). How the characters are *drawn* is checked with the Wine
-//! screenshots in tests/wine/.
+//! What ends up on the screen when programs print things: shells, nvim-like full-screen apps, wide
+//! characters, scrolling regions, colors.
 
 mod common;
 use alacritty_terminal::grid::Dimensions;
@@ -35,7 +30,6 @@ fn nvim_like_screen() {
     assert!(mode.contains(TermMode::BRACKETED_PASTE));
     assert!(mode.contains(TermMode::FOCUS_IN_OUT));
     assert!(mode.contains(TermMode::SHOW_CURSOR));
-    // Powerline separators and Nerd Font icons are kept as the private-use characters they are.
     assert_eq!(s.cell(8, 11).c, '\u{e0b0}');
     assert_eq!(s.cell(4, 2).c, '\u{e7a8}');
 }
@@ -57,7 +51,6 @@ fn wide_and_combining_characters() {
     let mut s = Screen::new(20, 14);
     s.feed(&fixture("unicode_wide.ans"));
     golden("unicode_wide.txt", &s.text());
-    // A wide character takes two cells: the second one is a spacer.
     let wide = (0..20).find(|&x| s.cell(x, 0).c == '日').unwrap();
     assert!(
         s.cell(wide, 0)
@@ -85,11 +78,11 @@ fn colors_and_attributes() {
 #[test]
 fn answers_to_queries() {
     let mut s = Screen::new(80, 24);
-    s.feed_str("\x1b[5;9H"); // move the cursor
-    s.feed_str("\x1b[6n"); // where is the cursor?
-    s.feed_str("\x1b[c"); // who are you?
-    s.feed_str("\x1b[14t"); // window size in pixels
-    s.feed_str("\x1b[18t"); // window size in characters
+    s.feed_str("\x1b[5;9H");
+    s.feed_str("\x1b[6n");
+    s.feed_str("\x1b[c");
+    s.feed_str("\x1b[14t");
+    s.feed_str("\x1b[18t");
     let replies: Vec<String> = s
         .actions
         .iter()
@@ -114,7 +107,7 @@ fn answers_to_queries() {
 #[test]
 fn color_queries_get_the_theme_colors() {
     let mut s = Screen::new(80, 24);
-    s.feed_str("\x1b]11;?\x1b\\"); // what's the background?
+    s.feed_str("\x1b]11;?\x1b\\");
     let Action::Reply(bytes) = &s.actions[0] else {
         panic!("no reply: {:?}", s.actions)
     };
@@ -169,7 +162,7 @@ fn a_stuck_synchronized_update_can_be_flushed() {
     let mut s = Screen::new(30, 4);
     s.feed_str("\x1b[?2026hhidden for now");
     assert_eq!(s.text(), "\n");
-    s.term.flush_sync(); // what the sync timer does after its deadline
+    s.term.flush_sync();
     assert_eq!(s.text(), "hidden for now\n");
 }
 
@@ -184,7 +177,6 @@ fn long_lines_wrap_and_reflow_on_resize() {
     assert_eq!(s.line(0), "abcdefghijklmnopqrst");
     assert_eq!(s.line(1), "uvwxyz");
     s.resize(5, 5);
-    // Six lines of five: the first four moved into the history, the rest is on screen.
     assert_eq!(s.line(0), "uvwxy");
     assert_eq!(s.line(1), "z");
     s.term.scroll(4);
@@ -240,7 +232,6 @@ fn bracketed_paste_and_other_modes_follow_the_program() {
 #[test]
 fn garbage_does_not_break_the_terminal() {
     let mut s = Screen::new(20, 5);
-    // Cut-off sequences, bad UTF-8, huge numbers, a lone ESC at the end.
     s.feed(b"\x1b[999999999999;1H\x1b[\xff\xfe\x1b]0;unfinished title");
     s.feed(b"\x1b[38;2;1m\x1b[?9999h\x1b(Z\x1bP+q\x1b\\ok\x1b");
     s.feed_str("\x1b[0m\x1b[2J\x1b[Hstill works");

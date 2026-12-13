@@ -14,9 +14,7 @@ pub enum TabBarMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TitleBarMode {
-    /// The usual Windows title bar.
     Native,
-    /// Hidden until the pointer rests at the top edge, like in Zen.
     Hover,
 }
 
@@ -42,22 +40,15 @@ impl TitleBarMode {
 }
 
 settings! {
-    /// The window and what is drawn around the terminal.
     WindowSettings {
-        /// Pixels around the text.
         padding: u32, "padding", 6;
-        /// Starting size, in cells.
         columns: u16, "columns", 110;
         rows: u16, "rows", 30;
         dark_title_bar: bool, "dark_title_bar", true;
         tab_bar: TabBarMode, "tab_bar", TabBarMode::Auto;
-        /// How much text in panes you are not typing in fades (0 to 1).
         inactive_pane_dim: f32, "inactive_pane_dim", 0.25;
         title_bar: TitleBarMode, "title_bar", TitleBarMode::Hover;
-        /// Milliseconds the pointer must rest at the top edge before the
-        /// title bar slides in, so moving past it does nothing.
         title_bar_delay: u32, "title_bar_delay", 350;
-        /// Milliseconds after the pointer leaves before the title bar hides.
         title_bar_hide_delay: u32, "title_bar_hide_delay", 600;
     }
 }

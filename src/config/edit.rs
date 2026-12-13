@@ -1,13 +1,8 @@
 //! Changing one setting in the config file without touching the rest of it.
-//!
-//! The window's right-click menu saves what you pick (tab bar, cursor trail,
-//! title bar...). The file is the user's own, with their comments and their
-//! order, so this edits the text instead of writing it out again.
 
 use super::{DEFAULT_CONFIG, parse_in};
 use std::path::Path;
 
-/// Where the flat keys end: the first `[table]` header (or the end of the text).
 fn flat_end(lines: &[&str]) -> usize {
     lines
         .iter()
@@ -15,22 +10,18 @@ fn flat_end(lines: &[&str]) -> usize {
         .unwrap_or(lines.len())
 }
 
-/// Does this line set `key`? (`key = ...`, with no `#` in front.)
 fn sets(line: &str, key: &str) -> bool {
     let t = line.trim_start();
     t.strip_prefix(key)
         .is_some_and(|rest| rest.trim_start().starts_with('='))
 }
 
-/// Is this line `# key = ...`, a commented-out setting?
 fn commented(line: &str, key: &str) -> bool {
     line.trim_start()
         .strip_prefix('#')
         .is_some_and(|rest| sets(rest, key))
 }
 
-/// The comment that ends a setting line (`  # like this`, spaces included),
-/// or "" if it has none.
 fn trailing_comment(line: &str) -> &str {
     let mut quoted = false;
     for (i, c) in line.char_indices() {
@@ -44,19 +35,12 @@ fn trailing_comment(line: &str) -> &str {
 }
 
 /// `text` with `key` set to `value` (a TOML value: `true`, `12`, `"hover"`).
-///
-/// - A line that already sets the key is changed in place, keeping its comment.
-/// - Else a commented-out `# key = ...` line becomes the setting.
-/// - Else the setting is added after the last flat setting.
-///
-/// The result is checked like a config file is when mittens starts; if it
-/// wouldn't load, nothing is changed and the reason comes back.
 pub fn set_key(text: &str, key: &str, value: &str) -> Result<String, String> {
     set_key_in(text, key, value, None)
 }
 
-/// Like [`set_key`], for a config file in the folder `dir` (a `theme` is
-/// checked against the files in `dir\themes` too).
+/// Like [`set_key`], for a config file in the folder `dir` (a `theme` is checked against the files
+/// in `dir\themes` too).
 pub fn set_key_in(
     text: &str,
     key: &str,
@@ -74,8 +58,6 @@ pub fn set_key_in(
     } else if let Some(i) = flat.iter().position(|l| commented(l, key)) {
         out[i] = format!("{key} = {value}");
     } else {
-        // After the last line with a setting, so it lands with its neighbors
-        // and not after the blank lines that lead into `[colors]`.
         let at = flat
             .iter()
             .rposition(|l| {
@@ -93,8 +75,7 @@ pub fn set_key_in(
     Ok(result)
 }
 
-/// Save `key = value` in the config file at `path`. A missing file starts from
-/// the template, so the user gets the comments too.
+/// Save `key = value` in the config file at `path`.
 pub fn save_key(path: &Path, key: &str, value: &str) -> Result<(), String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -126,10 +107,8 @@ pub fn toml_string(text: &str) -> String {
     out
 }
 
-/// Create the config file with its comments, if there is none yet, and set
-/// `shell` in it when one is given. This is what the installer calls. A file
-/// that exists is never touched: it is the user's. Returns whether the file
-/// was created.
+/// Create the config file with its comments, if there is none yet, and set `shell` in it when one
+/// is given.
 pub fn init(path: &Path, shell: Option<&str>) -> Result<bool, String> {
     if path.exists() {
         return Ok(false);
@@ -245,7 +224,6 @@ mod tests {
 
     #[test]
     fn a_key_in_a_table_is_not_the_flat_key() {
-        // The same name under [keys] is a shortcut, not the setting.
         let text = "tab_bar = \"auto\"\n\n[keys]\ntab_bar = \"ctrl+b\"\n";
         let out = set_key(text, "tab_bar", "\"never\"").unwrap();
         assert_eq!(out, "tab_bar = \"never\"\n\n[keys]\ntab_bar = \"ctrl+b\"\n");
@@ -270,7 +248,6 @@ mod tests {
         ] {
             let out = set_key(DEFAULT_CONFIG, key, value).unwrap();
             assert!(parse(&out).is_ok(), "{key}");
-            // Only that one line changed, the comments are all still there.
             assert_eq!(out.lines().count(), DEFAULT_CONFIG.lines().count(), "{key}");
         }
         let out = set_key(DEFAULT_CONFIG, "title_bar", "\"native\"").unwrap();
@@ -285,9 +262,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         save_key(&path, "title_bar", "\"native\"").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("# ")); // the template's comments came along
+        assert!(text.contains("# "));
         assert_eq!(parse(&text).unwrap().window.title_bar, TitleBarMode::Native);
-        // Saving again changes the same line.
         save_key(&path, "title_bar", "\"hover\"").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let lines = text

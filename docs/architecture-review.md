@@ -10,7 +10,7 @@ order. Nothing here was measured on a real Windows PC: the speed numbers from
 
 | Claim | Verdict | What the code really does |
 |---|---|---|
-| One codepoint per cell is drawn, no text shaping | **True, with a detail wrong** | GDI draws one character per cell. `cmap.rs` only answers "which font has this character" for fallback; it is not the drawing path. Combining marks, variation selectors and joined emoji (ZWJ) are stored by alacritty_terminal but never read by mittens, so they vanish. Emoji are single-color. No ligatures. |
+| One codepoint per cell is drawn, no text shaping | **True, with two details wrong** | GDI draws one cell at a time. `cmap.rs` only answers "which font has this character" for fallback; it is not the drawing path. Combining accents are drawn: the base letter and its marks go to GDI together and are stacked, without OpenType mark positioning. What is missing is real shaping: joined emoji (ZWJ), flags and skin tones do not become one glyph, emoji are single-color, and there are no ligatures. |
 | alacritty_terminal is a ceiling | **Half true** | No kitty graphics and no sixel: true. Kitty keyboard protocol: the library has it (mode stack, off by default); mittens does not turn it on and `keys.rs` does not write the CSI-u form, so the missing piece is in mittens. "Slow byte parser": outdated, vte 0.15 skips plain text with a SIMD search (`memchr`) and validates UTF-8 in bulk; only escape sequences go through the state machine. |
 | portable-pty hides ConPTY; load a bundled `conpty.dll` first | **False, already done** | The vendored copy (`vendor/portable-pty/src/win/psuedocon.rs`) already looks for `conpty.dll` + `OpenConsole.exe` next to the exe and in `%LOCALAPPDATA%\mittens\conpty` (full paths only), and falls back to the one in kernel32. It creates the console with flags `0`, like Alacritty. `scripts/get-conpty.ps1` and the installer task fetch Microsoft's build. |
 | The tab bar and dividers are tied to the text grid | **Was true, now mostly fixed** | Batch 6 draws dividers and the title bar as pixel rectangles (`Scene.fills`). Only the tab bar is still a hidden text terminal. |
@@ -36,9 +36,10 @@ Sizes: S = a day or less, M = a few days, L = a week or more.
    `// SAFETY:` on `unsafe` blocks unless you want those gone too. The
    `///` on settings fields are plain attributes of the `settings!` macro, not
    data, so removing them is safe.
-2. **Combining marks, variation selectors, ZWJ (S to M).** Read
-   `cell.zerowidth()` and draw those characters into the same cell. Fixes accents
-   and most joined emoji without any new dependency.
+2. **See what accents and emoji sequences really do (S).** Add a fixture with
+   accented letters, flags, skin tones and joined emoji, look at the result in
+   both renderers, and fix what can be fixed without DirectWrite. The rest
+   belongs to step 5.
 3. **Kitty keyboard protocol (M).** Set `kitty_keyboard` in `term_config`, encode
    CSI-u in `keys.rs`, test with nvim. Open question to test first: how ConPTY
    treats CSI-u coming in from the terminal for programs running through it

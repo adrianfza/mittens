@@ -21,9 +21,7 @@ pub enum BellMode {
 }
 
 settings! {
-    /// The terminal emulation: history, clipboard access for programs, bell.
     TerminalSettings {
-        /// Lines kept above the screen.
         scrollback: usize, "scrollback", 10_000;
         osc52: Osc52Mode, "osc52", Osc52Mode::Write;
         bell: BellMode, "bell", BellMode::Flash;

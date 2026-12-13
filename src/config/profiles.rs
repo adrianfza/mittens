@@ -1,22 +1,4 @@
 //! Shell profiles: named ways to start a shell.
-//!
-//! ```toml
-//! default_profile = "work"        # optional: what new panes run
-//!
-//! [[profiles]]
-//! name = "work"
-//! shell = "pwsh"
-//! cwd = 'C:\work'
-//! env = { EDITOR = "nvim" }
-//!
-//! [[profiles]]
-//! name = "arch-ish"
-//! shell = "zsh"
-//! ```
-//!
-//! The first nine profiles can be opened in a new tab with the commands
-//! `new_tab_profile_1` to `new_tab_profile_9`, from the title bar menu, or the
-//! first pane can use one with `mittens --profile work`.
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -155,7 +137,6 @@ shell_args = ["-l"]
         let e = parse("default_profile = \"x\"\n[[profiles]]\nname = \"a\"\nshell = \"zsh\"")
             .unwrap_err();
         assert!(e.contains("the profiles are a"), "{e}");
-        // A misspelled key inside a profile is named.
         let e = parse("[[profiles]]\nname = \"a\"\nshel = \"zsh\"").unwrap_err();
         assert!(e.contains("shel"), "{e}");
     }

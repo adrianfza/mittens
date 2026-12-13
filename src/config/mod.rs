@@ -1,26 +1,4 @@
 //! User configuration, loaded from `%APPDATA%\mittens\config.toml`.
-//!
-//! Every setting has a default, so an empty file (or no file) is valid. On
-//! first launch the commented template in [`DEFAULT_CONFIG`] is written to disk
-//! so the user has something to edit.
-//!
-//! The settings are split in groups, one struct each, like the option groups of
-//! kitty. The file itself stays flat (`font_size = 12`), plus the tables
-//! `[colors]` and `[keys]` and the list `[[profiles]]`.
-//!
-//! | group                    | in `Config`   | what it holds                              |
-//! |--------------------------|---------------|--------------------------------------------|
-//! | [`ShellSettings`]        | `shell`       | which shell, MSYS2 location                |
-//! | [`FontSettings`]         | `font`        | font family, fallbacks, size               |
-//! | [`TypographySettings`]   | `typography`  | line height, letter spacing                |
-//! | [`WindowSettings`]       | `window`      | size, padding, title bar, tab bar          |
-//! | [`CursorSettings`]       | `cursor`      | shape and the trail                        |
-//! | [`MouseSettings`]        | `mouse`       | copy on select, right click                |
-//! | [`TerminalSettings`]     | `terminal`    | scrollback, OSC 52, bell                   |
-//! | [`RenderSettings`]       | `render`      | GPU or GDI                                 |
-//! | [`ThemeSettings`]        | `theme`       | which color theme                          |
-//! | [`ColorSettings`]        | `colors`      | the theme and `[colors]` put together      |
-//! | [`Shortcuts`]            | `shortcuts`   | `[keys]`                                   |
 
 #[macro_use]
 mod group;
@@ -80,7 +58,6 @@ pub struct Config {
     pub profiles: Vec<Profile>,
 }
 
-/// The two tables of the file.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Tables {
@@ -118,8 +95,7 @@ impl Config {
     }
 }
 
-/// Why the config could not be used. The terminal still starts with
-/// defaults and prints this message at the top of the screen.
+/// Why the config could not be used.
 #[derive(Debug)]
 pub struct ConfigError {
     pub path: PathBuf,
@@ -132,7 +108,6 @@ impl fmt::Display for ConfigError {
     }
 }
 
-/// The known key that `key` is most likely a typo of.
 fn closest<'a>(key: &str, known: &[&'a str]) -> Option<&'a str> {
     let (distance, best) = known
         .iter()
@@ -141,7 +116,6 @@ fn closest<'a>(key: &str, known: &[&'a str]) -> Option<&'a str> {
     (distance <= 2.max(key.len() / 4)).then_some(best)
 }
 
-/// Number of single-letter changes between two words.
 fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
@@ -159,9 +133,6 @@ fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// Reads one group out of the file. Keys of other groups are ignored here;
-/// `parse` looks for keys nobody owns. Reading the text again for each group
-/// (it takes microseconds) keeps the line and column in error messages.
 fn group<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T, String> {
     toml::from_str(text).map_err(|e| e.to_string())
 }
@@ -170,8 +141,8 @@ pub fn parse(text: &str) -> Result<Config, String> {
     parse_in(text, None)
 }
 
-/// Like [`parse`], for a config file in the folder `dir`: a `theme` is looked
-/// for among the files of `dir\themes` too.
+/// Like [`parse`], for a config file in the folder `dir`: a `theme` is looked for among the files
+/// of `dir\themes` too.
 pub fn parse_in(text: &str, dir: Option<&Path>) -> Result<Config, String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
     let known: Vec<&str> = known_keys().collect();
@@ -220,7 +191,7 @@ pub fn default_path() -> Option<PathBuf> {
     Some(base.join("mittens").join("config.toml"))
 }
 
-/// Load the config. Never fails: problems are returned next to the defaults.
+/// Load the config.
 pub fn load(path: Option<&Path>) -> (Config, Option<ConfigError>) {
     let Some(path) = path.map(Path::to_path_buf).or_else(default_path) else {
         return (Config::default(), None);
@@ -231,7 +202,6 @@ pub fn load(path: Option<&Path>) -> (Config, Option<ConfigError>) {
             Err(message) => (Config::default(), Some(ConfigError { path, message })),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // First launch: drop the template so there is something to edit.
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
@@ -257,8 +227,6 @@ mod tests {
         assert_eq!(parse(DEFAULT_CONFIG).unwrap(), Config::default());
     }
 
-    /// Every key of every group is written in the template, so nothing is
-    /// left undocumented.
     #[test]
     fn template_mentions_every_key() {
         for key in known_keys() {
@@ -300,7 +268,6 @@ mod tests {
         assert_eq!(cfg.font.size, 14.0);
         assert_eq!(cfg.colors.background, Hex { r: 0, g: 0, b: 0 });
         assert_eq!(cfg.colors.foreground, ColorSettings::default().foreground);
-        // Everything else is untouched.
         assert_eq!(cfg.window, WindowSettings::default());
         assert_eq!(cfg.cursor, CursorSettings::default());
     }
@@ -350,7 +317,6 @@ mod tests {
         assert!(err.contains("did you mean `cursor_style`"), "{err}");
         let err = parse("tab_bars = \"never\"").unwrap_err();
         assert!(err.contains("`tab_bar`"), "{err}");
-        // Nothing close: no guess.
         let err = parse("completely_different = 1").unwrap_err();
         assert!(!err.contains("did you mean"), "{err}");
         assert_eq!(edit_distance("kitten", "sitting"), 3);
@@ -393,7 +359,6 @@ mod tests {
         assert_eq!(c.trail_decay, [0.1, 0.4]);
         assert_eq!(c.trail_start_threshold, 2);
         assert_eq!(c.trail_thickness, 2);
-        // White unless told otherwise.
         assert_eq!(
             c.trail_color,
             TrailColor::Rgb(Hex {
@@ -456,7 +421,6 @@ mod tests {
         assert_eq!(c.theme.name, "nord");
         assert_eq!(c.colors.background, Hex::parse("#2e3440").unwrap());
         assert_eq!(c.colors.palette[1], Hex::parse("#bf616a").unwrap());
-        // No theme: mittens' own colors.
         assert_eq!(parse("").unwrap().colors, ColorSettings::default());
         assert!(
             parse("theme = \"nope\"")
@@ -471,14 +435,11 @@ mod tests {
             .unwrap();
         assert_eq!(c.colors.cursor, Hex::parse("#ff00ff").unwrap());
         assert_eq!(c.colors.palette[2], Hex::parse("#00ff00").unwrap());
-        // The rest is Nord's.
         assert_eq!(c.colors.foreground, Hex::parse("#d8dee9").unwrap());
         assert_eq!(c.colors.palette[1], Hex::parse("#bf616a").unwrap());
         assert!(parse("[colors]\ncolor16 = \"#000000\"").is_err());
     }
 
-    /// The first template listed every color. Those lines are mittens' own
-    /// colors, not a choice, so they must not hide a theme picked later.
     #[test]
     fn the_colors_of_an_old_config_do_not_hide_a_theme() {
         let old = "[colors]\nforeground = \"#d8dee9\"\nbackground = \"#14161b\"\n\
@@ -489,7 +450,6 @@ mod tests {
         let c = parse(&format!("theme = \"dracula\"\n{old}")).unwrap();
         assert_eq!(c.colors.background, Hex::parse("#282a36").unwrap());
         assert_eq!(c.colors.palette[2], Hex::parse("#50fa7b").unwrap());
-        // A color that is not mittens' own is a choice.
         let c = parse("theme = \"dracula\"\n[colors]\nbackground = \"#000000\"").unwrap();
         assert_eq!(c.colors.background, Hex::parse("#000000").unwrap());
     }

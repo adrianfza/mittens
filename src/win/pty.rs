@@ -11,8 +11,6 @@ pub struct Pty {
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
-/// Start where mittens was launched from, unless that's just the Start menu or
-/// Explorer (System32 / the exe's own folder): then start in the user's home.
 fn start_dir() -> Option<PathBuf> {
     let cwd = std::env::current_dir().ok();
     let exe_dir = std::env::current_exe()
@@ -48,8 +46,7 @@ impl crate::session::Child for Pty {
 }
 
 impl Pty {
-    /// Start `spec`. `on_output` runs on a reader thread for every chunk the
-    /// shell prints; `on_exit` runs once when the shell process ends.
+    /// Start `spec`.
     pub fn spawn(
         spec: &ShellSpec,
         cols: u16,
@@ -80,7 +77,6 @@ impl Pty {
             .slave
             .spawn_command(cmd)
             .map_err(|e| format!("could not start {}: {e}", spec.program.display()))?;
-        // The child has its own handles now; ours would keep the console alive.
         drop(pair.slave);
 
         let killer = child.clone_killer();

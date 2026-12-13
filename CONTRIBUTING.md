@@ -63,9 +63,10 @@ Explain *why* in the body when it isn't obvious.
 - The title is written like a commit message (`feat: ...`), because it becomes
   the commit on `main`.
 - Link the milestone and labels from the issue.
-- CI runs two jobs, **Format and tests** (Linux) and **Windows build** (clippy
-  with warnings as errors, the tests, a release build whose `mittens.exe` is
-  attached to the run). Both must be green.
+- CI runs **Format and tests** (Linux), **Windows build** (clippy with warnings
+  as errors, the tests, a release build whose `mittens.exe` is attached to the
+  run) and **Dependencies** (`cargo deny`: no network crates, no known
+  advisories). All must be green.
 - Answer every review comment (the conversation must be resolved).
 - Merge with **Squash and merge**. The branch is deleted automatically and the
   issue closes by itself.

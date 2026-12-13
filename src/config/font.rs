@@ -1,14 +1,9 @@
 //! Which fonts are used.
 
 settings! {
-    /// The fonts. How they are laid out (line height, spacing) is in
-    /// `TypographySettings`.
     FontSettings {
-        /// The main font. It must be monospaced.
         family: String, "font_family", "Cascadia Mono".to_string();
-        /// Fonts tried, in order, for characters the main font doesn't have.
         fallback: Vec<String>, "fallback_fonts", Vec::new();
-        /// Size in points.
         size: f32, "font_size", 12.0;
     }
 }

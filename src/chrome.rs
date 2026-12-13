@@ -154,7 +154,6 @@ pub struct Span {
     pub x1: i32,
 }
 
-/// Longest a tab title gets before it's cut off with an ellipsis.
 const MAX_TITLE: i32 = 24;
 const MIN_TITLE: i32 = 3;
 
@@ -162,7 +161,6 @@ pub(crate) fn cells(s: &str) -> i32 {
     s.chars().map(|c| c.width().unwrap_or(0) as i32).sum()
 }
 
-/// `title` with control characters removed, cut to `max` cells.
 pub(crate) fn clip(title: &str, max: i32) -> String {
     let clean: String = title
         .chars()
@@ -186,9 +184,8 @@ pub(crate) fn clip(title: &str, max: i32) -> String {
     out
 }
 
-/// Output that draws a one-row tab bar `width` cells wide, and where each
-/// tab ended up (for mouse clicks). When the tabs don't fit, the ones
-/// before the active tab are left out.
+/// Output that draws a one-row tab bar `width` cells wide, and where each tab ended up (for mouse
+/// clicks).
 pub fn tab_bar(
     titles: &[String],
     active: usize,
@@ -196,7 +193,6 @@ pub fn tab_bar(
     colors: &TabColors,
 ) -> (Vec<u8>, Vec<Span>) {
     let n = titles.len();
-    // " 1 title " per tab plus a one cell gap.
     let overhead = |i: usize| 3 + (i + 1).to_string().len() as i32 + 1;
     let total_overhead: i32 = (0..n).map(overhead).sum();
     let max_title = ((width - total_overhead) / n.max(1) as i32).clamp(MIN_TITLE, MAX_TITLE);
@@ -207,7 +203,6 @@ pub fn tab_bar(
         .collect();
     let widths: Vec<i32> = labels.iter().map(|l| cells(l)).collect();
 
-    // Drop tabs from the left until the active one fits.
     let mut first = 0;
     while first < active && widths[first..=active].iter().map(|w| w + 1).sum::<i32>() > width {
         first += 1;
@@ -438,10 +433,9 @@ mod tests {
             ]
         );
         assert_eq!(tab_at(&spans, 3), Some(0));
-        assert_eq!(tab_at(&spans, 7), None); // the gap
+        assert_eq!(tab_at(&spans, 7), None);
         assert_eq!(tab_at(&spans, 9), Some(1));
         assert_eq!(tab_at(&spans, 30), None);
-        // The active tab has its own background.
         let cell = &t.term.grid()[Point::new(Line(0), Column(10))];
         assert_eq!(
             cell.bg,
@@ -464,7 +458,6 @@ mod tests {
         let (_, spans) = tab_bar(&names, 7, 70, &colors());
         assert_eq!(spans.len(), 8);
         assert!(spans.last().unwrap().x1 <= 70);
-        // The titles got shorter than they'd like to be.
         assert!(spans[0].x1 - spans[0].x0 <= 8);
     }
 
@@ -482,7 +475,6 @@ mod tests {
         let (bytes, spans) = tab_bar(&titles(&["a\x1b[31mb\u{7}", "日本語"]), 0, 40, &colors());
         let t = screen(&bytes, 40, 1);
         assert!(!row(&t, 0, 40).contains('\x1b'));
-        // Wide characters count twice: " 2 " + 6 + " " = 10 cells.
         assert_eq!(spans[1].x1 - spans[1].x0, 10);
     }
 }

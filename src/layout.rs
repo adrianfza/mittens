@@ -1,9 +1,5 @@
-//! How panes are arranged inside a tab: a tree of splits, like kitty's
-//! "splits" layout and WezTerm's panes.
-//!
-//! Everything is measured in terminal cells. Between two panes there is one
-//! cell for the divider, so panes always have a whole number of columns and
-//! rows and no pixels are wasted.
+//! How panes are arranged inside a tab: a tree of splits, like kitty's "splits" layout and
+//! WezTerm's panes.
 
 pub type PaneId = u32;
 
@@ -29,9 +25,7 @@ impl Rect {
 /// Which way a split divides its area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
-    /// Side by side: a left pane and a right pane, a vertical divider between.
     Columns,
-    /// Stacked: a top pane and a bottom pane, a horizontal divider between.
     Rows,
 }
 
@@ -52,7 +46,6 @@ enum Node {
     Leaf(PaneId),
     Split {
         axis: Axis,
-        /// The share of the space (without the divider) that `a` gets.
         ratio: f32,
         a: Box<Node>,
         b: Box<Node>,
@@ -81,8 +74,6 @@ fn min_size(axis: Axis) -> i32 {
     }
 }
 
-/// The least room `node` needs along `axis`: every pane in it at its minimum,
-/// plus the dividers between them.
 fn min_needed(node: &Node, axis: Axis) -> i32 {
     match node {
         Node::Leaf(_) => min_size(axis),
@@ -102,9 +93,6 @@ fn min_needed(node: &Node, axis: Axis) -> i32 {
     }
 }
 
-/// Sizes of the two halves of `total` cells split at `ratio`, with one cell
-/// for the divider. Each half keeps at least what the panes inside it need,
-/// if there's room. If there isn't, the space is shared in that proportion.
 fn halves(axis: Axis, total: i32, ratio: f32, a: &Node, b: &Node) -> (i32, i32) {
     let avail = (total - 1).max(0);
     let (min_a, min_b) = (min_needed(a, axis), min_needed(b, axis));
@@ -181,7 +169,6 @@ impl Node {
         }
     }
 
-    /// Replace the leaf `target` with a split holding it and `new`.
     fn split(&mut self, target: PaneId, axis: Axis, new: PaneId) -> bool {
         match self {
             Node::Leaf(id) if *id == target => {
@@ -198,8 +185,6 @@ impl Node {
         }
     }
 
-    /// Remove the leaf `id`; its sibling takes the space. The caller makes
-    /// sure `id` isn't the only leaf.
     fn remove(&mut self, id: PaneId) -> bool {
         let Node::Split { a, b, .. } = self else {
             return false;
@@ -273,8 +258,8 @@ impl Layout {
         }
     }
 
-    /// Which way to split a pane of `r` cells whose cells are `cell_w` x
-    /// `cell_h` pixels: across its longer side, so the halves stay square-ish.
+    /// Which way to split a pane of `r` cells whose cells are `cell_w` x `cell_h` pixels: across
+    /// its longer side, so the halves stay square-ish.
     pub fn auto_axis(r: Rect, cell_w: i32, cell_h: i32) -> Axis {
         if r.w * cell_w >= r.h * cell_h {
             Axis::Columns
@@ -305,8 +290,7 @@ impl Layout {
         }]
     }
 
-    /// The pane next to `from` in direction `dir`, if any. Of several, the
-    /// one sharing the most edge with `from`.
+    /// The pane next to `from` in direction `dir`, if any.
     pub fn neighbor(rects: &[(PaneId, Rect)], from: PaneId, dir: Dir) -> Option<PaneId> {
         let (_, f) = rects.iter().find(|(id, _)| *id == from)?;
         let overlap = |a0: i32, a1: i32, b0: i32, b1: i32| (a1.min(b1) - a0.max(b0)).max(0);
@@ -334,13 +318,10 @@ impl Layout {
                 };
                 (adjacent && shared > 0).then_some((*id, shared, r.y, r.x))
             })
-            // Most shared edge first; then the top-most, left-most.
             .min_by_key(|&(_, shared, y, x)| (-shared, y, x))
             .map(|(id, ..)| id)
     }
 
-    /// The path of splits from the root down to the one holding `id`, with
-    /// which side `id` is on at each: `(path to the split, id is in b)`.
     fn ancestors(&self, id: PaneId) -> Vec<(Vec<bool>, bool)> {
         let mut out = Vec::new();
         let mut path: Vec<bool> = Vec::new();
@@ -354,7 +335,6 @@ impl Layout {
         out
     }
 
-    /// The rectangle of the split at `path`.
     fn split_rect(&self, area: Rect, path: &[bool]) -> Option<Rect> {
         let mut node = &self.root;
         let mut r = area;
@@ -370,8 +350,8 @@ impl Layout {
         Some(r)
     }
 
-    /// Move the divider of the split at `path` so it sits at cell `pos`
-    /// (x for side-by-side splits, y for stacked ones).
+    /// Move the divider of the split at `path` so it sits at cell `pos` (x for side-by-side splits,
+    /// y for stacked ones).
     pub fn set_divider(&mut self, area: Rect, path: &[bool], pos: i32) {
         let Some(r) = self.split_rect(area, path) else {
             return;
@@ -388,7 +368,6 @@ impl Layout {
                 Axis::Rows => (r.y, r.h),
             };
             let avail = (total - 1).max(1);
-            // Neither side may get less than the panes inside it need.
             let min_a = min_needed(a_node, *axis);
             let min_b = min_needed(b_node, *axis);
             let hi = (avail - min_b).max(min_a);
@@ -408,8 +387,7 @@ impl Layout {
             })
     }
 
-    /// Grow `id` by `cells` toward `dir` (negative shrinks it). The divider on
-    /// that side moves; if there is none, the one on the other side does.
+    /// Grow `id` by `cells` toward `dir` (negative shrinks it).
     pub fn resize(&mut self, area: Rect, id: PaneId, dir: Dir, cells: i32) {
         let (axis, toward_end) = match dir {
             Dir::Left => (Axis::Columns, false),
@@ -422,8 +400,6 @@ impl Layout {
             Some(Node::Split { axis, .. }) => Some(*axis),
             _ => None,
         };
-        // The innermost split on that axis with the pane on the near side of
-        // its divider, or else the innermost one on that axis at all.
         let path = ancestors
             .iter()
             .rev()
@@ -439,7 +415,6 @@ impl Layout {
         let Some(pos) = self.divider_pos(area, &path) else {
             return;
         };
-        // Either way the divider moves the way the pane was asked to grow.
         self.set_divider(area, &path, pos + if toward_end { cells } else { -cells });
     }
 
@@ -501,7 +476,6 @@ mod tests {
         let mut l = two();
         assert!(l.split(2, Axis::Rows, 3));
         assert!(l.split(1, Axis::Rows, 4));
-        // Every cell of the area belongs to exactly one pane or divider.
         let mut owner = vec![0u8; (AREA.w * AREA.h) as usize];
         let mut mark = |r: Rect| {
             for y in r.y..r.y + r.h {
@@ -537,7 +511,7 @@ mod tests {
         let mut l = two();
         l.split(2, Axis::Rows, 3);
         let rects = l.rects(AREA);
-        assert_eq!(Layout::neighbor(&rects, 1, Dir::Right), Some(2)); // top-most of the two
+        assert_eq!(Layout::neighbor(&rects, 1, Dir::Right), Some(2));
         assert_eq!(Layout::neighbor(&rects, 3, Dir::Left), Some(1));
         assert_eq!(Layout::neighbor(&rects, 2, Dir::Down), Some(3));
         assert_eq!(Layout::neighbor(&rects, 3, Dir::Up), Some(2));
@@ -572,17 +546,12 @@ mod tests {
     #[test]
     fn resizing_with_the_keyboard() {
         let mut l = two();
-        // Grow the left pane to the right: its divider moves right.
         l.resize(AREA, 1, Dir::Right, 5);
         assert_eq!(rect_of(&l, AREA, 1).w, 45);
-        // Grow the right pane to the left: the same divider moves left.
         l.resize(AREA, 2, Dir::Left, 10);
         assert_eq!(rect_of(&l, AREA, 1).w, 35);
-        // The left pane has no divider on its left: asking it to grow that
-        // way moves the one on its right, so it shrinks.
         l.resize(AREA, 1, Dir::Left, 5);
         assert_eq!(rect_of(&l, AREA, 1).w, 30);
-        // Rows don't care about columns.
         l.resize(AREA, 1, Dir::Down, 3);
         assert_eq!(rect_of(&l, AREA, 1).h, 25);
     }
@@ -600,7 +569,6 @@ mod tests {
 
     #[test]
     fn auto_split_goes_across_the_longer_side() {
-        // 80x24 cells of 10x20 px: wider than tall.
         assert_eq!(
             Layout::auto_axis(Rect::new(0, 0, 80, 24), 10, 20),
             Axis::Columns

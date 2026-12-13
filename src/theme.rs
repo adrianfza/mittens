@@ -10,8 +10,7 @@ pub struct Theme {
     pub fg: Rgb,
     pub bg: Rgb,
     pub cursor: Rgb,
-    /// What marks "this one" in mittens' own drawing: the active split lines and
-    /// the active tab. The theme's bright blue, so every theme gets a fitting one.
+    /// What marks "this one" in mittens' own drawing: the active split lines and the active tab.
     pub accent: Rgb,
     pub palette: [Rgb; 256],
 }
@@ -24,7 +23,7 @@ fn rgb(h: Hex) -> Rgb {
     }
 }
 
-/// Blend `a` toward `b`. `t = 0` gives `a`, `t = 1` gives `b`.
+/// Blend `a` toward `b`.
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Rgb {
@@ -40,7 +39,6 @@ impl Theme {
         for (slot, hex) in palette.iter_mut().zip(c.palette.iter()) {
             *slot = rgb(*hex);
         }
-        // 16..=231: the 6x6x6 color cube.
         const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
         for i in 0..216 {
             palette[16 + i] = Rgb {
@@ -49,7 +47,6 @@ impl Theme {
                 b: LEVELS[i % 6],
             };
         }
-        // 232..=255: grayscale ramp.
         for i in 0..24 {
             let v = 8 + 10 * i as u8;
             palette[232 + i] = Rgb { r: v, g: v, b: v };
@@ -67,7 +64,7 @@ impl Theme {
         mix(c, self.bg, 0.34)
     }
 
-    /// Resolve one color. `overrides` holds colors a program changed with OSC 4/10/11.
+    /// Resolve one color.
     pub fn resolve(&self, color: Color, overrides: &Colors) -> Rgb {
         match color {
             Color::Spec(c) => c,
@@ -83,7 +80,6 @@ impl Theme {
                     NamedColor::Cursor => self.cursor,
                     NamedColor::DimForeground => self.dim(self.fg),
                     _ if idx < 16 => self.palette[idx],
-                    // DimBlack..=DimWhite sit right after Cursor (258).
                     _ => {
                         let base = idx - NamedColor::DimBlack as usize;
                         self.dim(overrides[base].unwrap_or(self.palette[base]))
@@ -125,7 +121,7 @@ impl Theme {
         overrides[NamedColor::Cursor].unwrap_or(self.cursor)
     }
 
-    /// Answer for an OSC color query (`ESC ] 4 ; n ; ? BEL` and friends).
+    /// Answer for an OSC color query (`ESC ] 4 ; n ; ?
     pub fn query(&self, index: usize, overrides: &Colors) -> Rgb {
         if let Some(c) = overrides[index] {
             return c;

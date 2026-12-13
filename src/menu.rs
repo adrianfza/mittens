@@ -1,12 +1,4 @@
 //! The right-click menu of the title bar.
-//!
-//! What is in it, which entries are ticked or grayed out, and which line of
-//! `config.toml` an entry changes. The window turns this into a Windows pop-up
-//! menu (`win/app/titlebar.rs`); keeping the list here makes it testable.
-//!
-//! The first group follows the system menu of Git Bash (mintty): Restore, Move,
-//! Size, Minimize, Maximize. Then the few settings that are easy to change
-//! while you work, and `Options…` for the rest.
 
 use crate::config::{TabBarMode, TitleBarMode, themes};
 
@@ -23,11 +15,8 @@ pub enum Choice {
     TitleBar(TitleBarMode),
     CursorTrail,
     CopyOnSelect,
-    /// A bundled color theme by name; "" is mittens' own colors.
     Theme(&'static str),
-    /// A new tab running profile number 1 to 9 of `[[profiles]]`.
     NewTabProfile(u8),
-    /// Open `config.toml` in an editor.
     Options,
     NewWindow,
     Close,
@@ -42,8 +31,8 @@ pub struct State {
     /// `cursor_trail` is not 0.
     pub trail: bool,
     pub copy_on_select: bool,
-    /// The bundled theme in use ("" for mittens' own colors or one of your
-    /// own themes: none of the entries is ticked then).
+    /// The bundled theme in use ("" for mittens' own colors or one of your own themes: none of the
+    /// entries is ticked then).
     pub theme: &'static str,
     /// The names of the `[[profiles]]`, in file order.
     pub profiles: Vec<String>,
@@ -103,7 +92,6 @@ fn toggle(choice: Choice, label: &str, on: bool) -> Entry {
     with(item(choice, label), |i| i.checked = on)
 }
 
-/// The theme list: mittens' own colors, the dark themes, the light themes.
 fn theme_entries(s: &State) -> Vec<Entry> {
     let mut out = vec![radio(
         Choice::Theme(""),
@@ -188,8 +176,6 @@ pub fn build(s: &State) -> Vec<Entry> {
     .collect()
 }
 
-/// "New tab with profile" and the first nine profiles (nothing if the config
-/// has none).
 fn profile_entries(s: &State) -> Vec<Entry> {
     if s.profiles.is_empty() {
         return Vec::new();
@@ -210,8 +196,7 @@ fn profile_entries(s: &State) -> Vec<Entry> {
     ]
 }
 
-/// The line of `config.toml` an entry changes: its key and the new value as
-/// TOML text. `None` for entries that are not settings.
+/// The line of `config.toml` an entry changes: its key and the new value as TOML text.
 pub fn setting(choice: Choice, s: &State) -> Option<(&'static str, String)> {
     match choice {
         Choice::TabBar(m) => Some(("tab_bar", format!("\"{}\"", m.name()))),
@@ -292,7 +277,6 @@ mod tests {
         assert!(!find(&menu, Choice::TitleBar(TitleBarMode::Hover)).checked);
         assert!(!find(&menu, Choice::CursorTrail).checked);
         assert!(find(&menu, Choice::CopyOnSelect).checked);
-        // One of a set is a dot, a switch is a tick.
         assert!(find(&menu, Choice::TabBar(TabBarMode::Never)).radio);
         assert!(!find(&menu, Choice::CursorTrail).radio);
     }
@@ -324,8 +308,6 @@ mod tests {
         assert!(all.iter().all(|i| !i.label.is_empty()));
     }
 
-    /// What a menu entry writes must be something the config accepts, and
-    /// must come back as the setting it stands for.
     #[test]
     fn the_settings_they_write_load_back_the_same() {
         for tab_bar in [TabBarMode::Auto, TabBarMode::Always, TabBarMode::Never] {
@@ -358,7 +340,6 @@ mod tests {
             let cfg = parse(&format!("{k} = {v}")).unwrap();
             assert_eq!(cfg.colors, themes::builtin(name).unwrap().colors());
         }
-        // "mittens (default)" turns the theme off.
         let (k, v) = setting(Choice::Theme(""), &state()).unwrap();
         assert_eq!(
             parse(&format!("{k} = {v}")).unwrap().colors,
@@ -386,13 +367,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // Only nine: the commands stop at new_tab_profile_9.
         assert_eq!(picks.len(), 9);
         assert_eq!(picks[0], (1, "p1".to_string()));
         assert_eq!(picks[8], (9, "p9".to_string()));
-        // A profile is not a setting.
         assert_eq!(setting(Choice::NewTabProfile(1), &state()), None);
-        // The menu still ends with New Window and Close.
         let all = items(&menu);
         assert_eq!(all[all.len() - 2].choice, Choice::NewWindow);
         assert_eq!(all[all.len() - 1].choice, Choice::Close);
@@ -410,7 +388,6 @@ mod tests {
             .collect();
         assert_eq!(on.len(), 1);
         assert_eq!(on[0].choice, Choice::Theme("nord"));
-        // A theme of your own: none ticked.
         let menu = build(&State {
             theme: "my-own-thing",
             ..state()

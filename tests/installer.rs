@@ -1,7 +1,6 @@
-//! The installer script (`installer/mittens.iss`) can only be built on Windows
-//! with Inno Setup, so these tests read it as text and check what can be
-//! checked anywhere: that it agrees with the program and that the files it
-//! packs exist. They do not prove it builds; `scripts/build-installer.ps1` does.
+//! The installer script (`installer/mittens.iss`) can only be built on Windows with Inno Setup, so
+//! these tests read it as text and check what can be checked anywhere: that it agrees with the
+//! program and that the files it packs exist.
 
 use mittens::{cli, config, shell};
 use std::collections::BTreeSet;
@@ -16,7 +15,6 @@ fn script() -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("can't read {}: {e}", path.display()))
 }
 
-/// The lines of one `[Section]` of the script, without comments.
 fn section<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
     let header = format!("[{name}]");
     let mut inside = false;
@@ -95,7 +93,7 @@ fn every_file_the_installer_packs_exists() {
             .and_then(|s| s.split('"').next())
             .unwrap_or_else(|| panic!("no Source in: {line}"));
         if source.starts_with('{') {
-            continue; // the exe: built by cargo
+            continue;
         }
         let path = root()
             .join("installer")
@@ -127,7 +125,6 @@ fn every_task_that_is_used_is_declared() {
             }
         }
     }
-    // The two that use the internet are off unless you tick them.
     for name in ["conpty", "zsh"] {
         let line = section(&text, "Tasks")
             .into_iter()
@@ -142,7 +139,6 @@ fn it_installs_for_the_current_user_without_admin() {
     let text = script();
     assert!(text.contains("PrivilegesRequired=lowest"));
     assert!(!text.contains("PrivilegesRequired=admin"));
-    // Only the user's own registry hive is written.
     for line in section(&text, "Registry") {
         assert!(line.contains("Root: HKCU"), "{line}");
     }

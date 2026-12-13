@@ -1,8 +1,4 @@
 //! Keyboard shortcuts: the `[keys]` table.
-//!
-//! This is only what the user wrote. The defaults, the key names and the
-//! commands are in `crate::keymap`, which combines them into the `Keymap`
-//! the window uses.
 
 use serde::Deserialize;
 use std::collections::BTreeMap;

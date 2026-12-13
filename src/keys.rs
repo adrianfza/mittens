@@ -1,8 +1,4 @@
 //! Keyboard input → the bytes a shell expects (xterm conventions).
-//!
-//! Plain text arrives as characters (from Windows' WM_CHAR) and goes through
-//! [`encode_char`]. Keys without a character (arrows, F-keys, ...) go through
-//! [`encode_key`].
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -16,11 +12,8 @@ pub enum Key {
     PageDown,
     Insert,
     Delete,
-    /// F1..=F12
     F(u8),
-    /// Only reaches `encode_key` with Shift held (plain Tab is a character).
     Tab,
-    /// Only reaches `encode_key` with Ctrl held (sends NUL).
     Space,
 }
 
@@ -36,16 +29,13 @@ impl Mods {
         self.shift || self.alt || self.ctrl
     }
 
-    /// xterm modifier parameter: 1 + shift(1) + alt(2) + ctrl(4).
     fn param(self) -> u8 {
         1 + self.shift as u8 + 2 * self.alt as u8 + 4 * self.ctrl as u8
     }
 }
 
-/// Bytes for a non-text key, or `None` if this key should be left to the
-/// character path.
+/// Bytes for a non-text key, or `None` if this key should be left to the character path.
 pub fn encode_key(key: Key, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> {
-    // Keys that end in a letter: ESC [ X, ESC O X, or ESC [ 1 ; m X
     let letter = |c: u8, ss3_without_mods: bool| -> Vec<u8> {
         if mods.any() {
             format!("\x1b[1;{}{}", mods.param(), c as char).into_bytes()
@@ -55,7 +45,6 @@ pub fn encode_key(key: Key, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> {
             vec![0x1b, b'[', c]
         }
     };
-    // Keys that end in a tilde: ESC [ n ~ or ESC [ n ; m ~
     let tilde = |n: u8| -> Vec<u8> {
         if mods.any() {
             format!("\x1b[{n};{}~", mods.param()).into_bytes()
@@ -84,11 +73,9 @@ pub fn encode_key(key: Key, mods: Mods, app_cursor: bool) -> Option<Vec<u8>> {
     })
 }
 
-/// Bytes for a typed character. `alt` adds the ESC prefix shells use for Meta.
+/// Bytes for a typed character.
 pub fn encode_char(c: char, alt: bool) -> Vec<u8> {
     let c = match c {
-        // Windows sends 0x08 for Backspace and 0x7f for Ctrl+Backspace;
-        // Unix shells expect the opposite.
         '\u{8}' => '\u{7f}',
         '\u{7f}' => '\u{8}',
         c => c,
@@ -102,9 +89,7 @@ pub fn encode_char(c: char, alt: bool) -> Vec<u8> {
     out
 }
 
-/// Bytes for pasted text. Newlines become CR (what Enter sends). In bracketed
-/// paste mode the text is wrapped so the shell knows it was pasted, and ESC
-/// bytes are removed so a paste can't break out of the brackets.
+/// Bytes for pasted text.
 pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
     let text = text.replace("\r\n", "\r").replace('\n', "\r");
     if bracketed {
@@ -227,6 +212,6 @@ mod tests {
         let units: Vec<u16> = "a😀".encode_utf16().collect();
         let out: Vec<char> = units.into_iter().filter_map(|u| j.push(u)).collect();
         assert_eq!(out, vec!['a', '😀']);
-        assert_eq!(j.push(0xDC00), None); // lone low half is dropped
+        assert_eq!(j.push(0xDC00), None);
     }
 }

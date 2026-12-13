@@ -73,7 +73,8 @@ Every scenario runs for both renderers (`-gdi`, `-gpu`). The groups: `session`, 
 and letter spacing), `select` (drag, click, double and triple click: mouse
 selection), `titlebar` and `titlebar-menu` (the hidden title bar and its menu),
 `titlebar-profiles` (the menu when the config has `[[profiles]]`), `titlebar-toggle` (Ctrl+Shift+B
-switches the title bar and saves it), `reload` (below) and `trail`.
+switches the title bar and saves it), `padding` and `padding-split` (the margin around a program
+that paints its own background), `reload` (below) and `trail`.
 
 The window is made with `title_bar = "native"` in `tests/wine/config.toml` so every picture has
 the same frame; only the title bar scenarios use `tests/wine/titlebar.toml` (bar on hover, short

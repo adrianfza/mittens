@@ -1,48 +1,25 @@
 //! The hidden title bar, like the top bar of the Zen browser.
-//!
-//! With `title_bar = "hover"` the window has no title bar. When the pointer
-//! rests at the top edge for a moment, a thin bar with the title and the
-//! window buttons appears over the first row; when the pointer leaves, it
-//! goes away again after a short wait.
-//!
-//! This file is the part that doesn't need Windows: when the bar shows or
-//! hides ([`Reveal`]), what it looks like ([`bar`]) and what is in its
-//! right-click menu ([`crate::menu`]). The window itself (hit testing,
-//! dragging, the pop-up menu) is in `win/app/titlebar.rs`.
 
-use crate::chrome::{bg, cells, clip, fg};
+use crate::chrome::{Fill, bg, cells, clip, fg};
 use alacritty_terminal::vte::ansi::Rgb;
 
 /// Where the pointer is, as far as the bar is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spot {
-    /// Somewhere else.
     Away,
-    /// In the strip along the top edge that asks for the bar.
     Edge,
-    /// On the bar itself (only while it is shown).
     Bar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Hidden,
-    /// The pointer arrived at the edge at this time (ms).
     Waiting(u64),
     Shown,
-    /// The pointer left the bar at this time (ms).
     Leaving(u64),
 }
 
-/// When the bar is shown. Pure timing, so it can be tested: the window feeds
-/// it where the pointer is and what time it is.
-///
-/// - The pointer must **rest** at the edge for `show_after` ms. Moving past
-///   the edge, or leaving before the time is up, starts over.
-/// - Once shown, it stays while the pointer is on the bar or the edge, and
-///   goes `hide_after` ms after the pointer left. Coming back in time keeps it.
-/// - While a mouse button is held (selecting text, dragging a divider) the bar
-///   doesn't start to show.
+/// When the bar is shown.
 #[derive(Debug, Clone)]
 pub struct Reveal {
     show_after: u64,
@@ -84,8 +61,7 @@ impl Reveal {
         self.state = State::Leaving(now);
     }
 
-    /// Look at where the pointer is. Returns true if the bar was shown or
-    /// hidden by this, so the window must be redrawn.
+    /// Look at where the pointer is.
     pub fn update(&mut self, now: u64, at: Spot, held: bool) -> bool {
         let before = self.visible();
         self.state = match (self.state, at) {
@@ -147,16 +123,9 @@ pub struct BarColors {
     pub close_text: Rgb,
 }
 
-// Window button glyphs from the Codicons in the bundled symbols font.
-const MINIMIZE: char = '\u{eaba}';
-const MAXIMIZE: char = '\u{eab9}';
-const RESTORE: char = '\u{eabb}';
-const CLOSE: char = '\u{eab8}';
-
 pub fn bar(
     title: &str,
     width: i32,
-    maximized: bool,
     hover: Option<Button>,
     colors: &BarColors,
 ) -> (Vec<u8>, Vec<ButtonSpan>) {
@@ -166,22 +135,24 @@ pub fn bar(
     out += &bg(colors.bar);
     out += &format!("\x1b[{row};1H{}", " ".repeat(width as usize));
 
-    let buttons = [
-        (Button::Minimize, MINIMIZE),
-        (Button::Maximize, if maximized { RESTORE } else { MAXIMIZE }),
-        (Button::Close, CLOSE),
-    ];
+    let buttons = [Button::Minimize, Button::Maximize, Button::Close];
     let total = BUTTON_CELLS * buttons.len() as i32;
     let mut spans = Vec::new();
     let shown = if width >= total { buttons.len() } else { 0 };
     let mut x = width - BUTTON_CELLS * shown as i32;
-    for &(button, glyph) in &buttons[..shown] {
+    for &button in &buttons[..shown] {
         let (back, text) = match (hover == Some(button), button) {
             (true, Button::Close) => (colors.close_hover, colors.close_text),
             (true, _) => (colors.hover, colors.text),
             _ => (colors.bar, colors.text),
         };
-        out += &format!("\x1b[{row};{}H{}{}  {glyph}   ", x + 1, bg(back), fg(text));
+        out += &format!(
+            "\x1b[{row};{}H{}{}{}",
+            x + 1,
+            bg(back),
+            fg(text),
+            " ".repeat(BUTTON_CELLS as usize)
+        );
         spans.push(ButtonSpan {
             button,
             x0: x,
@@ -190,7 +161,6 @@ pub fn bar(
         x += BUTTON_CELLS;
     }
 
-    // The title: two cells in, and not under the buttons.
     let room = width - 2 - BUTTON_CELLS * shown as i32 - 1;
     if room >= 3 {
         let text = clip(title, room);
@@ -198,6 +168,55 @@ pub fn bar(
         out += &format!("\x1b[{row};3H{}{}{text}", bg(colors.bar), fg(colors.text));
     }
     (out.into_bytes(), spans)
+}
+
+/// The picture on a button, drawn as rectangles and centered in `area` (`[x, y, w, h]` in pixels),
+/// `size` pixels across and `thickness` thick.
+pub fn icon(
+    button: Button,
+    maximized: bool,
+    area: [i32; 4],
+    size: i32,
+    thickness: i32,
+    color: Rgb,
+) -> Vec<Fill> {
+    let [ax, ay, aw, ah] = area;
+    let size = size.max(3);
+    let t = thickness.clamp(1, size / 2);
+    let (x, y) = (ax + (aw - size) / 2, ay + (ah - size) / 2);
+    let rect = |x, y, w, h| Fill {
+        rect: [x, y, w, h],
+        color,
+    };
+    let outline = |x, y, w, h| {
+        vec![
+            rect(x, y, w, t),
+            rect(x, y + h - t, w, t),
+            rect(x, y + t, t, h - 2 * t),
+            rect(x + w - t, y + t, t, h - 2 * t),
+        ]
+    };
+    match button {
+        Button::Minimize => vec![rect(x, ay + (ah - t) / 2, size, t)],
+        Button::Maximize if !maximized => outline(x, y, size, size),
+        Button::Maximize => {
+            let d = (size / 5).max(t + 1);
+            let front = size - d;
+            let mut out = outline(x, y + d, front, front);
+            out.push(rect(x + d, y, front, t));
+            out.push(rect(x + size - t, y + t, t, front - t));
+            out
+        }
+        Button::Close => (0..size)
+            .flat_map(|i| {
+                let dx = i * (size - t) / (size - 1);
+                [
+                    rect(x + dx, y + i, t, 1),
+                    rect(x + size - t - dx, y + i, t, 1),
+                ]
+            })
+            .collect(),
+    }
 }
 
 /// Which button is under cell column `x`.
@@ -225,10 +244,8 @@ mod tests {
     fn moving_past_the_edge_shows_nothing() {
         let mut r = reveal();
         r.update(0, Spot::Edge, false);
-        // Gone again before the delay.
         assert!(!r.update(200, Spot::Away, false));
         assert!(r.idle());
-        // A later visit starts counting from scratch.
         r.update(1000, Spot::Edge, false);
         assert!(!r.update(1200, Spot::Edge, false));
         assert!(!r.visible());
@@ -241,7 +258,6 @@ mod tests {
         assert!(!r.update(349, Spot::Edge, false));
         assert!(r.update(350, Spot::Edge, false));
         assert!(r.visible());
-        // Nothing changes while it stays there.
         assert!(!r.update(5000, Spot::Edge, false));
         assert!(r.visible());
     }
@@ -252,16 +268,13 @@ mod tests {
         r.update(0, Spot::Edge, false);
         r.update(400, Spot::Edge, false);
         assert!(r.visible());
-        // Pointer leaves.
         assert!(!r.update(1000, Spot::Away, false));
         assert!(!r.update(1500, Spot::Away, false));
         assert!(r.visible());
-        // Back on the bar in time: it stays, and the wait starts over later.
         assert!(!r.update(1550, Spot::Bar, false));
         assert!(!r.update(1600, Spot::Away, false));
         assert!(!r.update(2100, Spot::Away, false));
         assert!(r.visible());
-        // Gone for the full wait.
         assert!(r.update(2200, Spot::Away, false));
         assert!(!r.visible());
         assert!(r.idle());
@@ -285,7 +298,6 @@ mod tests {
         assert!(!r.update(0, Spot::Edge, true));
         assert!(!r.update(1000, Spot::Edge, true));
         assert!(r.idle());
-        // ...and one that is pressed during the wait cancels it.
         r.update(2000, Spot::Edge, false);
         r.update(2100, Spot::Edge, true);
         assert!(!r.update(2500, Spot::Edge, true));
@@ -294,7 +306,6 @@ mod tests {
 
     #[test]
     fn a_held_button_does_not_hide_a_shown_bar() {
-        // Dragging the window by the bar: the pointer is on the bar.
         let mut r = reveal();
         r.update(0, Spot::Edge, false);
         r.update(350, Spot::Edge, false);
@@ -350,13 +361,8 @@ mod tests {
         }
     }
 
-    fn draw(
-        title: &str,
-        width: i32,
-        maximized: bool,
-        hover: Option<Button>,
-    ) -> (Terminal, Vec<ButtonSpan>) {
-        let (bytes, spans) = bar(title, width, maximized, hover, &colors());
+    fn draw(title: &str, width: i32, hover: Option<Button>) -> (Terminal, Vec<ButtonSpan>) {
+        let (bytes, spans) = bar(title, width, hover, &colors());
         let cfg = Config::default();
         let size = GridSize {
             cols: width as usize,
@@ -380,7 +386,7 @@ mod tests {
 
     #[test]
     fn the_bar_shows_the_title_and_three_buttons_at_the_right() {
-        let (t, spans) = draw("mittens · bash", 60, false, None);
+        let (t, spans) = draw("mittens · bash", 60, None);
         let text = row(&t);
         assert!(text.contains("mittens · bash"), "{text:?}");
         assert!(text.starts_with("  mittens"), "{text:?}");
@@ -389,27 +395,81 @@ mod tests {
             spans.iter().map(|s| s.button).collect::<Vec<_>>(),
             [Button::Minimize, Button::Maximize, Button::Close]
         );
-        // They end at the right edge, side by side.
         assert_eq!(spans[2].x1, 60);
         assert_eq!(spans[1].x1, spans[2].x0);
         assert_eq!(spans[0].x1, spans[1].x0);
-        assert!(
-            text.contains('\u{eaba}') && text.contains('\u{eab9}') && text.contains('\u{eab8}')
-        );
-        assert!(!text.contains('\u{eabb}'));
+    }
+
+    fn extent(fills: &[Fill]) -> [i32; 4] {
+        let x0 = fills.iter().map(|f| f.rect[0]).min().unwrap();
+        let y0 = fills.iter().map(|f| f.rect[1]).min().unwrap();
+        let x1 = fills.iter().map(|f| f.rect[0] + f.rect[2]).max().unwrap();
+        let y1 = fills.iter().map(|f| f.rect[1] + f.rect[3]).max().unwrap();
+        [x0, y0, x1, y1]
     }
 
     #[test]
-    fn a_maximized_window_offers_restore() {
-        let (t, _) = draw("x", 60, true, None);
-        let text = row(&t);
-        assert!(text.contains('\u{eabb}') && !text.contains('\u{eab9}'));
+    fn every_icon_is_centered_in_its_button() {
+        let white = Rgb {
+            r: 255,
+            g: 255,
+            b: 255,
+        };
+        for (w, h) in [(46, 32), (60, 32), (75, 40), (61, 33)] {
+            for (size, thick) in [(10, 1), (12, 1), (15, 2), (9, 1)] {
+                for (button, maximized) in [
+                    (Button::Minimize, false),
+                    (Button::Maximize, false),
+                    (Button::Maximize, true),
+                    (Button::Close, false),
+                ] {
+                    let fills = icon(button, maximized, [100, 0, w, h], size, thick, white);
+                    let [x0, y0, x1, y1] = extent(&fills);
+                    assert_eq!(x1 - x0, size, "{button:?} {maximized} width");
+                    assert!(
+                        ((x0 + x1) - (200 + w)).abs() <= 1,
+                        "{button:?} off-center horizontally in {w}x{h}: {x0}..{x1}"
+                    );
+                    let tall = if button == Button::Minimize {
+                        thick
+                    } else {
+                        size
+                    };
+                    assert_eq!(y1 - y0, tall, "{button:?} height");
+                    assert!(
+                        ((y0 + y1) - h).abs() <= 1,
+                        "{button:?} off-center vertically in {w}x{h}: {y0}..{y1}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_maximize_square_becomes_two_squares_when_maximized() {
+        let c = Rgb { r: 1, g: 2, b: 3 };
+        let area = [0, 0, 46, 32];
+        let one = icon(Button::Maximize, false, area, 10, 1, c);
+        let two = icon(Button::Maximize, true, area, 10, 1, c);
+        assert_eq!(one.len(), 4);
+        assert_eq!(two.len(), 6);
+        assert!(one.iter().chain(&two).all(|f| f.color == c));
+    }
+
+    #[test]
+    fn the_cross_has_two_mirrored_diagonals() {
+        let c = Rgb { r: 1, g: 2, b: 3 };
+        let fills = icon(Button::Close, false, [0, 0, 46, 32], 10, 1, c);
+        assert_eq!(fills.len(), 20);
+        let (a, b) = (fills[0].rect, fills[1].rect);
+        assert_eq!(a[1], b[1]);
+        assert_eq!(a[0] + b[0], 2 * 18 + 9);
     }
 
     #[test]
     fn the_title_is_cut_before_it_reaches_the_buttons() {
         let long = "a very long window title that cannot possibly fit in this bar";
-        let (t, spans) = draw(long, 40, false, None);
+        let (t, spans) = draw(long, 40, None);
         let text = row(&t);
         assert!(text.contains('…'), "{text:?}");
         let first_button = spans[0].x0 as usize;
@@ -420,12 +480,11 @@ mod tests {
     #[test]
     fn a_very_narrow_bar_has_no_buttons_and_does_not_panic() {
         for w in [1, 2, 5, 10, 17] {
-            let (t, spans) = draw("title", w, false, None);
+            let (t, spans) = draw("title", w, None);
             assert!(spans.is_empty(), "width {w}");
             assert_eq!(t.term.columns(), w as usize);
         }
-        // Exactly enough room for the buttons.
-        let (_, spans) = draw("title", 18, false, None);
+        let (_, spans) = draw("title", 18, None);
         assert_eq!(spans.len(), 3);
     }
 
@@ -433,10 +492,10 @@ mod tests {
     fn the_hovered_button_is_lit_and_close_turns_red() {
         use alacritty_terminal::vte::ansi::Color;
         let rgb = |c: Rgb| Color::Spec(c);
-        let (t, spans) = draw("x", 60, false, Some(Button::Maximize));
+        let (t, spans) = draw("x", 60, Some(Button::Maximize));
         assert_eq!(bg_at(&t, spans[1].x0 as usize + 1), rgb(colors().hover));
         assert_eq!(bg_at(&t, spans[2].x0 as usize + 1), rgb(colors().bar));
-        let (t, spans) = draw("x", 60, false, Some(Button::Close));
+        let (t, spans) = draw("x", 60, Some(Button::Close));
         assert_eq!(
             bg_at(&t, spans[2].x0 as usize + 1),
             rgb(colors().close_hover)
@@ -446,7 +505,7 @@ mod tests {
 
     #[test]
     fn button_at_finds_the_button_under_a_cell() {
-        let (_, spans) = draw("x", 60, false, None);
+        let (_, spans) = draw("x", 60, None);
         assert_eq!(button_at(&spans, 10), None);
         assert_eq!(button_at(&spans, spans[0].x0), Some(Button::Minimize));
         assert_eq!(button_at(&spans, spans[1].x1 - 1), Some(Button::Maximize));

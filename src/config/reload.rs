@@ -1,12 +1,4 @@
 //! Live reload: what a freshly read config file changes in a running window.
-//!
-//! mittens looks at the config file about once a second; when it was saved it
-//! reads it again and compares the new settings with the ones in use. The
-//! window then applies exactly what differs (`win/app/reload.rs`). A file with
-//! a mistake in it changes nothing: the running settings stay, and the mistake
-//! is shown in the window.
-//!
-//! This module only decides *what* changed, so it is tested without a window.
 
 use super::Config;
 
@@ -84,7 +76,6 @@ mod tests {
     fn the_same_file_changes_nothing() {
         let a = cfg("font_size = 13\ntheme = \"nord\"");
         assert!(changes(&a, &a.clone()).none());
-        // Comments and order don't count.
         let b = cfg("# hi\ntheme = \"nord\"\nfont_size = 13");
         assert!(changes(&a, &b).none());
     }
@@ -117,7 +108,6 @@ mod tests {
         let base = Config::default();
         let c = changes(&base, &cfg("renderer = \"gdi\"\ncolumns = 100\nrows = 40"));
         assert_eq!(c.restart, vec!["renderer", "columns", "rows"]);
-        // Nothing else moved, so the window has nothing to redo.
         assert!(!c.colors && !c.font && !c.window && !c.shell);
     }
 

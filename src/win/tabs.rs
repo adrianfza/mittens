@@ -1,5 +1,5 @@
-//! Tabs and panes as the window uses them: the backend's types (`crate::session`)
-//! with a ConPTY as the thing that runs each program.
+//! Tabs and panes as the window uses them: the backend's types (`crate::session`) with a ConPTY as
+//! the thing that runs each program.
 
 use super::pty::Pty;
 use crate::session;

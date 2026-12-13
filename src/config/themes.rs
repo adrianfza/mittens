@@ -1,21 +1,10 @@
 //! Color themes: the ones that come with mittens, and your own.
-//!
-//! `theme = "nord"` in the config picks one. A theme sets the foreground,
-//! background, cursor and the 16 palette colors; whatever the `[colors]` table
-//! says is put on top of it, so a theme can be tweaked one color at a time.
-//!
-//! Your own themes are files in `themes\` next to the config file
-//! (`%APPDATA%\mittens\themes\mine.toml` is `theme = "mine"`). A theme file
-//! has the same entries as the `[colors]` table, with no table header.
 
 use super::colors::{ColorOverrides, ColorSettings, Hex};
 use std::path::{Path, PathBuf};
 
 settings! {
-    /// Which color theme to use.
     ThemeSettings {
-        /// The name of a bundled theme, of a file in `themes\`, or a path to a
-        /// theme file. Empty: mittens' own colors.
         name: String, "theme", String::new();
     }
 }
@@ -28,7 +17,6 @@ pub struct Builtin {
     foreground: &'static str,
     background: &'static str,
     cursor: &'static str,
-    /// black, red, green, yellow, blue, magenta, cyan, white, then bright.
     palette: [&'static str; 16],
 }
 
@@ -44,8 +32,7 @@ impl Builtin {
     }
 }
 
-/// The themes that come with mittens, dark ones first. The colors are the
-/// ones each project publishes for terminals.
+/// The themes that come with mittens, dark ones first.
 pub const BUILTIN: &[Builtin] = &[
     Builtin {
         name: "catppuccin-mocha",
@@ -130,8 +117,6 @@ pub const BUILTIN: &[Builtin] = &[
         foreground: "#839496",
         background: "#002b36",
         cursor: "#93a1a1",
-        // Bright black is base01 and not base03 (the background), so text
-        // that programs dim with it, like shell suggestions, stays readable.
         palette: [
             "#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
             "#586e75", "#cb4b16", "#859900", "#b58900", "#268bd2", "#6c71c4", "#2aa198", "#fdf6e3",
@@ -199,7 +184,6 @@ pub fn names() -> impl Iterator<Item = &'static str> {
     BUILTIN.iter().map(|t| t.name)
 }
 
-/// Names compare without caring about case, and `_` or a space counts as `-`.
 fn same_name(a: &str, b: &str) -> bool {
     let norm = |s: &str| s.trim().to_lowercase().replace(['_', ' '], "-");
     norm(a) == norm(b)
@@ -219,8 +203,6 @@ fn looks_like_a_path(name: &str) -> bool {
     name.contains(['/', '\\']) || name.to_lowercase().ends_with(".toml")
 }
 
-/// Read a theme file: the entries of a `[colors]` table, on top of mittens'
-/// own colors.
 fn read_file(path: &Path) -> Result<ColorSettings, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("can't read the theme {}: {e}", path.display()))?;
@@ -229,8 +211,7 @@ fn read_file(path: &Path) -> Result<ColorSettings, String> {
     Ok(overrides.apply(ColorSettings::default()))
 }
 
-/// The colors of the theme called `name`. `config_dir` is the folder of the
-/// config file, where your own themes are looked for first.
+/// The colors of the theme called `name`.
 pub fn find(name: &str, config_dir: Option<&Path>) -> Result<ColorSettings, String> {
     if looks_like_a_path(name) {
         let path = Path::new(name);
@@ -266,7 +247,6 @@ mod tests {
     #[test]
     fn every_bundled_theme_is_complete_and_valid() {
         for t in BUILTIN {
-            // `colors()` panics on a malformed color.
             let c = t.colors();
             assert_ne!(c.foreground, c.background, "{}", t.name);
             assert!(!t.name.contains(' ') && t.name == t.name.to_lowercase());
@@ -288,7 +268,6 @@ mod tests {
         for t in BUILTIN {
             let c = t.colors();
             assert_eq!(t.light, lum(c.background) > 128.0, "{}", t.name);
-            // The text can be read against the background.
             assert!(
                 (lum(c.foreground) - lum(c.background)).abs() > 60.0,
                 "{}",
@@ -297,8 +276,6 @@ mod tests {
         }
     }
 
-    /// Text colors people see most (ANSI 1 to 6, normal and bright) must not
-    /// vanish into the background.
     #[test]
     fn the_ansi_colors_show_up_on_the_background() {
         let lum = |h: Hex| 0.299 * h.r as f32 + 0.587 * h.g as f32 + 0.114 * h.b as f32;
@@ -344,10 +321,8 @@ mod tests {
 
         let mine = find("mine", Some(&dir)).unwrap();
         assert_eq!(mine.foreground, Hex::parse("#123456").unwrap());
-        // What the file leaves out is mittens' own.
         assert_eq!(mine.background, ColorSettings::default().background);
 
-        // By path, relative to the config folder.
         assert!(find("themes/mine.toml", Some(&dir)).is_ok());
         let e = find("themes/gone.toml", Some(&dir)).unwrap_err();
         assert!(e.contains("can't read the theme"), "{e}");

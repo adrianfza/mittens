@@ -1,6 +1,5 @@
-//! The manual (`docs/`) has to keep up with the program: every setting and
-//! every command is described, every page is in the index, and the links
-//! between pages work.
+//! The manual (`docs/`) has to keep up with the program: every setting and every command is
+//! described, every page is in the index, and the links between pages work.
 
 use mittens::config::known_keys;
 use mittens::keymap::COMMAND_NAMES;
@@ -42,7 +41,6 @@ fn the_configuration_page_describes_every_setting() {
 fn the_shortcuts_page_describes_every_command() {
     let text = page("shortcuts.md");
     for name in COMMAND_NAMES {
-        // The table writes the numbered commands as a range: `tab_1` … `tab_9`.
         let number = name
             .strip_prefix("new_tab_profile_")
             .or_else(|| name.strip_prefix("tab_"));
@@ -73,7 +71,6 @@ fn the_appearance_page_names_every_bundled_theme() {
 #[test]
 fn the_getting_started_page_lists_every_command_line_flag() {
     let text = page("getting-started.md");
-    // Every `--flag` of `mittens --help`.
     for word in mittens::cli::HELP.split_whitespace() {
         let flag = word.trim_end_matches(',');
         if flag.starts_with("--") && flag.len() > 2 {
@@ -87,12 +84,10 @@ fn the_getting_started_page_lists_every_command_line_flag() {
 
 #[test]
 fn the_template_and_the_manual_agree_on_the_groups() {
-    // The first lines of the template send people here; it has to exist.
     assert!(mittens::config::DEFAULT_CONFIG.contains("docs/configuration.md"));
     assert!(docs_dir().join("configuration.md").exists());
 }
 
-/// The links of a page to other pages: (file, anchor).
 fn links(text: &str) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -111,7 +106,6 @@ fn links(text: &str) -> Vec<(String, Option<String>)> {
     out
 }
 
-/// How GitHub turns a heading into an anchor.
 fn slug(heading: &str) -> String {
     heading
         .trim()
@@ -169,7 +163,6 @@ fn links_between_pages_and_to_headings_work() {
     }
 }
 
-/// The contents of every block opened with `fence` (a line like ```` ```toml ````).
 fn blocks(text: &str, fence: &str) -> Vec<String> {
     let mut blocks = Vec::new();
     let mut current: Option<String> = None;
@@ -208,7 +201,6 @@ fn every_config_example_in_the_manual_is_a_valid_config() {
     assert!(seen >= 4, "expected several config examples, found {seen}");
 }
 
-/// A theme file has the entries of `[colors]` and no header.
 #[test]
 fn every_theme_file_example_is_a_valid_theme() {
     let mut seen = 0;

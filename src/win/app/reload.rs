@@ -1,26 +1,13 @@
 //! Live config reload: save `config.toml` and the open window follows.
-//!
-//! About once a second the file's modification time and size are looked at
-//! (one `stat`, nothing else). When they changed, the file is read again and
-//! compared with the settings in use (`crate::config::changes`, which is
-//! tested without a window); only what differs is applied here.
-//!
-//! - A file with a mistake changes nothing. The mistake, with its line, is
-//!   printed in the focused pane a moment later, and the settings in use stay.
-//!   (A moment, because an editor saving the file can be seen half way.)
-//! - Settings that need a new window (`renderer`, `columns`, `rows`) are
-//!   named once, and take effect the next time mittens starts.
 
 use super::*;
 use crate::config::{self, Changes};
 use std::time::SystemTime;
 
-/// How often the config file is looked at (ms).
 pub(super) const RELOAD_TICK: u32 = 1000;
 
 type Stamp = (SystemTime, u64);
 
-/// A message for the terminal: its lines end in CR LF.
 fn crlf(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\n', "\r\n")
 }
@@ -32,14 +19,9 @@ fn stamp_of(path: &std::path::Path) -> Option<Stamp> {
 
 #[derive(Default)]
 pub(super) struct Reload {
-    /// The file as it was when it was last read.
     stamp: Option<Stamp>,
-    /// A mistake found in a fresh read, announced if it is still there on the
-    /// next look.
     pending: Option<String>,
-    /// The mistake announced last, so it isn't repeated.
     announced: Option<String>,
-    /// The restart-only settings named last.
     restart_noted: Vec<&'static str>,
 }
 
@@ -53,14 +35,12 @@ impl Reload {
 }
 
 impl App {
-    /// The timer: has the file been saved?
     pub(super) fn reload_check(&mut self) {
         let Some(path) = self.config_file() else {
             return;
         };
         let stamp = stamp_of(&path);
         if stamp == self.reload.stamp {
-            // Unchanged for a whole tick: a mistake found earlier is real.
             if let Some(e) = self.reload.pending.take() {
                 self.announce_config_error(e);
             }
@@ -72,8 +52,6 @@ impl App {
         }
     }
 
-    /// Read the file and apply it. `now`: a change that was just made from
-    /// the menu, so a mistake is announced right away.
     pub(super) fn reload_config(&mut self, now: bool) {
         let Some(path) = self.config_file() else {
             return;
@@ -108,8 +86,6 @@ impl App {
 
     fn apply_config(&mut self, new: Config) {
         let ch = config::changes(&self.cfg, &new);
-        // Even when nothing differs, the new value is the one to keep: it is
-        // the same settings, written differently.
         self.cfg = new;
         if ch.none() {
             return;
@@ -174,7 +150,6 @@ impl App {
                     }
                     self.spec = Some(spec);
                 }
-                // The shell that runs now keeps running; new panes keep the old one.
                 Err(e) => notes += &format!("\x1b[33mmittens: {e}\x1b[0m\r\n"),
             }
         }
@@ -211,7 +186,6 @@ impl App {
         if regrid {
             self.on_resize();
         } else {
-            // The tab bar may have appeared or gone, the colors changed.
             self.relayout();
         }
         if !notes.is_empty() {

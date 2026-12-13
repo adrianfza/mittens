@@ -1,9 +1,4 @@
 //! Selecting text with the mouse, and finding links in the text.
-//!
-//! The window only converts pixels to cells (see [`locate`]); everything else
-//! happens on the terminal grid here, so it can be tested without a window.
-//! The selection itself is `alacritty_terminal`'s: it knows about wide
-//! characters, wrapped lines, scrollback and moves along when the screen scrolls.
 
 use crate::term::Listener;
 use alacritty_terminal::grid::Dimensions;
@@ -16,9 +11,7 @@ use alacritty_terminal::term::cell::Flags;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
     Inside,
-    /// Above the first row: dragging here scrolls up.
     Above,
-    /// Below the last row: dragging here scrolls down.
     Below,
 }
 
@@ -35,9 +28,7 @@ pub struct Hit {
     pub edge: Edge,
 }
 
-/// The cell at (`x`, `y`) pixels from the pane's top-left corner. Pixels
-/// outside the pane count as the nearest cell, so a drag that leaves the
-/// pane keeps selecting up to its edge.
+/// The cell at (`x`, `y`) pixels from the pane's top-left corner.
 pub fn locate(term: &Term<Listener>, x: i32, y: i32, cell_w: i32, cell_h: i32) -> Hit {
     let (cell_w, cell_h) = (cell_w.max(1), cell_h.max(1));
     let cols = term.columns() as i32;
@@ -70,8 +61,8 @@ pub fn locate(term: &Term<Listener>, x: i32, y: i32, cell_w: i32, cell_h: i32) -
     }
 }
 
-/// Start selecting at `hit`: `Simple` is a drag, `Semantic` a word
-/// (double-click), `Lines` whole lines (triple-click), `Block` a rectangle.
+/// Start selecting at `hit`: `Simple` is a drag, `Semantic` a word (double-click), `Lines` whole
+/// lines (triple-click), `Block` a rectangle.
 pub fn start(term: &mut Term<Listener>, kind: SelectionType, hit: &Hit) {
     term.selection = Some(Selection::new(kind, hit.point, hit.side));
 }
@@ -83,8 +74,7 @@ pub fn extend(term: &mut Term<Listener>, hit: &Hit) {
     }
 }
 
-/// Is there a selection that covers something? (A click without a drag
-/// starts an empty one.)
+/// Is there a selection that covers something?
 pub fn has_text(term: &Term<Listener>) -> bool {
     term.selection.as_ref().is_some_and(|s| !s.is_empty())
 }
@@ -97,7 +87,7 @@ pub fn text(term: &Term<Listener>) -> Option<String> {
     term.selection_to_string().filter(|s| !s.is_empty())
 }
 
-/// Remove the selection. Returns whether there was one.
+/// Remove the selection.
 pub fn clear(term: &mut Term<Listener>) -> bool {
     term.selection.take().is_some()
 }
@@ -111,9 +101,6 @@ pub fn select_all(term: &mut Term<Listener>) {
     term.selection = Some(selection);
 }
 
-// ---------------------------------------------------------------------------
-// Links
-
 /// A web address found in the terminal text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
@@ -123,11 +110,9 @@ pub struct Link {
     pub end: Point,
 }
 
-/// Only addresses that open in a browser: `file://` could start a program.
 const SCHEMES: [&str; 3] = ["https://", "http://", "ftp://"];
 
-/// The link under `point`, if there is one. Looks across lines that wrapped
-/// because they were too long for the window.
+/// The link under `point`, if there is one.
 pub fn link_at(term: &Term<Listener>, point: Point) -> Option<Link> {
     const MAX_ROWS: i32 = 40;
     let wraps = |line: Line| {
@@ -157,7 +142,6 @@ pub fn link_at(term: &Term<Listener>, point: Point) -> Option<Link> {
                 .flags
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
             {
-                // The pointer on the second half of a wide character means the character.
                 if line == point.line && col == point.column.0 && !chars.is_empty() {
                     at = Some(chars.len() - 1);
                 }
@@ -183,7 +167,7 @@ fn is_url_char(c: char) -> bool {
     !(c.is_whitespace()
         || c.is_control()
         || matches!(c, '<' | '>' | '"' | '`' | '|' | '\\' | '^' | '{')
-        || ('\u{2500}'..='\u{257f}').contains(&c)) // box drawing: borders around the text
+        || ('\u{2500}'..='\u{257f}').contains(&c))
 }
 
 /// The address in `text` that covers position `at`, as a half-open range.
@@ -191,7 +175,6 @@ pub fn find_url(text: &[char], at: usize) -> Option<(usize, usize)> {
     let lower = |c: char| c.to_ascii_lowercase();
     let mut i = 0;
     while i < text.len() {
-        // A scheme starts a word: not in the middle of "xhttp://".
         let word_start = i == 0 || !text[i - 1].is_alphanumeric();
         let scheme = word_start
             .then(|| {
@@ -210,8 +193,6 @@ pub fn find_url(text: &[char], at: usize) -> Option<(usize, usize)> {
         while end < text.len() && is_url_char(text[end]) {
             end += 1;
         }
-        // Punctuation that ends a sentence, or a bracket that closes
-        // something outside the address, isn't part of it.
         while end > body {
             let c = text[end - 1];
             let opens = |open: char| text[i..end].iter().filter(|&&x| x == open).count();
@@ -252,14 +233,10 @@ mod tests {
         t
     }
 
-    /// The pointer on the left half of cell (`col`, `row`): where a selection starts
-    /// so that it includes that cell.
     fn hit(t: &Terminal, col: i32, row: i32) -> Hit {
         locate(&t.term, col * CW + 2, row * CH + CH / 2, CW, CH)
     }
 
-    /// Move the pointer to the right half of cell (`col`, `row`) while selecting,
-    /// which includes that cell.
     fn drag(t: &mut Terminal, col: i32, row: i32) {
         let h = locate(&t.term, col * CW + CW - 2, row * CH + CH / 2, CW, CH);
         extend(&mut t.term, &h);
@@ -281,7 +258,7 @@ mod tests {
         let t = terminal(20, 5, "");
         let h = locate(&t.term, 34, 45, CW, CH);
         assert_eq!((h.col, h.row), (3, 2));
-        assert_eq!(h.side, Side::Left); // 4 of 10 pixels in
+        assert_eq!(h.side, Side::Left);
         assert_eq!(h.point, Point::new(Line(2), Column(3)));
         assert_eq!(h.edge, Edge::Inside);
         assert_eq!(locate(&t.term, 36, 45, CW, CH).side, Side::Right);
@@ -300,7 +277,6 @@ mod tests {
             (h.col, h.row, h.side, h.edge),
             (19, 4, Side::Right, Edge::Below)
         );
-        // Between the last row and the bottom edge of the cells is still inside.
         assert_eq!(locate(&t.term, 5, 99, CW, CH).edge, Edge::Inside);
     }
 
@@ -324,10 +300,8 @@ mod tests {
         start(&mut t.term, SelectionType::Simple, &a);
         drag(&mut t, 10, 0);
         assert_eq!(text(&t.term).as_deref(), Some("world"));
-        // Dragging on to the next line.
         drag(&mut t, 5, 1);
         assert_eq!(text(&t.term).as_deref(), Some("world\nsecond"));
-        // Backwards works too: from the right half of 'd' to the left half of 'w'.
         let a = locate(&t.term, 5 * CW + CW - 2, CH + 5, CW, CH);
         start(&mut t.term, SelectionType::Simple, &a);
         let b = locate(&t.term, 6 * CW + 2, 5, CW, CH);
@@ -338,7 +312,6 @@ mod tests {
     #[test]
     fn halves_of_cells_decide_the_edges() {
         let mut t = terminal(30, 2, "abcdef");
-        // From the right half of 'b' to the left half of 'e': c and d only.
         let a = locate(&t.term, CW + 8, 5, CW, CH);
         start(&mut t.term, SelectionType::Simple, &a);
         let b = locate(&t.term, 4 * CW + 1, 5, CW, CH);
@@ -363,7 +336,6 @@ mod tests {
         let a = hit(&t, 12, 0);
         start(&mut t.term, SelectionType::Semantic, &a);
         assert_eq!(text(&t.term).as_deref(), Some("/home/adrian/my-project"));
-        // A plain word.
         let a = hit(&t, 1, 0);
         start(&mut t.term, SelectionType::Semantic, &a);
         assert_eq!(text(&t.term).as_deref(), Some("cd"));
@@ -375,7 +347,6 @@ mod tests {
         let a = hit(&t, 3, 1);
         start(&mut t.term, SelectionType::Lines, &a);
         assert_eq!(text(&t.term).as_deref(), Some("second line\n"));
-        // Dragging on selects more lines.
         drag(&mut t, 3, 0);
         assert_eq!(
             text(&t.term).as_deref(),
@@ -419,7 +390,6 @@ mod tests {
         assert_eq!(text(&t.term).as_deref(), Some("alpha"));
         let theme = Theme::from_config(&ColorSettings::default());
         t.feed(b"\r\ndelta", &theme, (8, 16));
-        // "alpha" is in the scrollback now, and still selected.
         assert_eq!(text(&t.term).as_deref(), Some("alpha"));
     }
 
@@ -436,8 +406,6 @@ mod tests {
         assert!(all.contains("row5"));
     }
 
-    // ---- links
-
     #[test]
     fn finds_addresses() {
         assert_eq!(
@@ -452,11 +420,9 @@ mod tests {
             url_in("ftp://host/file.zip", "host").as_deref(),
             Some("ftp://host/file.zip")
         );
-        // Not file: links, which could start a program.
         assert_eq!(url_in("open file:///C:/Users/me/a.exe now", "Users"), None);
         assert_eq!(url_in("no links here", "links"), None);
         assert_eq!(url_in("http://", "http"), None);
-        // Only the address under the pointer.
         let s = "a https://one.com b https://two.com c";
         assert_eq!(url_in(s, "one").as_deref(), Some("https://one.com"));
         assert_eq!(url_in(s, "two").as_deref(), Some("https://two.com"));
@@ -486,7 +452,6 @@ mod tests {
             u("https://example.com/x?").as_deref(),
             Some("https://example.com/x")
         );
-        // Brackets that belong to the address stay.
         assert_eq!(
             u("https://example.com/wiki/Rust_(language)").as_deref(),
             Some("https://example.com/wiki/Rust_(language)")
@@ -495,9 +460,7 @@ mod tests {
             u("(https://example.com/wiki/Rust_(language))").as_deref(),
             Some("https://example.com/wiki/Rust_(language)")
         );
-        // Not in the middle of a word.
         assert_eq!(u("xhttps://example.com"), None);
-        // Table borders stop it.
         assert_eq!(
             u("\u{2502} https://example.com/x \u{2502}").as_deref(),
             Some("https://example.com/x")
@@ -523,14 +486,12 @@ mod tests {
 
     #[test]
     fn link_over_wrapped_lines() {
-        // 20 columns: the address is cut into three rows by the window.
         let t = terminal(20, 5, "go https://example.com/a/very/long/path/here now");
         let url = "https://example.com/a/very/long/path/here";
         for (line, col) in [(0, 5), (1, 5), (2, 1)] {
             let link = link_at(&t.term, Point::new(Line(line), Column(col)));
             assert_eq!(link.map(|l| l.url).as_deref(), Some(url), "row {line}");
         }
-        // The text after it on the last row is not part of it.
         assert!(link_at(&t.term, Point::new(Line(2), Column(6))).is_none());
         let link = link_at(&t.term, Point::new(Line(1), Column(5))).unwrap();
         assert_eq!(link.start, Point::new(Line(0), Column(3)));
@@ -540,7 +501,6 @@ mod tests {
     #[test]
     fn link_after_a_wide_character() {
         let t = terminal(40, 2, "\u{4f60}\u{597d} https://example.com ok");
-        // Each wide character takes two cells, so the link starts at column 5.
         let link = link_at(&t.term, Point::new(Line(0), Column(8))).unwrap();
         assert_eq!(link.url, "https://example.com");
         assert_eq!(link.start, Point::new(Line(0), Column(5)));

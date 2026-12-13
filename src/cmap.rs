@@ -1,31 +1,23 @@
-//! Reads a font's character map (the TrueType/OpenType `cmap` table): which
-//! characters the font has, and the glyph number for each.
-//!
-//! Windows can hand us the raw table (`GetFontData`), and with it mittens
-//! decides which font draws a character before drawing it, the way kitty
-//! and WezTerm do, instead of finding out from an empty box on screen.
+//! Reads a font's character map (the TrueType/OpenType `cmap` table): which characters the font
+//! has, and the glyph number for each.
 
 /// Character to glyph lookup for one font.
 #[derive(Debug, Default, Clone)]
 pub struct Cmap {
-    /// Sorted, non-overlapping.
     ranges: Vec<Range>,
-    /// Glyph numbers for ranges that list them one by one.
     table: Vec<u16>,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Range {
     start: u32,
-    end: u32, // inclusive
+    end: u32,
     map: Map,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Map {
-    /// glyph = first + (c - start)
     Sequential(u32),
-    /// glyph = table[base + (c - start)]
     Table(u32),
 }
 
@@ -38,11 +30,9 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 }
 
 impl Cmap {
-    /// Parses a whole `cmap` table. `None` if it's broken or has no Unicode
-    /// subtable we can read (formats 4 and 12 cover every real font).
+    /// Parses a whole `cmap` table.
     pub fn parse(data: &[u8]) -> Option<Cmap> {
         let count = u16_at(data, 2)? as usize;
-        // Best subtable: full Unicode (format 12) beats BMP-only (format 4).
         let mut best: Option<(u8, usize)> = None;
         for i in 0..count {
             let rec = 4 + i * 8;
@@ -93,7 +83,7 @@ impl Cmap {
     fn format4(sub: &[u8]) -> Option<Cmap> {
         let segs = u16_at(sub, 6)? as usize / 2;
         let ends = 14;
-        let starts = ends + segs * 2 + 2; // + reservedPad
+        let starts = ends + segs * 2 + 2;
         let deltas = starts + segs * 2;
         let offsets = deltas + segs * 2;
         let mut ranges = Vec::with_capacity(segs);
@@ -107,9 +97,6 @@ impl Cmap {
                 continue;
             }
             if range_offset == 0 {
-                // glyph = (c + delta) mod 65536: store as glyph of `start`.
-                // Wrapping inside a segment is legal but no real font does it,
-                // so a segment that wraps is split where it wraps.
                 let first = (start + delta) & 0xFFFF;
                 let wrap_at = start + (0x10000 - first);
                 if wrap_at <= end {
@@ -131,8 +118,6 @@ impl Cmap {
                     });
                 }
             } else {
-                // The glyphs are listed in glyphIdArray; the offset is
-                // relative to where it is stored.
                 let base = table.len() as u32;
                 let at = offsets + i * 2 + range_offset;
                 for c in 0..=(end - start) as usize {
@@ -155,7 +140,6 @@ impl Cmap {
 
     fn finish(mut ranges: Vec<Range>, table: Vec<u16>) -> Cmap {
         ranges.sort_by_key(|r| r.start);
-        // Drop overlaps (broken fonts): the first range wins.
         ranges.dedup_by(|next, prev| next.start <= prev.end);
         Cmap { ranges, table }
     }
@@ -169,7 +153,6 @@ impl Cmap {
             Map::Sequential(first) => first + (c - r.start),
             Map::Table(base) => *self.table.get((base + c - r.start) as usize)? as u32,
         };
-        // Glyph 0 is the "missing" box; glyph numbers are 16-bit.
         (g != 0 && g <= 0xFFFF).then_some(g as u16)
     }
 
@@ -208,53 +191,47 @@ mod tests {
     #[test]
     fn reads_the_embedded_font() {
         let cmap = symbols();
-        // Glyph numbers checked against fontTools.
-        assert_eq!(cmap.glyph('\u{f15b}'), Some(1544)); // nf-fa-file
-        assert_eq!(cmap.glyph('\u{e0b0}'), Some(32)); // powerline arrow
-        assert_eq!(cmap.glyph('\u{e5fa}'), Some(464)); // nf-seti-npm folder
-        assert_eq!(cmap.glyph('\u{2665}'), Some(8)); // heart
-        assert_eq!(cmap.glyph('\u{23fb}'), Some(3)); // power symbol
-        // Plane 15: Material Design icons need the format 12 subtable.
+        assert_eq!(cmap.glyph('\u{f15b}'), Some(1544));
+        assert_eq!(cmap.glyph('\u{e0b0}'), Some(32));
+        assert_eq!(cmap.glyph('\u{e5fa}'), Some(464));
+        assert_eq!(cmap.glyph('\u{2665}'), Some(8));
+        assert_eq!(cmap.glyph('\u{23fb}'), Some(3));
         assert_eq!(cmap.glyph('\u{f0001}'), Some(2265));
         assert_eq!(cmap.glyph('\u{f1af0}'), Some(9160));
-        // Letters aren't in a symbols font.
         assert!(!cmap.has('A'));
         assert!(!cmap.has(' '));
         assert!(!cmap.has('\u{f1af1}'));
     }
 
-    /// A format 4 subtable with one listed segment, one delta segment and
-    /// the 0xFFFF terminator.
     fn format4_table() -> Vec<u8> {
         let mut sub: Vec<u8> = Vec::new();
         let push = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_be_bytes());
         let segs = 3u16;
         for x in [4, 0, 0, segs * 2, 0, 0, 0] {
-            push(&mut sub, x); // format, length, language, segCountX2, search fields
+            push(&mut sub, x);
         }
         for x in [0x42, 0x2502, 0xFFFF] {
-            push(&mut sub, x); // endCode
+            push(&mut sub, x);
         }
-        push(&mut sub, 0); // reservedPad
+        push(&mut sub, 0);
         for x in [0x41, 0x2500, 0xFFFF] {
-            push(&mut sub, x); // startCode
+            push(&mut sub, x);
         }
         for x in [0, (10u16).wrapping_sub(0x2500), 1] {
-            push(&mut sub, x); // idDelta
+            push(&mut sub, x);
         }
-        // idRangeOffset: segment 0 points just past the array (3 entries left).
         for x in [6, 0, 0] {
             push(&mut sub, x);
         }
         for x in [7, 0] {
-            push(&mut sub, x); // glyphIdArray: 'A' -> 7, 'B' -> missing
+            push(&mut sub, x);
         }
         let len = sub.len() as u16;
         sub[2..4].copy_from_slice(&len.to_be_bytes());
 
         let mut table = Vec::new();
         for x in [0u16, 1, 3, 1] {
-            push(&mut table, x); // version, count, platform 3, encoding 1
+            push(&mut table, x);
         }
         table.extend_from_slice(&12u32.to_be_bytes());
         table.extend(sub);

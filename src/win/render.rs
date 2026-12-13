@@ -16,12 +16,13 @@ pub struct PaneView<'a> {
     pub term: &'a Term<Listener>,
     /// Top-left corner of its first cell, in window pixels.
     pub origin: (i32, i32),
+    pub bounds: Option<[i32; 4]>,
     /// Only the focused pane shows a filled cursor.
     pub focused: bool,
     /// 0 draws text as is, 1 hides it in the background (inactive panes).
     pub dim: f32,
-    /// A real pane, where the cursor trail may be drawn (not the tab bar or
-    /// the lines between panes).
+    /// A real pane, where the cursor trail may be drawn (not the tab bar or the lines between
+    /// panes).
     pub trail: bool,
 }
 
@@ -38,6 +39,7 @@ pub struct Scene<'a> {
     /// Drawn in order, later ones on top.
     pub panes: Vec<PaneView<'a>>,
     pub fills: &'a [Fill],
+    pub top: &'a [Fill],
     pub overlays: Vec<PaneView<'a>>,
     /// Drawn over the backgrounds and under the text.
     pub trail: Option<TrailShape>,
@@ -48,7 +50,6 @@ pub fn fade(fg: Rgb, bg: Rgb, dim: f32) -> Rgb {
     if dim <= 0.0 { fg } else { mix(fg, bg, dim) }
 }
 
-/// How many times in a row the GPU may fail before we give up on it.
 const MAX_GPU_FAILURES: u32 = 3;
 
 enum Backend {
@@ -61,14 +62,11 @@ pub struct Renderer {
     backend: Backend,
     hwnd: HWND,
     gpu_failures: u32,
-    /// The graphics card in use (empty with GDI or when unknown).
     adapter: String,
 }
 
 impl Renderer {
-    /// Starts out drawing with GDI, which is ready instantly. The GPU takes
-    /// over in [`Renderer::use_gpu`] once its device has been created on a
-    /// helper thread, so the window never waits for the graphics driver.
+    /// Starts out drawing with GDI, which is ready instantly.
     pub fn new(fonts: Fonts, hwnd: HWND) -> Renderer {
         Renderer {
             fonts,
@@ -79,7 +77,7 @@ impl Renderer {
         }
     }
 
-    /// Switch to the GPU. On error, keeps drawing with GDI and says why.
+    /// Switch to the GPU.
     pub fn use_gpu(&mut self, device: Result<Device, String>) -> Result<(), String> {
         let device = device?;
         let adapter = device.adapter.clone();
@@ -98,7 +96,7 @@ impl Renderer {
         }
     }
 
-    /// Draw a frame. `hdc` is the window DC from BeginPaint (only GDI uses it).
+    /// Draw a frame.
     pub fn draw(&mut self, hdc: HDC, w: i32, h: i32, scene: &Scene, theme: &Theme) {
         let failed = match &mut self.backend {
             Backend::Gdi(gdi) => {
@@ -114,7 +112,6 @@ impl Renderer {
         // The GPU was reset or removed (driver update, sleep, eGPU unplugged):
         // start it over, or fall back to GDI if it keeps failing.
         self.gpu_failures += 1;
-        // Drop the old swap chain first: a window can only have one.
         self.backend = Backend::Gdi(Box::new(Gdi::new()));
         if self.gpu_failures < MAX_GPU_FAILURES
             && let Ok(gpu) =
@@ -122,7 +119,6 @@ impl Renderer {
         {
             self.backend = Backend::Gpu(Box::new(gpu));
         }
-        // Draw this frame with whatever we have now (one retry, no loop).
         match &mut self.backend {
             Backend::Gpu(gpu) => {
                 let _ = gpu.draw(&self.fonts, w, h, scene, theme);

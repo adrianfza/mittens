@@ -1,15 +1,5 @@
-//! Turns one character into pixels: the single place that knows how each kind
-//! of character is drawn. Both renderers use it.
-//!
-//! - Box drawing, blocks, braille, powerline: drawn by `boxdraw`, exact to the pixel.
-//! - Characters the main font has: drawn by GDI with that font (ClearType).
-//! - Everything else (icons, symbols, CJK): drawn by GDI with the fallback
-//!   font that has it (see `Fonts::pick`), shrunk if it's too big for its
-//!   cells, and lined up on the same baseline as the text.
-//!
-//! The result is a small bitmap: per-channel coverage (white on black), one
-//! cell tall. The GPU renderer copies it into its atlas and GDI blends it
-//! into its back buffer.
+//! Turns one character into pixels: the single place that knows how each kind of character is
+//! drawn.
 
 use super::fonts::Fonts;
 use crate::boxdraw;
@@ -21,9 +11,7 @@ use alacritty_terminal::term::cell::Flags;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi as gdi;
 
-/// How many cells the character at `point` is drawn in. Icons from Nerd Fonts
-/// are two cells wide when a space follows them (the "icon, space, name"
-/// layout of file trees and statuslines) and one cell otherwise, like kitty.
+/// How many cells the character at `point` is drawn in.
 pub fn cells_for<T: EventListener>(term: &Term<T>, point: Point, c: char, width: i32) -> i32 {
     if width != 1 || !boxdraw::is_icon(c) {
         return width;
@@ -40,14 +28,14 @@ pub fn cells_for<T: EventListener>(term: &Term<T>, point: Point, c: char, width:
     if blank { 2 } else { 1 }
 }
 
-/// Where a rendered glyph is. Pixels are in the rasterizer's bitmap.
+/// Where a rendered glyph is.
 #[derive(Debug, Clone, Copy)]
 pub struct Ink {
     /// First column with ink, in the rasterizer's bitmap.
     pub left: i32,
     pub width: i32,
-    /// Where that column goes, relative to the cell's left edge (negative if
-    /// the glyph hangs out to the left).
+    /// Where that column goes, relative to the cell's left edge (negative if the glyph hangs out to
+    /// the left).
     pub x: i32,
     /// The bitmap row that is the top of the cell.
     pub top: i32,
@@ -58,13 +46,9 @@ pub struct Rasterizer {
     bitmap: gdi::HBITMAP,
     old: gdi::HGDIOBJ,
     bits: *mut u32,
-    /// Bitmap size: room for two cells plus a cell on each side, and half a
-    /// cell above and below (icons are measured whole before they're fitted).
     w: i32,
     h: i32,
-    /// Where a glyph's origin is drawn.
     margin: i32,
-    /// Letter spacing moves text right by this much inside its cell.
     text_dx: i32,
     pad_y: i32,
     cell_w: i32,
@@ -84,7 +68,7 @@ impl Rasterizer {
             info.bmiHeader = gdi::BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<gdi::BITMAPINFOHEADER>() as u32,
                 biWidth: w,
-                biHeight: -h, // top-down rows
+                biHeight: -h,
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: gdi::BI_RGB,
@@ -100,7 +84,6 @@ impl Rasterizer {
             let old = gdi::SelectObject(dc, bitmap);
             gdi::SetTextColor(dc, 0x00ff_ffff);
             gdi::SetBkMode(dc, gdi::TRANSPARENT as i32);
-            // Text is placed by its baseline, so every font lines up with the main one.
             gdi::SetTextAlign(dc, gdi::TA_BASELINE | gdi::TA_LEFT);
             Ok(Rasterizer {
                 dc,
@@ -131,8 +114,7 @@ impl Rasterizer {
         unsafe { self.bits.add((ink.top * self.w + ink.left) as usize) }
     }
 
-    /// Copies a rendered glyph out: `ink.width` x cell height pixels, as
-    /// 0x00RRGGBB coverage.
+    /// Copies a rendered glyph out: `ink.width` x cell height pixels, as 0x00RRGGBB coverage.
     pub fn copy_out(&self, ink: &Ink) -> Vec<u32> {
         let mut out = Vec::with_capacity((ink.width * self.cell_h) as usize);
         for y in 0..self.cell_h {
@@ -149,7 +131,6 @@ impl Rasterizer {
     }
 
     /// Draws `base` (plus combining marks `extra`) filling `cells` cells.
-    /// `None` if there is nothing to see (a space, or a glyph without ink).
     pub fn render(
         &mut self,
         fonts: &Fonts,
@@ -178,7 +159,6 @@ impl Rasterizer {
         unsafe { std::ptr::write_bytes(self.bits, 0, (self.w * self.h) as usize) };
     }
 
-    /// Draws white text with its baseline on bitmap row `baseline`.
     fn draw_text(
         &mut self,
         text: &[u16],
@@ -199,14 +179,11 @@ impl Rasterizer {
                 text.len() as u32,
                 dx.map_or(null(), |d| d.as_ptr()),
             );
-            // Let go of the font so `Fonts` can delete it later.
             gdi::SelectObject(self.dc, gdi::GetStockObject(gdi::SYSTEM_FONT));
             gdi::GdiFlush();
         }
     }
 
-    /// The columns and rows (`rows`) that have ink: left, right, top, bottom
-    /// (right and bottom exclusive).
     fn scan(&self, rows: std::ops::Range<i32>) -> Option<(i32, i32, i32, i32)> {
         let n = (self.w * self.h) as usize;
         // SAFETY: the DIB section is w*h pixels and lives as long as self.
@@ -230,7 +207,6 @@ impl Rasterizer {
         (right >= 0).then_some((left, right + 1, top, bottom + 1))
     }
 
-    /// A character the main font has.
     fn render_text(
         &mut self,
         fonts: &Fonts,
@@ -248,7 +224,6 @@ impl Rasterizer {
             let mut units = [0u16; 2];
             for (j, u) in c.encode_utf16(&mut units).iter().enumerate() {
                 self.text.push(*u);
-                // The first character takes the cell's width; combining marks take none.
                 self.dx.push(if i == 0 && j == 0 {
                     cells * fonts.cell_w
                 } else {
@@ -275,7 +250,6 @@ impl Rasterizer {
         })
     }
 
-    /// Box drawing and friends, from `boxdraw`.
     fn render_box(&mut self, fonts: &Fonts, c: char, cells: i32) -> Option<Ink> {
         let mask = boxdraw::draw(
             c,
@@ -302,8 +276,6 @@ impl Rasterizer {
         })
     }
 
-    /// A character from a fallback font: drawn on the main font's baseline,
-    /// and shrunk (never enlarged) if it doesn't fit its `cells` cells.
     fn render_fallback(
         &mut self,
         fonts: &Fonts,
@@ -313,7 +285,6 @@ impl Rasterizer {
         cells: i32,
     ) -> Option<Ink> {
         let (target_w, target_h) = (cells * self.cell_w, self.cell_h);
-        // By glyph number when we know it, so characters above U+FFFF work.
         let mut units = [0u16; 2];
         let (text, options): (&[u16], u32) = match fonts.fallback_glyph(face, c) {
             Some(glyph) => {
@@ -341,8 +312,6 @@ impl Rasterizer {
             }
             let fit = (target_w as f32 / iw as f32).min(target_h as f32 / ih as f32);
             let smaller = ((em as f32 * fit).floor() as i32).clamp(4, em - 1);
-            // Shrink around the middle of the glyph, so it stays where the
-            // full-size one would have been.
             let k = smaller as f32 / fonts.em_px as f32;
             let baseline = (base as f32 + (center - base as f32) * (1.0 - k)).round() as i32;
             em = smaller;
@@ -352,15 +321,11 @@ impl Rasterizer {
             });
             (l, r, t, b) = self.scan(0..self.h)?;
         }
-        // Icons keep the position their font gave them (they're made to sit
-        // in a cell, or to hang over into the space after it). Anything else
-        // is centered in its cells.
         let x = if em != fonts.em_px || !boxdraw::is_icon(c) {
             (target_w - (r - l)) / 2
         } else {
             l - self.margin
         };
-        // Keep the whole glyph inside the cell's rows if it only just pokes out.
         let mut top = self.pad_y;
         if t < top {
             top = t;

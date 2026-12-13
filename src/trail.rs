@@ -1,19 +1,4 @@
 //! The cursor trail, like kitty's `cursor_trail` (see kitty/cursor_trail.c).
-//!
-//! When the cursor jumps, a quadrilateral stretches from where it was to
-//! where it is: its four corners chase the new cursor position, the ones at
-//! the front of the movement quickly and the ones at the back slowly, so the
-//! shape smears out and then catches up. This file is only the maths (no
-//! drawing, no clock), so it can be tested anywhere; the renderers draw the
-//! rectangles from [`fill`].
-//!
-//! The rules are kitty's:
-//! - a new cursor position only counts once the cursor has stayed there for
-//!   `cursor_trail` milliseconds, so a program that jumps the cursor around
-//!   while it redraws doesn't smear;
-//! - jumps of at most `cursor_trail_start_threshold` cells get no trail;
-//! - moving to another pane always gets one;
-//! - while a trail is running, it just follows the cursor.
 
 use crate::config::{Config, TrailColor};
 
@@ -27,7 +12,6 @@ pub struct PxRect {
 }
 
 impl PxRect {
-    /// Top-left, top-right, bottom-right, bottom-left.
     fn corners(&self) -> [(f32, f32); 4] {
         [
             (self.x, self.y),
@@ -37,8 +21,7 @@ impl PxRect {
         ]
     }
 
-    /// A rectangle at most `thickness` wide and high around the middle of
-    /// this one. A trail between two of these is a thin line.
+    /// A rectangle at most `thickness` wide and high around the middle of this one.
     pub fn thin(&self, thickness: f32) -> PxRect {
         let (w, h) = (self.w.min(thickness), self.h.min(thickness));
         PxRect {
@@ -99,17 +82,13 @@ impl TrailConfig {
 /// The four corners of the trail: top-left, top-right, bottom-right, bottom-left.
 pub type Quad = [(f32, f32); 4];
 
-/// Within this many pixels of the cursor the trail is done.
 const DONE: f32 = 0.5;
 
 pub struct CursorTrail {
     cfg: TrailConfig,
-    /// Where the cursor is right now, and since when.
     seen: Option<PxRect>,
     seen_at: f64,
-    /// Where the trail is going: the last position that stayed long enough.
     target: Option<PxRect>,
-    /// What the target belongs to (a pane): moving to another one always gets a trail.
     context: u64,
     corners: Quad,
     active: bool,
@@ -139,8 +118,7 @@ impl CursorTrail {
         self.active || self.seen != self.target
     }
 
-    /// Forget where the cursor was: the next position appears without a
-    /// trail. For things that move everything at once (resize, other tab).
+    /// Forget where the cursor was: the next position appears without a trail.
     pub fn snap(&mut self) {
         self.seen = None;
         self.target = None;
@@ -148,8 +126,6 @@ impl CursorTrail {
     }
 
     /// Tell it where the cursor is now (`None`: no cursor to show).
-    /// `context` says which pane it is in, `cell` is the size of a cell in
-    /// pixels and `now` the time in seconds.
     pub fn observe(&mut self, cursor: Option<PxRect>, context: u64, cell: (f32, f32), now: f64) {
         let Some(new) = cursor else {
             self.snap();
@@ -162,7 +138,6 @@ impl CursorTrail {
         if self.target == Some(new) || now - self.seen_at < self.cfg.delay {
             return;
         }
-        // The cursor has stayed here long enough: it is the new target.
         match self.target {
             None => self.corners = new.corners(),
             Some(old) => {
@@ -170,7 +145,6 @@ impl CursorTrail {
                 let jump_y = (new.y - old.y).abs() / cell.1.max(1.0);
                 let far = jump_x > self.cfg.threshold + 1e-3 || jump_y > self.cfg.threshold + 1e-3;
                 if self.active {
-                    // Still smearing: keep going toward the new place.
                 } else if far || context != self.context {
                     self.active = true;
                     self.stepped_at = now;
@@ -183,8 +157,7 @@ impl CursorTrail {
         self.context = context;
     }
 
-    /// Move the corners for the time passed since the last call. Returns
-    /// whether the trail is still showing.
+    /// Move the corners for the time passed since the last call.
     pub fn step(&mut self, now: f64) -> bool {
         if !self.active {
             return false;
@@ -198,14 +171,12 @@ impl CursorTrail {
         let goal = t.corners();
         let center = (t.x + t.w / 2.0, t.y + t.h / 2.0);
 
-        // Which way is the cursor going? From the middle of the trail to the cursor.
         let mid = (
             self.corners.iter().map(|c| c.0).sum::<f32>() / 4.0,
             self.corners.iter().map(|c| c.1).sum::<f32>() / 4.0,
         );
         let dir = (center.0 - mid.0, center.1 - mid.1);
         let len = dir.0.hypot(dir.1);
-        // How far each corner sticks out toward where the cursor is going.
         let lead: [f32; 4] = std::array::from_fn(|i| {
             if len > 1e-3 {
                 ((goal[i].0 - center.0) * dir.0 + (goal[i].1 - center.1) * dir.1) / len
@@ -220,8 +191,6 @@ impl CursorTrail {
         let slow = self.cfg.decay_slow.max(fast);
         let mut done = true;
         for i in 0..4 {
-            // The corner furthest ahead catches up in `fast`, the one furthest
-            // behind in `slow`, the others in between (all `slow` when none leads).
             let decay = if hi - lo > 1e-3 {
                 slow + (fast - slow) * (lead[i] - lo) / (hi - lo)
             } else {
@@ -253,10 +222,7 @@ impl CursorTrail {
     }
 }
 
-/// The pixels inside `quad` as rectangles `[x, y, w, h]`, clipped to a
-/// window of `size` pixels. A pixel is inside when its center is. `hole`
-/// (the cursor itself) is left out, so the cursor is never painted over.
-/// Rows with the same extent are joined, so a stretched rectangle is one entry.
+/// The pixels inside `quad` as rectangles `[x, y, w, h]`, clipped to a window of `size` pixels.
 pub fn fill(quad: &Quad, size: (i32, i32), hole: Option<[i32; 4]>) -> Vec<[i32; 4]> {
     let top = quad.iter().map(|c| c.1).fold(f32::MAX, f32::min);
     let bottom = quad.iter().map(|c| c.1).fold(f32::MIN, f32::max);
@@ -272,7 +238,6 @@ pub fn fill(quad: &Quad, size: (i32, i32), hole: Option<[i32; 4]>) -> Vec<[i32; 
         let mut hi = f32::MIN;
         for i in 0..4 {
             let (p, q) = (quad[i], quad[(i + 1) % 4]);
-            // Half-open, so a corner exactly on the row isn't counted twice.
             if (p.1 <= yc) != (q.1 <= yc) {
                 let x = p.0 + (yc - p.1) / (q.1 - p.1) * (q.0 - p.0);
                 lo = lo.min(x);
@@ -287,7 +252,6 @@ pub fn fill(quad: &Quad, size: (i32, i32), hole: Option<[i32; 4]>) -> Vec<[i32; 
         if x1 <= x0 {
             continue;
         }
-        // Cut the cursor out of the row.
         let mut spans = [(x0, x1), (0, 0)];
         if let Some([hx, hy, hw, hh]) = hole
             && y >= hy
@@ -302,7 +266,6 @@ pub fn fill(quad: &Quad, size: (i32, i32), hole: Option<[i32; 4]>) -> Vec<[i32; 
             if b <= a {
                 continue;
             }
-            // Join with the rectangle above when it has the same extent.
             let above = out
                 .iter_mut()
                 .rev()
@@ -343,8 +306,6 @@ mod tests {
         }
     }
 
-    /// Cursor at (`col`, `row`) in pane 1, seen at `now`; then again a moment later,
-    /// as the next frames would, so it has stayed long enough to count.
     fn put(t: &mut CursorTrail, col: f32, row: f32, now: f64) {
         put_in(t, 1, col, row, now);
     }
@@ -368,7 +329,6 @@ mod tests {
         put(&mut t, 5.0, 5.0, 1.0);
         put(&mut t, 6.0, 5.0, 2.0);
         assert!(!t.animating());
-        // Up to the threshold (2 cells) is still short...
         put(&mut t, 8.0, 5.0, 3.0);
         assert!(!t.animating());
         put(&mut t, 8.0, 7.0, 4.0);
@@ -382,7 +342,6 @@ mod tests {
         put(&mut t, 20.0, 5.0, 2.0);
         assert!(t.animating());
         let mut now = 2.02;
-        // It starts where the cursor was.
         assert_eq!(t.quad().unwrap(), cursor(5.0, 5.0).corners());
         while t.step(now) {
             now += 1.0 / 60.0;
@@ -390,7 +349,6 @@ mod tests {
         }
         assert!(now - 2.0 > 0.1, "it should take a while");
         assert_eq!(t.quad(), None);
-        // And the next frame draws the plain cursor.
         t.observe(Some(cursor(20.0, 5.0)), 1, CELL, now);
         assert!(!t.animating());
     }
@@ -399,7 +357,7 @@ mod tests {
     fn more_than_the_threshold_in_one_direction_is_enough() {
         let mut t = CursorTrail::new(cfg());
         put(&mut t, 5.0, 5.0, 1.0);
-        put(&mut t, 5.0, 8.0, 2.0); // 3 rows
+        put(&mut t, 5.0, 8.0, 2.0);
         assert!(t.animating());
     }
 
@@ -411,18 +369,15 @@ mod tests {
         });
         put_in(&mut t, 1, 5.0, 5.0, 1.0);
         t.observe(Some(cursor(5.0, 5.0)), 1, CELL, 2.0);
-        // A program redraws the screen and the cursor flies around.
         for (i, col) in [15.0, 40.0, 3.0, 25.0].into_iter().enumerate() {
             t.observe(Some(cursor(col, 9.0)), 1, CELL, 2.0 + i as f64 * 0.1);
         }
         assert!(!t.quad().is_some(), "no trail for places it only passed");
-        // It settles at the last place, and only after the delay does the trail go there.
         t.observe(Some(cursor(25.0, 9.0)), 1, CELL, 2.45);
         assert!(!t.active_now());
         assert!(t.animating(), "a frame is needed to see if it stays");
         t.observe(Some(cursor(25.0, 9.0)), 1, CELL, 2.9);
         assert!(t.active_now());
-        // The trail starts from where it last rested, not where the cursor flew.
         assert_eq!(t.quad().unwrap(), cursor(5.0, 5.0).corners());
     }
 
@@ -430,10 +385,8 @@ mod tests {
     fn moving_to_another_pane_always_gets_a_trail() {
         let mut t = CursorTrail::new(cfg());
         put_in(&mut t, 1, 5.0, 5.0, 1.0);
-        // One cell away, but in the other pane.
         put_in(&mut t, 2, 6.0, 5.0, 2.0);
         assert!(t.animating());
-        // Within the same pane a cell is nothing.
         let mut t = CursorTrail::new(cfg());
         put_in(&mut t, 1, 5.0, 5.0, 1.0);
         put_in(&mut t, 1, 6.0, 5.0, 2.0);
@@ -448,14 +401,11 @@ mod tests {
         t.step(2.02 + 0.05);
         let q = t.quad().unwrap();
         let goal = cursor(30.0, 0.0).corners();
-        // Right side (the front) is much closer than the left side (the back).
         let front = (goal[1].0 - q[1].0).abs();
         let back = (goal[0].0 - q[0].0).abs();
         assert!(front < back * 0.5, "front {front}, back {back}");
-        // Both sides of the front move together.
         assert!((q[1].0 - q[2].0).abs() < 1e-3);
         assert!((q[0].0 - q[3].0).abs() < 1e-3);
-        // Moving straight right doesn't move anything up or down.
         assert!((q[0].1 - 0.0).abs() < 1e-3 && (q[2].1 - 20.0).abs() < 1e-3);
     }
 
@@ -477,7 +427,6 @@ mod tests {
         put(&mut t, 30.0, 0.0, 2.0);
         t.step(2.07);
         let before = t.quad().unwrap();
-        // One cell on: too short for a new trail, but this one keeps going.
         put(&mut t, 31.0, 0.0, 2.08);
         assert!(t.active_now());
         assert_eq!(t.quad().unwrap(), before);
@@ -496,7 +445,6 @@ mod tests {
         assert!(t.animating());
         t.observe(None, 1, CELL, 2.1);
         assert!(!t.animating());
-        // After a snap the next position is a fresh start, however far.
         put(&mut t, 0.0, 0.0, 3.0);
         put(&mut t, 30.0, 0.0, 4.0);
         t.snap();
@@ -509,20 +457,18 @@ mod tests {
         let mut t = CursorTrail::new(cfg());
         put(&mut t, 0.0, 0.0, 1.0);
         put(&mut t, 30.0, 4.0, 2.0);
-        // The window was stuck for ten seconds.
         assert!(!t.step(12.0));
         assert_eq!(t.quad(), None);
     }
 
     #[test]
     fn thin_rectangles() {
-        let c = cursor(3.0, 2.0); // 10 x 20 at (30, 40)
+        let c = cursor(3.0, 2.0);
         let t = c.thin(2.0);
         assert_eq!((t.w, t.h), (2.0, 2.0));
         assert_eq!((t.x, t.y), (34.0, 49.0));
         // Never bigger than the cursor.
         assert_eq!(c.thin(50.0), c);
-        // A beam cursor stays as wide as it is.
         let beam = PxRect { w: 2.0, ..c };
         assert_eq!(beam.thin(5.0).w, 2.0);
         assert_eq!(c.pixels(), [30, 40, 10, 20]);
@@ -540,7 +486,6 @@ mod tests {
         seen(&mut t, 30.0, 3.0, 2.0);
         t.step(2.05);
         let rects = fill(&t.quad().unwrap(), (1000, 1000), None);
-        // Two pixels high, a long way across.
         assert_eq!(rects.len(), 1);
         assert_eq!(rects[0][3], 2);
         assert!(rects[0][2] > 100);
@@ -588,12 +533,10 @@ mod tests {
 
     #[test]
     fn fill_a_slanted_shape_covers_the_right_area() {
-        // A parallelogram: 20 wide, 10 tall, slanted by 10.
         let q: Quad = [(10.0, 0.0), (30.0, 0.0), (20.0, 10.0), (0.0, 10.0)];
         let rects = fill(&q, (100, 100), None);
         let area: i32 = rects.iter().map(|r| r[2] * r[3]).sum();
         assert_eq!(area, 200);
-        // Each row is shifted left by one more pixel than the last.
         assert_eq!(rects.len(), 10);
         assert_eq!(rects[0], [9, 0, 20, 1]);
         assert_eq!(rects[9][0], 0);
@@ -608,21 +551,17 @@ mod tests {
             h: 10.0,
         }
         .corners();
-        // The cursor sits in the middle of the streak.
         let rects = fill(&q, (200, 200), Some([40, 0, 10, 10]));
         let mut area = 0;
         for r in &rects {
             area += r[2] * r[3];
-            // Nothing overlaps the cursor.
             assert!(r[0] + r[2] <= 40 || r[0] >= 50, "{r:?}");
         }
         assert_eq!(area, 900);
         assert_eq!(rects, vec![[0, 0, 40, 10], [50, 0, 50, 10]]);
-        // A cursor that only covers some rows.
         let rects = fill(&q, (200, 200), Some([40, 5, 10, 20]));
         let area: i32 = rects.iter().map(|r| r[2] * r[3]).sum();
         assert_eq!(area, 1000 - 50);
-        // A cursor somewhere else changes nothing.
         assert_eq!(
             fill(&q, (200, 200), Some([150, 0, 10, 10])),
             fill(&q, (200, 200), None)
@@ -631,7 +570,6 @@ mod tests {
 
     #[test]
     fn fill_a_stretched_cursor_is_cheap() {
-        // Cursor stretched across the window: still one rectangle.
         let q: Quad = [(0.0, 0.0), (500.0, 0.0), (510.0, 20.0), (10.0, 20.0)];
         assert!(fill(&q, (1000, 1000), None).len() <= 20);
         let flat: Quad = [(0.0, 0.0), (500.0, 0.0), (500.0, 20.0), (0.0, 20.0)];

@@ -44,7 +44,8 @@ in front of `scenario` to use another config.
 
 Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
 `tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
-`titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one), `trail`.
+`titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one), `padding`
+(a program that paints every cell: the margin must match), `padding-split`, `trail`.
 
 The references were made with Wine's fonts, so they only match on a similar
 setup. They catch accidental changes when you rebuild, not differences between
@@ -80,3 +81,12 @@ CRs anyway.
 (Ubuntu: `cargo fmt --all --check`, `cargo test --locked`) and **Windows build**
 (clippy with `-D warnings`, tests, a release build, and the exe as an artifact).
 Both must pass before a pull request can be merged ([Workflow](workflow.md)).
+They use a pinned Rust version (`RUST_VERSION` in the file), so a new lint in a
+new compiler cannot break `main` by itself.
+
+Two more jobs: **Dependencies** runs `cargo deny` with `deny.toml`, which fails
+if a network or telemetry crate (`reqwest`, `hyper`, `openssl`, `sentry`...) or
+a crate with a known security advisory enters the dependency tree; it is how
+the privacy rule is enforced. **Newest Rust** runs every Monday and by hand, on
+`stable` and `beta`, and is allowed to fail: it shows new lints before they
+reach the pinned version. When it does, fix them and raise `RUST_VERSION`.

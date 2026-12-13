@@ -1,7 +1,4 @@
 //! The window and its message loop.
-//!
-//! Startup order is tuned for speed: the shell is launched *before* the
-//! window is created, so both start up at the same time.
 
 mod pointer;
 mod reload;
@@ -22,6 +19,7 @@ use crate::keymap::{Combo, Command, KeyId, Keymap, parse_command};
 use crate::keys::{self, Key, Mods, Utf16Joiner};
 use crate::layout::{Axis, PaneId, Rect};
 use crate::mouse;
+use crate::padding;
 use crate::select;
 use crate::session::{Closed, Focused};
 use crate::shell::{Probe, ShellSpec};
@@ -57,71 +55,43 @@ use windows_sys::Win32::UI::HiDpi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// Shell output is waiting in the channel.
 const WM_APP_PTY: u32 = WM_APP + 1;
-/// A shell exited; `wparam` is its pane, `lparam` its exit code.
 const WM_APP_EXIT: u32 = WM_APP + 2;
-/// The GPU helper thread finished (successfully or not).
 const WM_APP_GPU: u32 = WM_APP + 3;
-/// The title bar mode changed: compute the window frame again.
 const WM_APP_FRAME: u32 = WM_APP + 4;
-/// Show the mittens menu (the `menu` command; posted, because the menu runs
-/// its own message loop and the app is borrowed while a command runs).
 const WM_APP_MENU: u32 = WM_APP + 5;
 const TIMER_SYNC: usize = 1;
-/// One extra repaint shortly after the window first appears.
 const TIMER_REPAINT: usize = 2;
-/// A frame that was held back (see `App::paint`) is due.
 const TIMER_FRAME: usize = 3;
-/// The GPU took too long: give up on it and draw with GDI.
 const TIMER_GPU_DEADLINE: usize = 4;
-/// `--exit-after`: time to close the window.
 const TIMER_EXIT: usize = 5;
-/// The cursor trail is moving: draw the next step.
 const TIMER_TRAIL: usize = 6;
-/// How often (ms) the trail is redrawn. Windows rounds this up to its timer
-/// tick, so in practice it is one frame per tick, about 60 a second.
 const TRAIL_TICK: u32 = 8;
-/// While a selection is dragged past the edge of a pane the view scrolls on this.
 const TIMER_SELECT: usize = 7;
-/// The title bar is waiting to show or hide: look where the pointer is.
 const TIMER_TITLE: usize = 8;
 const TIMER_RELOAD: usize = 9;
-/// Max bytes parsed per message, so a flood (`cat huge.log`) can't freeze the window.
 const BATCH_BYTES: usize = 2 * 1024 * 1024;
-/// Output that isn't answering a keypress is drawn at most once per FRAME.
 const FRAME: Duration = Duration::from_millis(16);
-/// Output this soon after a keypress counts as the answer to it, and is drawn
-/// at once (even when it comes in several pieces).
 const INPUT_WINDOW: Duration = Duration::from_millis(50);
-/// How long the window waits for the GPU before drawing with GDI instead.
 const GPU_WAIT: Duration = Duration::from_millis(500);
-/// The same with `renderer = "gpu"`.
 const FORCED_GPU_WAIT: Duration = Duration::from_millis(2000);
-/// `--bench`: how many keypresses the typing delay is averaged over.
 const TYPING_SAMPLES: usize = 32;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// State shared with the reader thread.
 struct Shared {
     start: Instant,
     hwnd: AtomicIsize,
-    /// A WM_APP_PTY message is already queued.
     pending: AtomicBool,
     first_output_us: AtomicU64,
-    /// `--bench`: when a keypress was sent to the shell (0 = none pending)...
     key_us: AtomicU64,
-    /// ...and when the shell's first output after it arrived (0 = not yet).
     reply_us: AtomicU64,
-    /// When the GPU helper thread finished (0 = not yet).
     gpu_done_us: AtomicU64,
     log: Option<Log>,
 }
 
-/// `--log`: every byte to and from the shell, escaped, with timestamps.
 struct Log {
     path: std::path::PathBuf,
     file: std::sync::Mutex<std::fs::File>,
@@ -147,7 +117,6 @@ impl Log {
 }
 
 impl Shared {
-    /// Microseconds since mittens started (never 0, which means "not set").
     fn now_us(&self) -> u64 {
         self.start.elapsed().as_micros().max(1) as u64
     }
@@ -170,30 +139,24 @@ impl Shared {
     }
 }
 
-/// The hidden terminals that draw the lines between panes and the tab bar.
 struct Layers {
     fills: Vec<Fill>,
+    top: Vec<Fill>,
     bar: Option<Terminal>,
-    /// The title bar, drawn over the first row while it is shown.
     title: Option<Terminal>,
-    /// Where each tab is in the bar, for clicks.
     spans: Vec<Span>,
-    /// Needs rebuilding before the next frame.
     dirty: bool,
 }
 
-/// Where things are, in pixels and cells.
 struct Geom {
     pad: i32,
     cell_w: i32,
     cell_h: i32,
-    /// Where the panes go: everything below the tab bar.
     area: Rect,
     bar: bool,
-    /// Left side of the title bar when it is shown (see `App::bar_cells`).
     title: Option<i32>,
-    /// Top of the title bar's terminal (`App::bar_top`).
     title_top: i32,
+    window: (i32, i32),
 }
 
 struct App {
@@ -201,70 +164,44 @@ struct App {
     theme: Theme,
     cfg: Config,
     keymap: Keymap,
-    /// The tabs and their panes: the backend (`crate::session`).
     session: Session,
-    /// Shell output from every pane, tagged with the pane.
     rx: Receiver<(PaneId, Vec<u8>)>,
     tx: Sender<(PaneId, Vec<u8>)>,
-    /// What new panes run (`None` with --replay).
     spec: Option<ShellSpec>,
-    /// --replay: every new pane shows this.
     replay: Option<Vec<u8>>,
     layers: Layers,
-    /// The whole window, in cells.
     cells: (i32, i32),
-    /// Set by `toggle_tab_bar`.
     bar_override: Option<bool>,
-    /// Dragging the divider of the split at this path.
     drag: Option<Vec<bool>>,
     renderer: Renderer,
-    /// The cursor trail (`None` when switched off in the config).
     trail: Option<CursorTrail>,
-    /// What the trail was last drawn for; when it changes (other tab,
-    /// resize, new font size) the cursor jumps without a trail.
     trail_key: (usize, i32, i32, i32, i32),
     trail_timer: bool,
-    /// When the bell last rang (it is rate limited).
     last_bell: Option<Instant>,
-    /// `--screenshot`: where to save the picture when closing.
     screenshot: Option<std::path::PathBuf>,
     shared: Arc<Shared>,
     focused: bool,
     joiner: Utf16Joiner,
     wheel_rest: i32,
-    /// Mouse buttons, selection and reports to programs.
     pointer: Pointer,
-    /// The hidden title bar (`title_bar = "hover"`).
     title: TitleBar,
-    /// The config file given with `--config`, if any.
     cli_config: Option<std::path::PathBuf>,
-    /// The config file in use (`--config` or the default one).
     config_path: Option<std::path::PathBuf>,
-    /// Live reload of the config file.
     reload: Reload,
-    /// `--shell` and `--profile`: they keep winning when the config changes.
     cli_shell: Option<String>,
     cli_profile: Option<String>,
     base_font_size: f32,
     bench: bool,
-    /// `--bench`: when the first frame with shell output was drawn, in ms.
     first_frame_ms: Option<f64>,
     last_paint: Instant,
-    /// Draw the next frame at once, without pacing (resize, scroll, focus).
     urgent: bool,
-    /// When the user last typed (or pasted, or scrolled a full-screen app).
     typed_at: Option<Instant>,
-    /// A held-back frame is waiting for TIMER_FRAME.
     frame_timer: bool,
     renderer_choice: RendererChoice,
     gpu_thread: Option<JoinHandle<Result<Device, String>>>,
-    /// `--bench`: when the window appeared, in ms.
     shown_ms: Option<f64>,
-    /// `--bench`: which ConPTY runs the shell.
     conpty: String,
-    /// `--bench`: the shell's reply to the pending keypress has been parsed.
     reply_parsed: bool,
-    /// `--bench`: recent keypresses as (shell's reply, on screen) in ms.
     typing: std::collections::VecDeque<(f64, f64)>,
 }
 
@@ -272,9 +209,6 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-/// Run `f` on the app. Returns `None` if the app doesn't exist yet or is
-/// already busy (Windows sometimes calls back into the window procedure
-/// while we're handling a message; those nested calls get default handling).
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|cell| {
         let mut slot = cell.try_borrow_mut().ok()?;
@@ -282,9 +216,6 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     })
 }
 
-/// Handle messages until the GPU helper thread has reported back (the app's
-/// `gpu_thread` is gone) or `limit` has passed. Returns true if the app quit
-/// meanwhile (the shell exited right away).
 fn wait_for_gpu(limit: Duration) -> bool {
     let deadline = Instant::now() + limit;
     loop {
@@ -362,8 +293,6 @@ fn clipboard_text(hwnd: HWND) -> Option<String> {
     }
 }
 
-/// Put `text` on the clipboard (with Windows line endings, which is what
-/// other programs expect). Returns whether it worked.
 fn set_clipboard_text(hwnd: HWND, text: &str) -> bool {
     let wide: Vec<u16> = text
         .replace("\r\n", "\n")
@@ -388,7 +317,6 @@ fn set_clipboard_text(hwnd: HWND, text: &str) -> bool {
             return false;
         }
         EmptyClipboard();
-        // On success the clipboard owns the memory.
         let ok = !SetClipboardData(CF_UNICODETEXT as u32, mem).is_null();
         if !ok {
             GlobalFree(mem);
@@ -398,7 +326,6 @@ fn set_clipboard_text(hwnd: HWND, text: &str) -> bool {
     }
 }
 
-/// A key as the keymap names it. `None` for keys the keymap doesn't know.
 fn combo_for(vk: VIRTUAL_KEY, mods: Mods) -> Option<Combo> {
     let ch = |c: char| KeyId::Char(c);
     let key = match vk {
@@ -438,7 +365,6 @@ fn combo_for(vk: VIRTUAL_KEY, mods: Mods) -> Option<Combo> {
     Some(Combo::new(mods.ctrl, mods.alt, mods.shift, key))
 }
 
-/// Start `spec` in a new pty for pane `id`. Its output goes to `tx`.
 fn spawn_shell(
     spec: &ShellSpec,
     id: PaneId,
@@ -459,8 +385,6 @@ fn spawn_shell(
                 .first_output_us
                 .compare_exchange(0, us, SeqCst, SeqCst);
             let queued = tx.send((id, bytes)).is_ok();
-            // --bench: the first output after a keypress is its answer.
-            // Set after queueing, see `on_pty_output`.
             if out_shared.key_us.load(SeqCst) != 0 {
                 let _ = out_shared.reply_us.compare_exchange(0, us, SeqCst, SeqCst);
             }
@@ -469,7 +393,6 @@ fn spawn_shell(
             }
         },
         move |code| {
-            // The window might not exist yet if the shell died instantly.
             for _ in 0..500 {
                 if exit_shared.hwnd.load(SeqCst) != 0 {
                     break;
@@ -481,7 +404,6 @@ fn spawn_shell(
     )
 }
 
-/// Where the cursor of a pane is, in window pixels (what the trail follows).
 fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
     let content = view.term.renderable_content();
     let cursor = content.cursor;
@@ -490,7 +412,7 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
     }
     let row = cursor.point.line.0 + content.display_offset as i32;
     if row < 0 || row >= view.term.grid().screen_lines() as i32 {
-        return None; // scrolled out of view
+        return None;
     }
     let wide = view.term.grid()[cursor.point]
         .flags
@@ -513,7 +435,6 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
     })
 }
 
-/// What to draw for the current tab.
 fn build_scene<'a>(
     tabs: &'a [Tab],
     current: usize,
@@ -527,6 +448,14 @@ fn build_scene<'a>(
     let visible = tab.visible(g.area);
     let several = visible.len() > 1;
     let at = |x: i32, y: i32| (g.pad + x * g.cell_w, g.pad + y * g.cell_h);
+    let metrics = Metrics {
+        pad: g.pad,
+        cell_w: g.cell_w,
+        cell_h: g.cell_h,
+        window_w: g.window.0,
+        window_h: g.window.1,
+        thickness: 1,
+    };
     let mut panes = Vec::new();
     for (id, r) in &visible {
         let Some(p) = tab.pane(*id) else { continue };
@@ -534,6 +463,7 @@ fn build_scene<'a>(
         panes.push(PaneView {
             term: &p.terminal.term,
             origin: at(r.x, r.y),
+            bounds: Some(padding::bounds(*r, g.area, &metrics)),
             focused: window_focused && active,
             dim: if several && !active { dim } else { 0.0 },
             trail: true,
@@ -547,6 +477,7 @@ fn build_scene<'a>(
         panes.push(PaneView {
             term: &b.term,
             origin: at(0, 0),
+            bounds: None,
             focused: false,
             dim: 0.0,
             trail: false,
@@ -559,13 +490,12 @@ fn build_scene<'a>(
         overlays.push(PaneView {
             term: &t.term,
             origin: (x, g.title_top),
+            bounds: None,
             focused: false,
             dim: 0.0,
             trail: false,
         });
     }
-    // A lone pane may change the window's background (OSC 11); with several
-    // panes, or lines and a tab bar around it, the window keeps the theme's.
     let bg = if several || chrome {
         theme.bg
     } else {
@@ -575,6 +505,7 @@ fn build_scene<'a>(
         bg,
         panes,
         fills: &layers.fills,
+        top: &layers.top,
         overlays,
         trail: None,
     }
@@ -600,9 +531,6 @@ impl App {
         self.tab().active_pane()
     }
 
-    // ---- geometry
-
-    /// Is the tab bar shown when there are `tabs` tabs?
     fn bar_for(&self, tabs: usize) -> bool {
         match (self.bar_override, self.cfg.window.tab_bar) {
             (Some(shown), _) => shown,
@@ -612,7 +540,6 @@ impl App {
         }
     }
 
-    /// Where the panes go, in cells, when there are `tabs` tabs.
     fn area_for(&self, tabs: usize) -> Rect {
         let bar = self.bar_for(tabs) as i32;
         Rect::new(0, bar, self.cells.0, (self.cells.1 - bar).max(1))
@@ -632,10 +559,10 @@ impl App {
             bar: self.bar_for(self.session.tabs.len()),
             title: self.title_visible().then(|| self.bar_cells().1),
             title_top: self.bar_top(),
+            window: client_size(self.hwnd),
         }
     }
 
-    /// The cell under a pixel of the window (can be outside the grid).
     fn cell_at(&self, x: i32, y: i32) -> (i32, i32) {
         let f = &self.renderer.fonts;
         (
@@ -648,19 +575,15 @@ impl App {
         unsafe { InvalidateRect(self.hwnd, null(), 0) };
     }
 
-    /// Redraw for something the user did in mittens itself (resize, scroll,
-    /// zoom, focus): never held back.
     fn redraw_now(&mut self) {
         self.urgent = true;
         self.invalidate();
     }
 
-    /// Output arriving now probably answers a keypress.
     fn answering_input(&self) -> bool {
         self.typed_at.is_some_and(|t| t.elapsed() < INPUT_WINDOW)
     }
 
-    /// A keypress, paste or scroll is about to go to the shell.
     fn note_typing(&mut self) {
         self.typed_at = Some(Instant::now());
         if self.bench && self.shared.key_us.load(SeqCst) == 0 {
@@ -670,7 +593,6 @@ impl App {
         }
     }
 
-    /// The window title follows the focused pane.
     fn update_window_title(&self) {
         if self.bench {
             return;
@@ -678,7 +600,6 @@ impl App {
         set_title(self.hwnd, &self.title_text());
     }
 
-    /// Bytes typed by the user: jump back to the live screen and send them.
     fn send_input(&mut self, bytes: &[u8]) {
         let tab = &mut self.session.tabs[self.session.current];
         let pane = tab.active_pane_mut();
@@ -686,7 +607,6 @@ impl App {
         if scrolled {
             pane.terminal.scroll_to_bottom();
         }
-        // Typing lets go of the selection, like in other terminals.
         let selected = select::clear(&mut pane.terminal.term);
         if let Some(pty) = &mut pane.pty {
             pty.write(bytes);
@@ -742,11 +662,8 @@ impl App {
         }
     }
 
-    /// A program rang the bell: flash the taskbar button while we're in the
-    /// background and/or beep, as `bell` in the config says.
     fn ring_bell(&mut self) {
         use crate::config::BellMode;
-        // A program can ring it in a loop: at most a few times a second.
         let now = Instant::now();
         if self
             .last_bell
@@ -765,7 +682,6 @@ impl App {
             let info = FLASHWINFO {
                 cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
                 hwnd: self.hwnd,
-                // Until the window is brought to the front.
                 dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
                 uCount: 0,
                 dwTimeout: 0,
@@ -777,7 +693,6 @@ impl App {
         }
     }
 
-    /// Show `text` in the focused pane (notes from mittens itself).
     fn feed_active(&mut self, text: &str) {
         let cell = self.cell_px();
         let tab = &mut self.session.tabs[self.session.current];
@@ -789,12 +704,8 @@ impl App {
         self.handle_actions(actions.into_iter().map(|a| (id, a)).collect());
     }
 
-    /// Parse whatever the shells printed. Returns true if a frame is due now.
     fn on_pty_output(&mut self) -> bool {
-        // Clear the flag first so output arriving during parsing posts a new message.
         self.shared.pending.store(false, SeqCst);
-        // Read before draining: the reader thread sets it after queueing the
-        // chunk, so if it's set now, that chunk gets parsed below.
         let reply_queued = self.shared.reply_us.load(SeqCst) != 0;
         let cell = self.cell_px();
         let mut parsed = 0;
@@ -804,14 +715,13 @@ impl App {
                 break;
             };
             parsed += chunk.len();
-            // Output of a pane that was closed in the meantime is dropped.
             if let Some(p) = find_pane(&mut self.session.tabs, id) {
                 let out = p.terminal.feed(&chunk, &self.theme, cell);
                 actions.extend(out.into_iter().map(|a| (id, a)));
             }
         }
         if parsed >= BATCH_BYTES && !self.shared.pending.swap(true, SeqCst) {
-            self.shared.post(WM_APP_PTY, 0); // more is waiting; let the window breathe first
+            self.shared.post(WM_APP_PTY, 0);
         }
         self.handle_actions(actions);
         let deadline = self
@@ -846,7 +756,6 @@ impl App {
         {
             match p.terminal.sync_deadline() {
                 Some(d) if d <= now => p.terminal.flush_sync(),
-                // Windows timers can fire a little early: wait for the rest.
                 Some(d) => next = Some(next.map_or(d, |n| n.min(d))),
                 None => {}
             }
@@ -858,16 +767,14 @@ impl App {
         self.invalidate();
     }
 
-    /// A shell exited. Returns true if that was the last pane: close the window.
     fn on_exit(&mut self, id: PaneId, code: u32) -> bool {
-        self.on_pty_output(); // show anything printed right before exiting
+        self.on_pty_output();
         let Some(tab) = self.session.tabs.iter().position(|t| t.pane(id).is_some()) else {
-            return false; // closed already
+            return false;
         };
         let early = self.session.tabs[tab]
             .pane(id)
             .is_some_and(|p| p.started.elapsed() < Duration::from_secs(3));
-        // A shell that dies right away usually failed: keep the pane so the error is readable.
         if code != 0 && early {
             let msg = format!("\r\n\x1b[31m[shell exited with code {code}]\x1b[0m");
             let cell = self.cell_px();
@@ -893,10 +800,6 @@ impl App {
             // setups a window GDI has drawn on can't switch to the GPU.
             return skip(self.hwnd);
         }
-        // Pacing. A frame that answers a keypress (or a resize, scroll...) is
-        // drawn at once. Other output, like a flood from `cat`, is drawn at
-        // most once per FRAME: nobody can read faster, and drawing thousands
-        // of frames a second would only cost battery.
         let since = self.last_paint.elapsed();
         if !self.urgent && !self.answering_input() && since < FRAME {
             if !self.frame_timer {
@@ -933,7 +836,6 @@ impl App {
             let now = self.shared.start.elapsed().as_secs_f64();
             let cell = (fonts.cell_w as f32, fonts.cell_h as f32);
             let cursor = view.and_then(|v| cursor_rect(v, fonts));
-            // A thin trail follows the middle of the cursor, not all of it.
             let thickness = trail.config().thickness;
             let follow = cursor.map(|c| {
                 if thickness > 0.0 {
@@ -952,13 +854,11 @@ impl App {
                     None => self.theme.cursor_color(view.term.colors()),
                 };
                 scene.trail = Some(TrailShape {
-                    // Not over the cursor itself, which stays as it is.
                     rects: trail_fill(&quad, (w, h), cursor.map(|c| c.pixels())),
                     color,
                 });
             }
         }
-        // Keep drawing while the trail moves, and stop the clock when it's done.
         if animating && !self.trail_timer {
             self.trail_timer = true;
             unsafe { SetTimer(self.hwnd, TIMER_TRAIL, TRAIL_TICK, None) };
@@ -983,7 +883,6 @@ impl App {
         }
     }
 
-    /// Remake the lines between panes and the tab bar.
     fn rebuild_layers(&mut self) {
         self.layers.dirty = false;
         let area = self.area();
@@ -994,6 +893,7 @@ impl App {
         let tab = &self.session.tabs[self.session.current];
 
         self.layers.fills.clear();
+        self.layers.top.clear();
         if tab.zoomed.is_none() && tab.layout.len() > 1 {
             let active = tab
                 .layout
@@ -1050,8 +950,6 @@ impl App {
         self.build_title_layer();
     }
 
-    /// `--bench`: if this frame shows the shell's answer to a keypress,
-    /// remember how long that took.
     fn record_typing(&mut self) {
         let key = self.shared.key_us.load(SeqCst);
         if key == 0 {
@@ -1060,7 +958,7 @@ impl App {
         let now = self.shared.now_us();
         if !self.reply_parsed {
             if now.saturating_sub(key) > 1_000_000 {
-                self.shared.key_us.store(0, SeqCst); // no echo: a key the program ignored
+                self.shared.key_us.store(0, SeqCst);
             }
             return;
         }
@@ -1075,7 +973,6 @@ impl App {
         self.bench_title();
     }
 
-    /// `--bench`: timings in the title bar, most useful first (titles get cut off).
     fn bench_title(&self) {
         let median = |pick: fn(&(f64, f64)) -> f64| {
             let mut v: Vec<f64> = self.typing.iter().map(pick).collect();
@@ -1109,12 +1006,10 @@ impl App {
         set_title(self.hwnd, &format!("mittens · {}", parts.join(" · ")));
     }
 
-    /// The GPU didn't make it in time: draw with GDI from now on.
     fn give_up_on_gpu(&mut self) {
         if self.gpu_thread.take().is_none() {
-            return; // it made it after all
+            return;
         }
-        // Its WM_APP_GPU will find nothing to do.
         if self.renderer_choice == RendererChoice::Gpu {
             self.feed_active(
                 "\x1b[33mmittens: the GPU took too long to start, drawing with GDI\x1b[0m\r\n",
@@ -1126,7 +1021,6 @@ impl App {
         }
     }
 
-    /// The GPU helper thread is done: switch to the GPU, or stay on GDI.
     fn on_gpu_ready(&mut self) {
         let Some(thread) = self.gpu_thread.take() else {
             return;
@@ -1143,7 +1037,6 @@ impl App {
                 self.redraw_now();
                 SetTimer(self.hwnd, TIMER_REPAINT, 50, None);
             },
-            // Only mention it when the GPU was asked for explicitly.
             Err(e) if self.renderer_choice == RendererChoice::Gpu => {
                 self.feed_active(&format!(
                     "\r\n\x1b[33mmittens: can't use the GPU ({e}), drawing with GDI\x1b[0m\r\n"
@@ -1157,9 +1050,6 @@ impl App {
         }
     }
 
-    // ---- panes, tabs and layout
-
-    /// Give every pane the size its place in the layout calls for.
     fn relayout(&mut self) {
         let area = self.area();
         for tab in &mut self.session.tabs {
@@ -1196,13 +1086,11 @@ impl App {
         self.on_resize();
     }
 
-    /// A new pane of `cols` x `rows` cells running the shell.
     fn new_pane(&mut self, cols: i32, rows: i32) -> Pane {
         let spec = self.spec.clone();
         self.new_pane_with(spec.as_ref(), cols, rows)
     }
 
-    /// A new pane running `spec` (a profile, say) instead of the usual shell.
     fn new_pane_with(&mut self, spec: Option<&ShellSpec>, cols: i32, rows: i32) -> Pane {
         let id = self.session.alloc_id();
         let size = GridSize {
@@ -1244,7 +1132,6 @@ impl App {
         self.update_window_title();
     }
 
-    /// A new tab running profile number `n` (1 to 9) of `[[profiles]]`.
     fn new_tab_profile(&mut self, n: u8) {
         let Some(name) = self
             .cfg
@@ -1283,16 +1170,14 @@ impl App {
         }
     }
 
-    /// Split the focused pane: `None` splits across its longer side.
     fn split(&mut self, axis: Option<Axis>) {
         if self.session.unzoom() {
             self.relayout();
         }
         let cell = (self.renderer.fonts.cell_w, self.renderer.fonts.cell_h);
         let Some(plan) = self.session.plan_split(axis, self.area(), cell) else {
-            return; // no room
+            return;
         };
-        // The new pane starts at the size it will have.
         let pane = self.new_pane(plan.size.w, plan.size.h);
         self.session.commit_split(plan, pane);
         self.relayout();
@@ -1336,8 +1221,6 @@ impl App {
         }
     }
 
-    /// Remove tab `i` and stop its shells. Returns true if it was the only
-    /// tab, which is left alone: the window should close instead.
     fn remove_tab(&mut self, i: usize) -> bool {
         if self.session.remove_tab(i) == Closed::Window {
             return true;
@@ -1347,9 +1230,6 @@ impl App {
         false
     }
 
-    /// Remove a pane (and its tab if it was the last pane there). Returns
-    /// true if it was the very last pane, which is left alone: the window
-    /// should close instead.
     fn close_pane(&mut self, tab_index: usize, id: PaneId) -> bool {
         if self.session.close_pane(tab_index, id) == Closed::Window {
             return true;
@@ -1359,7 +1239,6 @@ impl App {
         false
     }
 
-    /// Close the window the usual way (stops the shells).
     fn request_close(&self) {
         unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
     }
@@ -1368,8 +1247,6 @@ impl App {
         self.session.kill_all();
     }
 
-    /// Run a command from the keymap (or `--commands`). Returns false if
-    /// there was nothing to do and the key should go to the program instead.
     fn run_command(&mut self, cmd: Command) -> bool {
         match cmd {
             Command::NewTab => self.new_tab(),
@@ -1411,8 +1288,6 @@ impl App {
             Command::NewTabProfile(n) => self.new_tab_profile(n),
             Command::MoveTabLeft => self.move_tab(true),
             Command::MoveTabRight => self.move_tab(false),
-            // Always used up, even with nothing selected: Ctrl+Shift+C must
-            // not reach the shell as Ctrl+C.
             Command::Copy => {
                 self.copy_selection();
             }
@@ -1452,13 +1327,8 @@ impl App {
         }
     }
 
-    // ---- keyboard
-
-    /// Keys handled before Windows turns them into characters.
-    /// Returns true if the key was used (so no WM_CHAR is generated).
     fn on_keydown(&mut self, vk: VIRTUAL_KEY) -> bool {
         let mods = current_mods();
-        // AltGr is reported as Ctrl+Alt on many layouts: leave those keys alone.
         let alt_gr = mods.ctrl && mods.alt && key_down(VK_RMENU);
         if !alt_gr
             && let Some(combo) = combo_for(vk, mods)
@@ -1468,7 +1338,7 @@ impl App {
             return true;
         }
         if mods.alt && vk == VK_F4 {
-            return false; // let Windows close the window
+            return false;
         }
 
         let key = match vk {
@@ -1504,10 +1374,8 @@ impl App {
     }
 }
 
-/// Save the window, frame and all, as a .bmp file (`--screenshot`).
 fn save_screenshot(hwnd: HWND, path: &std::path::Path) -> Result<(), String> {
     use windows_sys::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
-    // PW_RENDERFULLCONTENT: also gets windows drawn by Direct3D.
     const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = 2;
     unsafe {
         let mut rect: RECT = std::mem::zeroed();
@@ -1522,7 +1390,7 @@ fn save_screenshot(hwnd: HWND, path: &std::path::Path) -> Result<(), String> {
         info.bmiHeader = BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: w,
-            biHeight: -h, // top-down
+            biHeight: -h,
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB,
@@ -1537,8 +1405,6 @@ fn save_screenshot(hwnd: HWND, path: &std::path::Path) -> Result<(), String> {
         }
         let old = SelectObject(dc, bitmap);
         let pixels = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
-        // What's on screen, if the window is in view: this also gets what
-        // Direct3D drew, once the desktop compositor has it.
         SetForegroundWindow(hwnd);
         std::thread::sleep(Duration::from_millis(150));
         let screen_dc = GetDC(null_mut());
@@ -1571,7 +1437,7 @@ fn save_screenshot(hwnd: HWND, path: &std::path::Path) -> Result<(), String> {
         file.extend_from_slice(&(-h).to_le_bytes());
         file.extend_from_slice(&1u16.to_le_bytes());
         file.extend_from_slice(&32u16.to_le_bytes());
-        file.extend_from_slice(&[0; 24]); // no compression, default size and resolution, no palette
+        file.extend_from_slice(&[0; 24]);
         file.extend_from_slice(pixels);
         SelectObject(dc, old);
         DeleteObject(bitmap);
@@ -1581,7 +1447,6 @@ fn save_screenshot(hwnd: HWND, path: &std::path::Path) -> Result<(), String> {
     }
 }
 
-/// Mouse position (window pixels) from a mouse message's `lparam`.
 fn mouse_pos(lp: LPARAM) -> (i32, i32) {
     (
         (lp & 0xffff) as i16 as i32,
@@ -1597,7 +1462,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     return 0;
                 }
             }
-            WM_ERASEBKGND => return 1, // we paint every pixel ourselves
+            WM_ERASEBKGND => return 1,
             WM_SIZE => {
                 if wp != SIZE_MINIMIZED as usize {
                     with_app(|a| a.on_resize());
@@ -1607,11 +1472,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_APP_PTY => {
                 match with_app(|a| a.on_pty_output()) {
                     Some(true) => {
-                        UpdateWindow(hwnd); // paint now if the last frame is old enough
+                        UpdateWindow(hwnd);
                     }
                     Some(false) => {}
-                    // App busy: try again, or the "pending" flag would stay set
-                    // and no more output would ever be shown.
                     None => {
                         PostMessageW(hwnd, WM_APP_PTY, 0, 0);
                     }
@@ -1635,7 +1498,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0;
             }
             WM_TIMER if wp == TIMER_EXIT => {
-                // Wait for the GPU first so the picture shows the real thing.
                 if with_app(|a| a.gpu_thread.is_some()) == Some(true) {
                     return 0;
                 }
@@ -1680,7 +1542,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0;
             }
             WM_MOUSEWHEEL => {
-                // The position is in screen coordinates.
                 let mut pt = POINT {
                     x: (lp & 0xffff) as i16 as i32,
                     y: ((lp >> 16) & 0xffff) as i16 as i32,
@@ -1713,7 +1574,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 return 0;
             }
-            // The hidden title bar's window frame (see win/app/titlebar.rs).
             WM_NCCALCSIZE if titlebar::frameless() => {
                 return titlebar::calc_size(hwnd, wp, lp);
             }
@@ -1727,8 +1587,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
                 with_app(|a| a.on_nc_move(x, y));
             }
-            // The default for a right click on the caption is the system menu;
-            // the press is swallowed so that the release is ours.
             WM_NCRBUTTONDOWN if titlebar::frameless() && wp == HTCAPTION as usize => {
                 return 0;
             }
@@ -1753,7 +1611,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     a.pointer.holding() || a.drag.is_some()
                 })
                 .unwrap_or(false);
-                // Outside the borrow: this sends WM_CAPTURECHANGED.
                 if !holding && GetCapture() == hwnd {
                     ReleaseCapture();
                 }
@@ -1788,7 +1645,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             WM_DPICHANGED => {
                 let dpi = (wp & 0xffff) as u32;
                 with_app(|a| a.renderer.fonts.set_dpi(dpi));
-                // Outside the borrow: this triggers WM_SIZE, which needs the app.
                 let r = *(lp as *const RECT);
                 SetWindowPos(
                     hwnd,
@@ -1803,7 +1659,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             // A lone Alt press would otherwise open the (invisible) window menu.
             WM_SYSCOMMAND if (wp & 0xfff0) as u32 == SC_KEYMENU && lp == 0 => return 0,
-            // The entries mittens added to the system menu (see `titlebar::add_system_menu`).
             WM_SYSCOMMAND if (wp & 0xfff0) as u32 == titlebar::IDM_MENU => {
                 titlebar::pop_up_at_pointer(hwnd);
                 return 0;
@@ -1818,10 +1673,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_APP_GPU => {
                 if with_app(|a| a.on_gpu_ready()).is_none() {
-                    PostMessageW(hwnd, WM_APP_GPU, 0, 0); // app busy: try again
+                    PostMessageW(hwnd, WM_APP_GPU, 0, 0);
                 } else {
-                    // First GPU frame now, not whenever WM_PAINT comes. (Not
-                    // from inside on_gpu_ready: the app is borrowed there.)
                     UpdateWindow(hwnd);
                 }
                 return 0;
@@ -1832,7 +1685,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         DestroyWindow(hwnd);
                     }
                     Some(false) => {}
-                    // App busy: try again.
                     None => {
                         PostMessageW(hwnd, WM_APP_EXIT, wp, lp);
                     }
@@ -1854,7 +1706,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-/// Print to the console mittens was started from (or a message box if there is none).
 fn report(text: &str) {
     if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 || cfg!(debug_assertions) {
         println!("\n{text}");
@@ -1865,7 +1716,6 @@ fn report(text: &str) {
     }
 }
 
-/// Running on Linux or macOS through Wine?
 fn under_wine() -> bool {
     unsafe {
         let ntdll = GetModuleHandleW(wide("ntdll.dll").as_ptr());
@@ -1873,7 +1723,6 @@ fn under_wine() -> bool {
     }
 }
 
-/// `--bench`: which ConPTY runs the shell.
 fn conpty_label() -> String {
     match portable_pty::win::sideloaded_conpty() {
         Some(dll) => {
@@ -1904,7 +1753,6 @@ fn list_shells(cfg: &Config) -> String {
     out
 }
 
-/// `--init-config`: make the config file if it isn't there (see `config::init`).
 fn init_config(args: &Args) -> (bool, String) {
     let Some(path) = args.config.clone().or_else(config::default_path) else {
         return (
@@ -1933,7 +1781,6 @@ pub fn run() {
     }
 
     if args.init_config {
-        // No message box here: the installer runs this without anyone looking.
         let (done, text) = init_config(&args);
         if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 || cfg!(debug_assertions) {
             println!("{text}");
@@ -1971,7 +1818,6 @@ pub fn run() {
         cfg.window.rows.max(1) as usize,
     );
 
-    // Messages shown at the top of the screen (config errors, missing shell).
     let mut notes = String::new();
     if let Some(note) = &upgraded {
         notes += &format!("\x1b[33mmittens: {note}\x1b[0m\r\n\r\n");
@@ -1981,7 +1827,6 @@ pub fn run() {
             &format!("\x1b[33mmittens: config problem, using defaults:\r\n  {e}\x1b[0m\r\n\r\n");
     }
 
-    // 1. Start the shell first, so it boots while the window is being created.
     let shared = Arc::new(Shared {
         start,
         hwnd: AtomicIsize::new(0),
@@ -2002,7 +1847,6 @@ pub fn run() {
     let probe = Probe::from_system(&cfg);
     let mut title = String::from("mittens");
     let mut conpty = String::new();
-    // --replay: show a file instead of running a shell (for testing rendering).
     let replay = match &args.replay {
         Some(path) => match std::fs::read(path) {
             Ok(bytes) => Some(bytes),
@@ -2059,8 +1903,6 @@ pub fn run() {
         }
     };
 
-    // 2. Create the window (hidden until it has the right size).
-    // (Before the window exists: it asks for its frame while it is created.)
     let frameless = cfg.window.title_bar == config::TitleBarMode::Hover;
     titlebar::set_frameless(frameless);
     let hwnd = unsafe {
@@ -2102,7 +1944,6 @@ pub fn run() {
 
         titlebar::add_system_menu(hwnd);
 
-        // The window may be on a monitor with a different scale than the primary one.
         fonts.set_dpi(GetDpiForWindow(hwnd));
         let (cw, ch) = fonts.pixels_for(cols, rows);
         let mut r = RECT {
@@ -2136,8 +1977,6 @@ pub fn run() {
         hwnd
     };
 
-    // 3. Wire everything together. Drawing starts with GDI (ready instantly);
-    //    the GPU takes over when its helper thread is done (step 4).
     let renderer = Renderer::new(fonts, hwnd);
     let mut keymap = Keymap::defaults();
     for problem in keymap.apply(&cfg.shortcuts.keys) {
@@ -2171,6 +2010,7 @@ pub fn run() {
         replay,
         layers: Layers {
             fills: Vec::new(),
+            top: Vec::new(),
             bar: None,
             title: None,
             spans: Vec::new(),
@@ -2212,20 +2052,16 @@ pub fn run() {
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|a| a.on_resize());
-    // --commands: like pressing the keys.
     for name in &args.commands {
         if let Some(Some(cmd)) = parse_command(name) {
             with_app(|a| a.run_command(cmd));
         }
     }
 
-    // --exit-after / --screenshot: close by itself (checked again every 200 ms
-    // until the GPU is ready, see TIMER_EXIT).
     if let Some(ms) = args.exit_after.or(args.screenshot.as_ref().map(|_| 4000)) {
         unsafe { SetTimer(hwnd, TIMER_EXIT, ms.clamp(1, u32::MAX as u64) as u32, None) };
     }
 
-    // Anything the shell printed while the window was being made is waiting.
     shared.hwnd.store(hwnd as isize, SeqCst);
     shared.pending.store(true, SeqCst);
     shared.post(WM_APP_PTY, 0);
@@ -2246,18 +2082,6 @@ pub fn run() {
         with_app(|a| a.gpu_thread = Some(thread));
     }
 
-    // 5. Show the window.
-    //    - auto (the default): right away. Its first frame comes from the GPU
-    //      a moment later, usually before the shell has even printed its
-    //      prompt. If the GPU isn't ready within GPU_WAIT, GDI draws instead.
-    //    - "gpu": hidden until the GPU is ready (FORCED_GPU_WAIT at most).
-    //      This thread keeps handling messages meanwhile, since some drivers
-    //      need that.
-    //    Either way GDI never draws on the window before the GPU has had its
-    //    chance: on some setups a window GDI has drawn on can't switch to it.
-    //    Under Wine, a swap chain made for a window that's already showing
-    //    stays invisible until the window is resized, so there auto waits
-    //    hidden too.
     if renderer_choice == RendererChoice::Gpu {
         quit = wait_for_gpu(FORCED_GPU_WAIT);
         with_app(|a| a.give_up_on_gpu());
@@ -2286,8 +2110,6 @@ pub fn run() {
 
         let mut msg: MSG = std::mem::zeroed();
         while !quit && GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            // Special keys are handled before TranslateMessage so they don't
-            // also produce a character (Shift+Tab would send ESC[Z *and* a tab).
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
                 && with_app(|a| a.on_keydown(msg.wParam as VIRTUAL_KEY)) == Some(true)
             {
@@ -2298,7 +2120,6 @@ pub fn run() {
         }
     }
 
-    // Kill the shell (if still running) and release GDI objects.
     APP.with(|cell| {
         if let Some(mut app) = cell.borrow_mut().take() {
             app.kill_all();

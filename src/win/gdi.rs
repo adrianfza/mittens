@@ -1,12 +1,10 @@
-//! Fallback renderer: draws the grid with GDI into an off-screen bitmap, then
-//! copies it to the window in one go (no flicker).
-//!
-//! Used when Direct3D 11 isn't available (remote desktop on some setups, very
-//! old drivers) or when `renderer = "gdi"` is set.
+//! Fallback renderer: draws the grid with GDI into an off-screen bitmap, then copies it to the
+//! window in one go (no flicker).
 
 use super::fonts::{Fonts, style_of};
 use super::glyph::{Rasterizer, cells_for};
 use super::render::{PaneView, Scene, fade};
+use crate::padding;
 use crate::theme::Theme;
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
@@ -22,7 +20,15 @@ fn colorref(c: Rgb) -> COLORREF {
     c.r as u32 | (c.g as u32) << 8 | (c.b as u32) << 16
 }
 
-/// One stretch of cells on a row that share colors and style.
+fn rect_of([x, y, w, h]: [i32; 4]) -> RECT {
+    RECT {
+        left: x,
+        top: y,
+        right: x + w,
+        bottom: y + h,
+    }
+}
+
 struct Run {
     row: i32,
     start_col: i32,
@@ -35,8 +41,6 @@ struct Run {
     blank: bool,
 }
 
-/// A character drawn by `glyph` instead of as text (icons, box drawing),
-/// waiting until the text is down so it can overhang its neighbors.
 struct Special {
     x: i32,
     y: i32,
@@ -46,7 +50,6 @@ struct Special {
     fg: Rgb,
 }
 
-/// A rendered special glyph: per-channel coverage, `w` x one cell.
 struct Cached {
     x: i32,
     w: i32,
@@ -57,18 +60,15 @@ pub struct Gdi {
     mem_dc: HDC,
     bitmap: HBITMAP,
     old_bitmap: HGDIOBJ,
-    /// The back buffer's pixels (a DIB section, so special glyphs can be blended in).
     bits: *mut u32,
     buf_w: i32,
     buf_h: i32,
     text: Vec<u16>,
     dx: Vec<i32>,
     raster: Option<Rasterizer>,
-    /// `Fonts::generation` that `raster` and `cache` were made for.
     generation: u32,
     cache: HashMap<(char, u8, u8), Option<Cached>>,
     pending: Vec<Special>,
-    /// Where the pane being drawn starts, in pixels.
     origin: (i32, i32),
 }
 
@@ -101,13 +101,11 @@ impl Gdi {
                 SelectObject(self.mem_dc, self.old_bitmap);
                 DeleteObject(self.bitmap);
             }
-            // A DIB section: GDI draws into it like any bitmap, and its pixels
-            // are in memory for the glyphs that are blended in by hand.
             let mut info: BITMAPINFO = std::mem::zeroed();
             info.bmiHeader = BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                 biWidth: w,
-                biHeight: -h, // top-down rows
+                biHeight: -h,
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB,
@@ -124,7 +122,6 @@ impl Gdi {
     }
 
     fn fill(&self, rect: &RECT, color: Rgb) {
-        // ExtTextOut with ETO_OPAQUE and no text is the fastest solid fill GDI has.
         unsafe {
             SetBkColor(self.mem_dc, colorref(color));
             ExtTextOutW(self.mem_dc, 0, 0, ETO_OPAQUE, rect, null(), 0, null());
@@ -161,7 +158,6 @@ impl Gdi {
 
     fn flush(&mut self, fonts: &Fonts, run: &Run, default_bg: Rgb) {
         if run.blank && run.bg == default_bg && !run.underline && !run.strike {
-            // Nothing visible: the background was already cleared.
             self.text.clear();
             self.dx.clear();
             return;
@@ -229,21 +225,16 @@ impl Gdi {
             self.draw_pane(fonts, view, theme, scene, (w, h));
         }
         for f in scene.fills {
-            let [x, y, fw, fh] = f.rect;
-            let rect = RECT {
-                left: x,
-                top: y,
-                right: x + fw,
-                bottom: y + fh,
-            };
-            self.fill(&rect, f.color);
+            self.fill(&rect_of(f.rect), f.color);
         }
         for view in &scene.overlays {
             self.draw_pane(fonts, view, theme, scene, (w, h));
         }
+        for f in scene.top {
+            self.fill(&rect_of(f.rect), f.color);
+        }
         unsafe {
             BitBlt(window_dc, 0, 0, w, h, self.mem_dc, 0, 0, SRCCOPY);
-            // Let go of the font so `Fonts` can delete it when the size changes.
             SelectObject(self.mem_dc, GetStockObject(SYSTEM_FONT));
         }
     }
@@ -270,18 +261,24 @@ impl Gdi {
         } = term.renderable_content();
         let default_bg = theme.background(colors);
         if default_bg != window_bg {
-            // This program changed its background color: paint the whole pane with it.
             let (cols, rows) = (
                 term.grid().columns() as i32,
                 term.grid().screen_lines() as i32,
             );
-            let rect = RECT {
-                left: view.origin.0,
-                top: view.origin.1,
-                right: view.origin.0 + cols * fonts.cell_w,
-                bottom: view.origin.1 + rows * fonts.cell_h,
-            };
-            self.fill(&rect, default_bg);
+            let [x, y, w, h] = view.bounds.unwrap_or([
+                view.origin.0,
+                view.origin.1,
+                cols * fonts.cell_w,
+                rows * fonts.cell_h,
+            ]);
+            self.fill(&rect_of([x, y, w, h]), default_bg);
+        }
+        if let Some(bounds) = view.bounds {
+            let edges = padding::edges(term, theme);
+            let cell = (fonts.cell_w, fonts.cell_h);
+            for f in padding::strips(bounds, view.origin, cell, &edges, default_bg) {
+                self.fill(&rect_of(f.rect), f.color);
+            }
         }
         // The cursor trail: over the background, under the text. Clipped to
         // this pane, so a neighbor drawn later can't paint over it.
@@ -322,7 +319,6 @@ impl Gdi {
             } else {
                 1
             };
-            // Selected text is shown in reverse video.
             let selected =
                 selection.is_some_and(|s| s.contains_cell(&indexed, cursor.point, cursor.shape));
             let shown = if selected {
@@ -346,8 +342,6 @@ impl Gdi {
                     fg,
                 });
             }
-            // Special cells only get their background and lines here; the
-            // glyph itself is blended in afterwards.
             let blank = cell.c == ' ' || cell.c == '\0' || special;
 
             let continues = run.as_ref().is_some_and(|r| {
@@ -356,7 +350,6 @@ impl Gdi {
                     && r.bg == bg
                     && r.underline == underline
                     && r.strike == strike
-                    // Blank cells don't care about text color or font.
                     && (blank || r.blank || (r.fg == fg && r.font == font))
             });
             if !continues {
@@ -377,7 +370,6 @@ impl Gdi {
             }
             let r = run.as_mut().unwrap();
             if !blank && r.blank {
-                // First visible glyph decides the run's text color and font.
                 r.fg = fg;
                 r.font = font;
                 r.blank = false;
@@ -413,7 +405,6 @@ impl Gdi {
         );
     }
 
-    /// Draws the waiting special glyphs into the back buffer (`w` x `h` visible).
     fn draw_specials(&mut self, fonts: &Fonts, w: i32, h: i32) {
         if self.pending.is_empty() || self.bits.is_null() {
             self.pending.clear();
@@ -427,7 +418,6 @@ impl Gdi {
         if self.cache.len() > 8192 {
             self.cache.clear();
         }
-        // Everything GDI drew so far has to be in memory before we touch it.
         unsafe { GdiFlush() };
         let pending = std::mem::take(&mut self.pending);
         for sp in &pending {
@@ -475,7 +465,7 @@ impl Gdi {
         }
         let row = point.line.0 + display_offset as i32;
         if row < 0 || row >= term.grid().screen_lines() as i32 {
-            return; // scrolled out of view
+            return;
         }
         let cell = &term.grid()[point];
         let width = if cell.flags.contains(Flags::WIDE_CHAR) {
@@ -560,10 +550,6 @@ impl Gdi {
     }
 }
 
-/// Blend `fg` into the back buffer through a glyph's per-channel coverage
-/// (the same as ClearType does, so these glyphs match the text around them).
-/// `clip` is the visible size, `at` where the glyph's top-left goes, `size`
-/// the glyph bitmap's size.
 fn blend(
     bits: *mut u32,
     stride: i32,

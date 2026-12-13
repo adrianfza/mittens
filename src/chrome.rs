@@ -1,12 +1,8 @@
-//! What mittens draws besides the panes themselves: the lines between split
-//! panes and the tab bar.
-//!
-//! Both are made as plain terminal output (box-drawing characters and colored
-//! spaces) and shown by hidden terminals, so they're drawn by the same code
-//! and in the same font as everything else, and line up with the cell grid.
+//! The lines between split panes (pixel rectangles) and the tab bar (a hidden terminal).
 
-use crate::layout::{Divider, Rect};
+use crate::layout::{Axis, Divider, Rect};
 use alacritty_terminal::vte::ansi::Rgb;
+use std::collections::HashSet;
 use unicode_width::UnicodeWidthChar;
 
 pub(crate) fn fg(c: Rgb) -> String {
@@ -17,67 +13,129 @@ pub(crate) fn bg(c: Rgb) -> String {
     format!("\x1b[48;2;{};{};{}m", c.r, c.g, c.b)
 }
 
-/// The line character for a cell with lines toward these sides.
-fn joint(n: bool, s: bool, e: bool, w: bool) -> char {
-    match (n, s, e, w) {
-        (true, true, true, true) => '┼',
-        (true, true, true, false) => '├',
-        (true, true, false, true) => '┤',
-        (false, true, true, true) => '┬',
-        (true, false, true, true) => '┴',
-        (true, false, true, false) => '└',
-        (true, false, false, true) => '┘',
-        (false, true, true, false) => '┌',
-        (false, true, false, true) => '┐',
-        // A line that just stops: draw it straight.
-        (_, _, false, false) => '│',
-        _ => '─',
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fill {
+    pub rect: [i32; 4],
+    pub color: Rgb,
 }
 
-/// Output that draws the dividers into a blank terminal as big as `area`
-/// (coordinates are relative to it). Dividers touching the `active` pane get
-/// the `accent` color, the others `line`.
-pub fn dividers(
+pub struct Metrics {
+    pub pad: i32,
+    pub cell_w: i32,
+    pub cell_h: i32,
+    pub window_w: i32,
+    pub window_h: i32,
+    pub thickness: i32,
+}
+
+pub fn divider_fills(
     area: Rect,
     dividers: &[Divider],
     active: Option<Rect>,
+    m: &Metrics,
     line: Rgb,
     accent: Rgb,
-) -> Vec<u8> {
-    let (w, h) = (area.w.max(0), area.h.max(0));
-    let mut on = vec![false; (w * h) as usize];
-    let idx = |x: i32, y: i32| ((y - area.y) * w + (x - area.x)) as usize;
-    let inside = |x: i32, y: i32| area.contains(x, y);
+) -> Vec<Fill> {
+    let on: HashSet<(i32, i32)> = dividers
+        .iter()
+        .flat_map(|d| {
+            (d.rect.y..d.rect.y + d.rect.h)
+                .flat_map(move |y| (d.rect.x..d.rect.x + d.rect.w).map(move |x| (x, y)))
+        })
+        .collect();
+    let touches = |x: i32, y: i32| active.is_some_and(|r| r.contains(x, y));
+    let t = m.thickness;
+    let off_w = (m.cell_w - t) / 2;
+    let off_h = (m.cell_h - t) / 2;
+    let px = |x: i32| m.pad + x * m.cell_w;
+    let py = |y: i32| m.pad + y * m.cell_h;
+    let (mut plain, mut hot) = (Vec::new(), Vec::new());
+
     for d in dividers {
-        for y in d.rect.y..d.rect.y + d.rect.h {
-            for x in d.rect.x..d.rect.x + d.rect.w {
-                if inside(x, y) {
-                    on[idx(x, y)] = true;
-                }
+        let vertical = d.axis == Axis::Columns;
+        let (start, len) = if vertical {
+            (d.rect.y, d.rect.h)
+        } else {
+            (d.rect.x, d.rect.w)
+        };
+        let cell = |i: i32| {
+            if vertical {
+                (d.rect.x, i)
+            } else {
+                (i, d.rect.y)
             }
+        };
+        let is_hot = |i: i32| {
+            let (x, y) = cell(i);
+            if vertical {
+                touches(x - 1, y) || touches(x + 1, y)
+            } else {
+                touches(x, y - 1) || touches(x, y + 1)
+            }
+        };
+        let mut i = start;
+        while i < start + len {
+            let warm = is_hot(i);
+            let mut j = i;
+            while j < start + len && is_hot(j) == warm {
+                j += 1;
+            }
+            let (mut from, mut to) = if vertical {
+                (py(i), py(j))
+            } else {
+                (px(i), px(j))
+            };
+            if i == start {
+                let (bx, by) = cell(i - 1);
+                from = if vertical {
+                    if d.rect.y == area.y && area.y == 0 {
+                        0
+                    } else if on.contains(&(bx, by)) {
+                        py(i - 1) + off_h
+                    } else {
+                        from
+                    }
+                } else if d.rect.x == area.x && area.x == 0 {
+                    0
+                } else if on.contains(&(bx, by)) {
+                    px(i - 1) + off_w
+                } else {
+                    from
+                };
+            }
+            if j == start + len {
+                let (bx, by) = cell(j);
+                to = if vertical {
+                    if j == area.y + area.h {
+                        m.window_h
+                    } else if on.contains(&(bx, by)) {
+                        py(j) + off_h + t
+                    } else {
+                        to
+                    }
+                } else if j == area.x + area.w {
+                    m.window_w
+                } else if on.contains(&(bx, by)) {
+                    px(j) + off_w + t
+                } else {
+                    to
+                };
+            }
+            let rect = if vertical {
+                [px(d.rect.x) + off_w, from, t, to - from]
+            } else {
+                [from, py(d.rect.y) + off_h, to - from, t]
+            };
+            let fill = Fill {
+                rect,
+                color: if warm { accent } else { line },
+            };
+            if warm { &mut hot } else { &mut plain }.push(fill);
+            i = j;
         }
     }
-    let at = |x: i32, y: i32| inside(x, y) && on[idx(x, y)];
-    let mut out = String::from("\x1b[?25l\x1b[2J");
-    for y in area.y..area.y + h {
-        for x in area.x..area.x + w {
-            if !at(x, y) {
-                continue;
-            }
-            let touches = |x: i32, y: i32| active.is_some_and(|r| r.contains(x, y));
-            let hot =
-                touches(x - 1, y) || touches(x + 1, y) || touches(x, y - 1) || touches(x, y + 1);
-            let c = joint(at(x, y - 1), at(x, y + 1), at(x + 1, y), at(x - 1, y));
-            out += &format!(
-                "\x1b[{};{}H{}{c}",
-                y - area.y + 1,
-                x - area.x + 1,
-                fg(if hot { accent } else { line })
-            );
-        }
-    }
-    out.into_bytes()
+    plain.extend(hot);
+    plain
 }
 
 pub struct TabColors {
@@ -225,93 +283,116 @@ mod tests {
         (0..cols).map(|x| ch(t, x, y)).collect()
     }
 
+    const M: Metrics = Metrics {
+        pad: 4,
+        cell_w: 10,
+        cell_h: 20,
+        window_w: 218,
+        window_h: 120,
+        thickness: 2,
+    };
+
+    fn fills(area: Rect, layout: &Layout, active: Option<u32>) -> Vec<Fill> {
+        let rects = layout.rects(area);
+        let active = active.and_then(|id| rects.iter().find(|(i, _)| *i == id).map(|(_, r)| *r));
+        divider_fills(area, &layout.dividers(area), active, &M, LINE, ACCENT)
+    }
+
+    fn two_columns() -> Layout {
+        let mut layout = Layout::new(0);
+        layout.split(0, Axis::Columns, 1);
+        layout
+    }
+
     #[test]
-    fn one_vertical_divider() {
+    fn a_vertical_divider_runs_from_the_top_of_the_window_to_the_bottom() {
+        let area = Rect::new(0, 0, 21, 5);
+        let layout = two_columns();
+        let x = layout.dividers(area)[0].rect.x;
+        let f = fills(area, &layout, None);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].rect, [M.pad + x * M.cell_w + 4, 0, 2, M.window_h]);
+        assert_eq!(f[0].color, LINE);
+    }
+
+    #[test]
+    fn under_a_tab_bar_the_divider_starts_at_the_bar() {
+        let area = Rect::new(0, 1, 21, 4);
+        let f = fills(area, &two_columns(), None);
+        assert_eq!(f[0].rect[1], M.pad + M.cell_h);
+        assert_eq!(f[0].rect[1] + f[0].rect[3], M.window_h);
+    }
+
+    #[test]
+    fn the_side_of_the_active_pane_is_the_accent() {
+        let area = Rect::new(0, 0, 21, 5);
+        let layout = two_columns();
+        assert_eq!(fills(area, &layout, Some(0))[0].color, ACCENT);
+        assert_eq!(fills(area, &layout, Some(1))[0].color, ACCENT);
+        let mut three = two_columns();
+        three.split(1, Axis::Columns, 2);
+        let area = Rect::new(0, 0, 41, 5);
+        let colors: Vec<Rgb> = fills(area, &three, Some(0))
+            .iter()
+            .map(|f| f.color)
+            .collect();
+        assert_eq!(colors.iter().filter(|c| **c == ACCENT).count(), 1);
+        assert_eq!(colors.iter().filter(|c| **c == LINE).count(), 1);
+    }
+
+    #[test]
+    fn only_the_part_next_to_the_active_pane_is_the_accent() {
+        let area = Rect::new(0, 0, 21, 8);
+        let mut layout = two_columns();
+        layout.split(1, Axis::Rows, 2);
+        let f = fills(area, &layout, Some(1));
+        let vertical: Vec<&Fill> = f
+            .iter()
+            .filter(|f| f.rect[2] == M.thickness && f.rect[3] > 20)
+            .collect();
+        assert_eq!(vertical.len(), 2);
+        let hot = vertical.iter().find(|f| f.color == ACCENT).unwrap();
+        let plain = vertical.iter().find(|f| f.color == LINE).unwrap();
+        assert_eq!(hot.rect[1], 0);
+        assert_eq!(hot.rect[1] + hot.rect[3], plain.rect[1]);
+        assert_eq!(plain.rect[1] + plain.rect[3], M.window_h);
+    }
+
+    #[test]
+    fn a_horizontal_divider_runs_to_both_sides_of_the_window() {
         let area = Rect::new(0, 0, 21, 5);
         let mut layout = Layout::new(0);
-        layout.split(0, Axis::Columns, 1);
-        let rects = layout.rects(area);
-        let divs = layout.dividers(area);
-        let bytes = dividers(area, &divs, Some(rects[0].1), LINE, ACCENT);
-        let t = screen(&bytes, 21, 5);
-        let x = divs[0].rect.x as usize;
-        for y in 0..5 {
-            assert_eq!(ch(&t, x, y), '│');
-            assert_eq!(ch(&t, x - 1, y), ' ');
-            assert_eq!(ch(&t, x + 1, y), ' ');
-        }
-        // Next to the active pane: accent color.
-        let cell = &t.term.grid()[Point::new(Line(2), Column(x))];
-        assert_eq!(cell.fg, alacritty_terminal::vte::ansi::Color::Spec(ACCENT));
+        layout.split(0, Axis::Rows, 1);
+        let f = fills(area, &layout, None);
+        assert_eq!(f.len(), 1);
+        assert_eq!([f[0].rect[0], f[0].rect[2]], [0, M.window_w]);
+        assert_eq!(f[0].rect[3], 2);
     }
 
     #[test]
-    fn dividers_away_from_the_active_pane_are_plain() {
-        // Three columns: the middle divider touches the active pane (0)? No: the outer
-        // layout is (0 | (1 | 2)), the divider between 1 and 2 doesn't touch pane 0.
-        let area = Rect::new(0, 0, 40, 5);
-        let mut layout = Layout::new(0);
-        layout.split(0, Axis::Columns, 1);
-        layout.split(1, Axis::Columns, 2);
-        let rects = layout.rects(area);
-        let divs = layout.dividers(area);
-        let active = rects.iter().find(|(id, _)| *id == 0).unwrap().1;
-        let t = screen(&dividers(area, &divs, Some(active), LINE, ACCENT), 40, 5);
-        let hot = |d: &Divider| {
-            let cell = &t.term.grid()[Point::new(Line(1), Column(d.rect.x as usize))];
-            cell.fg == alacritty_terminal::vte::ansi::Color::Spec(ACCENT)
-        };
-        assert!(
-            hot(&divs[0]) ^ hot(&divs[1]),
-            "exactly one divider is next to pane 0"
-        );
-        let first = divs.iter().min_by_key(|d| d.rect.x).unwrap();
-        assert!(hot(first));
-    }
-
-    #[test]
-    fn a_divider_that_ends_at_another_makes_a_t() {
-        // (0 | (1 / 2)): a horizontal divider on the right meets the vertical one.
-        let area = Rect::new(0, 0, 21, 9);
-        let mut layout = Layout::new(0);
-        layout.split(0, Axis::Columns, 1);
+    fn a_divider_that_ends_at_another_reaches_its_middle() {
+        let area = Rect::new(0, 0, 21, 5);
+        let mut layout = two_columns();
         layout.split(1, Axis::Rows, 2);
         let divs = layout.dividers(area);
-        let t = screen(&dividers(area, &divs, None, LINE, ACCENT), 21, 9);
-        let vertical = divs
+        let vx = divs
             .iter()
-            .find(|d| d.rect.w == 1 && d.rect.h == 9)
-            .unwrap();
-        let horizontal = divs.iter().find(|d| d.rect.h == 1).unwrap();
-        let (vx, hy) = (vertical.rect.x as usize, horizontal.rect.y);
-        assert_eq!(ch(&t, vx, hy), '├');
-        assert_eq!(ch(&t, vx, 0), '│');
-        assert_eq!(ch(&t, vx + 1, hy), '─');
-        assert_eq!(ch(&t, vx + horizontal.rect.w as usize, hy), '─');
-    }
-
-    #[test]
-    fn four_panes_make_a_cross() {
-        // (0 / 1) | (2 / 3) with the horizontal dividers lined up.
-        let area = Rect::new(0, 0, 21, 9);
-        let mut layout = Layout::new(0);
-        layout.split(0, Axis::Columns, 2);
-        layout.split(0, Axis::Rows, 1);
-        layout.split(2, Axis::Rows, 3);
-        let divs = layout.dividers(area);
-        let t = screen(&dividers(area, &divs, None, LINE, ACCENT), 21, 9);
-        let crosses = (0..9)
-            .flat_map(|y| (0..21).map(move |x| (x, y)))
-            .filter(|&(x, y)| ch(&t, x, y) == '┼')
-            .count();
-        assert_eq!(crosses, 1);
+            .find(|d| d.axis == Axis::Columns)
+            .unwrap()
+            .rect
+            .x;
+        let f = fills(area, &layout, None);
+        let horizontal = f.iter().find(|f| f.rect[3] == M.thickness).unwrap();
+        let vertical_x = M.pad + vx * M.cell_w + (M.cell_w - M.thickness) / 2;
+        assert!(horizontal.rect[0] <= vertical_x + M.thickness);
+        assert!(horizontal.rect[0] >= vertical_x);
+        assert_eq!(horizontal.rect[0] + horizontal.rect[2], M.window_w);
     }
 
     #[test]
     fn no_dividers_draw_nothing() {
-        let area = Rect::new(0, 0, 10, 3);
-        let t = screen(&dividers(area, &[], None, LINE, ACCENT), 10, 3);
-        assert_eq!(row(&t, 1, 10).trim(), "");
+        let f = divider_fills(Rect::new(0, 0, 10, 3), &[], None, &M, LINE, ACCENT);
+        assert!(f.is_empty());
     }
 
     fn colors() -> TabColors {

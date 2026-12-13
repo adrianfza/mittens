@@ -121,6 +121,7 @@ pub struct Fonts {
     pub generation: u32,
     /// The font's size in pixels (its em height).
     pub em_px: i32,
+    beam_setting: u32,
     family: String,
     padding: u32,
     /// From `[typography]`: a multiple of the font's line height, and extra
@@ -153,6 +154,7 @@ impl Fonts {
             font_size,
             generation: 0,
             em_px: 16,
+            beam_setting: 0,
             family: family.to_string(),
             padding,
             line_height,
@@ -240,7 +242,17 @@ impl Fonts {
         true
     }
 
-    /// Logical pixels (at 96 DPI) to real pixels.
+    pub fn set_beam(&mut self, pixels: u32) {
+        self.beam_setting = pixels;
+    }
+
+    pub fn beam(&self) -> i32 {
+        match self.beam_setting {
+            0 => (self.cell_w / 2).max(2),
+            px => self.scale(px as f32).max(1),
+        }
+    }
+
     pub fn scale(&self, px: f32) -> i32 {
         (px * self.dpi as f32 / 96.0).round() as i32
     }

@@ -152,6 +152,21 @@ for renderer in gdi gpu; do
     fi
   fi
 
+  # The way back from the Windows title bar: Ctrl+Shift+B switches and saves.
+  name=$(n titlebar-toggle)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    cfg=$OUT/$name.toml
+    cp "$ROOT/tests/wine/config.toml" "$cfg"
+    CONFIG=$cfg scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      key ctrl+shift+b; sleep 1
+      has_line "$cfg" '^title_bar = "hover"$' "$name: hidden bar saved"
+      key ctrl+shift+b; sleep 1
+      has_line "$cfg" '^title_bar = "native"$' "$name: Windows bar saved"
+      mittens_stop
+    fi
+  fi
+
   # Live reload: saving the config file changes the open window (a theme, a
   # bigger font), and a file with a mistake changes nothing but says so.
   name=$(n reload)

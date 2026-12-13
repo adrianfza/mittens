@@ -42,6 +42,8 @@ Ctrl+V is deliberately not paste, because Neovim needs it for visual block mode.
 | Ctrl+= / Ctrl+- / Ctrl+0 | `font_bigger` `font_smaller` `font_reset` | Bigger / smaller / reset font |
 | Shift+PageUp / PageDown | `scroll_page_up` `scroll_page_down` | Scroll back a page |
 | (none) | `toggle_tab_bar` | Show or hide the tab bar |
+| Ctrl+Shift+B | `toggle_title_bar` | Hidden title bar or the Windows one (saved in the config) |
+| Ctrl+Shift+M | `menu` | The title bar's menu, wherever the title bar is |
 
 The mouse wheel scrolls back; in less, vim and other programs that use the
 alternate screen it sends arrow keys instead.

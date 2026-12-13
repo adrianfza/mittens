@@ -51,3 +51,8 @@ cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings   # els
   `docs/configuration.md`. New commands: `src/keymap.rs` and `docs/shortcuts.md`.
 - Keep changes small. Say what you could not test (for example, anything that
   needs a real Windows PC).
+
+## Active Workflow Conventions
+- Default to `mattpocock/skills` (`/tdd`, `/to-spec`) for incremental feature tickets.
+- Use `gstack` (`/plan-eng-review`, `/review`) only for major architectural changes or pre-merge audits.
+- Never invoke multiple overlapping `/review` or `/plan` skills in the same session.

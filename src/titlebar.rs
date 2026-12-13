@@ -153,30 +153,18 @@ const MAXIMIZE: char = '\u{eab9}';
 const RESTORE: char = '\u{eabb}';
 const CLOSE: char = '\u{eab8}';
 
-/// Output that draws a one-row bar `width` cells wide: the `title` on the
-/// left, the buttons on the right. Returns where the buttons are.
-///
-/// With `filler` the bar is two rows: an empty row of the same color above the
-/// real one. The window puts that row partly off the top edge, so that the bar
-/// covers the padding above the first line of text as well as the line.
-///
-/// An icon followed by a space is drawn two cells wide, so each button is
-/// `"  " icon " " "  "`: the glyph sits in the middle of its six cells.
 pub fn bar(
     title: &str,
     width: i32,
     maximized: bool,
     hover: Option<Button>,
-    filler: bool,
     colors: &BarColors,
 ) -> (Vec<u8>, Vec<ButtonSpan>) {
     let width = width.max(1);
-    let row = 1 + filler as i32;
+    let row = 1;
     let mut out = String::from("\x1b[?25l\x1b[2J");
     out += &bg(colors.bar);
-    for r in 1..=row {
-        out += &format!("\x1b[{r};1H{}", " ".repeat(width as usize));
-    }
+    out += &format!("\x1b[{row};1H{}", " ".repeat(width as usize));
 
     let buttons = [
         (Button::Minimize, MINIMIZE),
@@ -185,7 +173,6 @@ pub fn bar(
     ];
     let total = BUTTON_CELLS * buttons.len() as i32;
     let mut spans = Vec::new();
-    // Buttons that don't fit are left out (a very narrow window).
     let shown = if width >= total { buttons.len() } else { 0 };
     let mut x = width - BUTTON_CELLS * shown as i32;
     for &(button, glyph) in &buttons[..shown] {
@@ -369,7 +356,7 @@ mod tests {
         maximized: bool,
         hover: Option<Button>,
     ) -> (Terminal, Vec<ButtonSpan>) {
-        let (bytes, spans) = bar(title, width, maximized, hover, false, &colors());
+        let (bytes, spans) = bar(title, width, maximized, hover, &colors());
         let cfg = Config::default();
         let size = GridSize {
             cols: width as usize,
@@ -410,23 +397,6 @@ mod tests {
             text.contains('\u{eaba}') && text.contains('\u{eab9}') && text.contains('\u{eab8}')
         );
         assert!(!text.contains('\u{eabb}'));
-    }
-
-    #[test]
-    fn a_lifted_bar_has_a_filler_row_above_it() {
-        use alacritty_terminal::vte::ansi::Color;
-        let (bytes, spans) = bar("title", 40, false, None, true, &colors());
-        let cfg = Config::default();
-        let size = GridSize { cols: 40, rows: 2 };
-        let mut t = Terminal::new(&cfg, size);
-        t.feed(&bytes, &Theme::from_config(&cfg.colors), (8, 16));
-        let cell =
-            |line: i32, col: usize| t.term.grid()[Point::new(Line(line), Column(col))].clone();
-        // Row 0 is only color; the title and the buttons are on row 1.
-        assert!((0..40).all(|c| cell(0, c).c == ' '));
-        assert_eq!(cell(0, 5).bg, Color::Spec(colors().bar));
-        assert_eq!(cell(1, 2).c, 't');
-        assert_eq!(cell(1, spans[0].x0 as usize + 2).c, '\u{eaba}');
     }
 
     #[test]

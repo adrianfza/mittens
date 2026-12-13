@@ -10,6 +10,9 @@ pub struct Theme {
     pub fg: Rgb,
     pub bg: Rgb,
     pub cursor: Rgb,
+    /// What marks "this one" in mittens' own drawing: the active split lines and
+    /// the active tab. The theme's bright blue, so every theme gets a fitting one.
+    pub accent: Rgb,
     pub palette: [Rgb; 256],
 }
 
@@ -55,6 +58,7 @@ impl Theme {
             fg: rgb(c.foreground),
             bg: rgb(c.background),
             cursor: rgb(c.cursor),
+            accent: rgb(c.palette[12]),
             palette,
         }
     }

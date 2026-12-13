@@ -79,8 +79,11 @@ Text in panes you are not typing in fades toward the background by
 
 ## The cursor
 
-`cursor_style` is `block`, `beam` or `underline`; programs can change it while
-they run. The cursor of a pane that isn't focused is a hollow block.
+`cursor_style` is `beam` (a thin line, the default), `block` or `underline`;
+programs can change it while they run. `cursor_thickness` is the width of the
+beam in pixels; the default, `0`, is half a cell. The cursor's color is `cursor`
+in `[colors]`, white by default. The cursor of a pane that isn't focused is a
+hollow block.
 
 ## The cursor trail
 
@@ -111,7 +114,8 @@ renderers. The maths is in `src/trail.rs`; the renderers only draw rectangles.
 ## Splits and tabs
 
 Split a window into panes like kitty's `splits` layout, and keep several tabs;
-every pane runs its own shell. The lines between panes are box-drawing
-characters, so they line up with the text grid exactly. The line next to the
-focused pane has the cursor's color. The tab bar shows with two or more tabs
+every pane runs its own shell. The lines between panes are one pixel thick and
+reach the edges of the window. The part next to the focused pane, and the
+active tab, use the theme's bright blue (`color12`, light blue by default); the
+other lines are gray. The tab bar shows with two or more tabs
 (`tab_bar`). Keys: [Shortcuts](shortcuts.md).

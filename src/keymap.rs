@@ -174,6 +174,10 @@ pub enum Command {
     ScrollPageUp,
     ScrollPageDown,
     ToggleTabBar,
+    /// Hidden title bar <-> the Windows one (saved in the config file).
+    ToggleTitleBar,
+    /// The title bar's right-click menu, wherever the title bar is.
+    Menu,
 }
 
 impl Command {
@@ -214,6 +218,8 @@ impl Command {
             Command::ScrollPageUp => "scroll_page_up".into(),
             Command::ScrollPageDown => "scroll_page_down".into(),
             Command::ToggleTabBar => "toggle_tab_bar".into(),
+            Command::ToggleTitleBar => "toggle_title_bar".into(),
+            Command::Menu => "menu".into(),
         }
     }
 }
@@ -270,6 +276,8 @@ pub const COMMAND_NAMES: &[&str] = &[
     "scroll_page_up",
     "scroll_page_down",
     "toggle_tab_bar",
+    "toggle_title_bar",
+    "menu",
 ];
 
 pub fn parse_command(name: &str) -> Option<Option<Command>> {
@@ -326,6 +334,8 @@ pub fn parse_command(name: &str) -> Option<Option<Command>> {
         "scroll_page_up" => Command::ScrollPageUp,
         "scroll_page_down" => Command::ScrollPageDown,
         "toggle_tab_bar" => Command::ToggleTabBar,
+        "toggle_title_bar" => Command::ToggleTitleBar,
+        "menu" | "show_menu" => Command::Menu,
         _ => return None,
     }))
 }
@@ -388,6 +398,9 @@ impl Keymap {
         bind("ctrl+numpad0", Command::FontReset);
         bind("shift+pageup", Command::ScrollPageUp);
         bind("shift+pagedown", Command::ScrollPageDown);
+        // The way back from the Windows title bar, which has no menu of ours.
+        bind("ctrl+shift+b", Command::ToggleTitleBar);
+        bind("ctrl+shift+m", Command::Menu);
         Keymap { map }
     }
 

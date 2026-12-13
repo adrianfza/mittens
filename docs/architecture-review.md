@@ -1,0 +1,88 @@
+# Architecture review, December 2026
+
+A critique of mittens written by another AI model made five claims. This page
+checks each one against the code (alacritty_terminal 0.26.0, vte 0.15.0 and the
+vendored portable-pty), says what is true, and lists what is worth doing, in
+order. Nothing here was measured on a real Windows PC: the speed numbers from
+`mittens --bench` still have to be taken there.
+
+## The claims, checked
+
+| Claim | Verdict | What the code really does |
+|---|---|---|
+| One codepoint per cell is drawn, no text shaping | **True, with a detail wrong** | GDI draws one character per cell. `cmap.rs` only answers "which font has this character" for fallback; it is not the drawing path. Combining marks, variation selectors and joined emoji (ZWJ) are stored by alacritty_terminal but never read by mittens, so they vanish. Emoji are single-color. No ligatures. |
+| alacritty_terminal is a ceiling | **Half true** | No kitty graphics and no sixel: true. Kitty keyboard protocol: the library has it (mode stack, off by default); mittens does not turn it on and `keys.rs` does not write the CSI-u form, so the missing piece is in mittens. "Slow byte parser": outdated, vte 0.15 skips plain text with a SIMD search (`memchr`) and validates UTF-8 in bulk; only escape sequences go through the state machine. |
+| portable-pty hides ConPTY; load a bundled `conpty.dll` first | **False, already done** | The vendored copy (`vendor/portable-pty/src/win/psuedocon.rs`) already looks for `conpty.dll` + `OpenConsole.exe` next to the exe and in `%LOCALAPPDATA%\mittens\conpty` (full paths only), and falls back to the one in kernel32. It creates the console with flags `0`, like Alacritty. `scripts/get-conpty.ps1` and the installer task fetch Microsoft's build. |
+| The tab bar and dividers are tied to the text grid | **Was true, now mostly fixed** | Batch 6 draws dividers and the title bar as pixel rectangles (`Scene.fills`). Only the tab bar is still a hidden text terminal. |
+| A frameless window is hard (NCCALCSIZE, NCHITTEST, DPI, Snap Layouts) | **Mostly handled** | `WM_NCCALCSIZE`, `WM_NCHITTEST` (resize edges, caption) and `WM_DPICHANGED` are done in `win/app/titlebar.rs`. Missing: Snap Layouts, which needs `HTMAXBUTTON` over the maximize button. |
+
+## What the critique's "recommended path" is worth
+
+- **Direct ConPTY module.** Not a speed gain, because the sideloading is done.
+  It would remove a vendored crate that also carries Unix and serial code
+  mittens never uses. A cleanup; do it when nothing else is pending.
+- **DirectWrite shaping.** Worth it in two steps (below). It adds startup work, so
+  the GDI path stays and shaping is measured before it becomes the default.
+- **A 2D quad pass.** Exists now. Moving the tab bar onto it is optional.
+
+## What to do, in order
+
+Sizes: S = a day or less, M = a few days, L = a week or more.
+
+1. **Comment cleanup (S).** Own code has 1,716 comment lines for 14,983 code lines
+   (11%), but a few small files are mostly comments (`config/shell.rs`,
+   `config/shortcuts.rs`, `lib.rs`, `config/group.rs`). Remove the comments that
+   say what the next line does; keep one-line `///` on public items and
+   `// SAFETY:` on `unsafe` blocks unless you want those gone too. The
+   `///` on settings fields are plain attributes of the `settings!` macro, not
+   data, so removing them is safe.
+2. **Combining marks, variation selectors, ZWJ (S to M).** Read
+   `cell.zerowidth()` and draw those characters into the same cell. Fixes accents
+   and most joined emoji without any new dependency.
+3. **Kitty keyboard protocol (M).** Set `kitty_keyboard` in `term_config`, encode
+   CSI-u in `keys.rs`, test with nvim. Open question to test first: how ConPTY
+   treats CSI-u coming in from the terminal for programs running through it
+   (WSL, MSYS2). Unverified.
+4. **Snap Layouts (S to M).** Return `HTMAXBUTTON` over the maximize button; the
+   price is that hover and press on that button then arrive as non-client
+   messages and need handling.
+5. **DirectWrite color emoji (M, roadmap M1.5b),** then **opt-in ligatures by
+   shaping runs of cells (L).** Measure startup and frame time before and after.
+6. **Kitty graphics (L),** then sixel. mittens owns the read loop in
+   `session.rs`, so the APC/DCS sequences can be taken out of the stream before
+   alacritty_terminal sees them. Images need textured quads and have to scroll
+   with the text. Only after 2 to 4.
+7. **Direct ConPTY module (S to M),** as cleanup.
+8. **Tab bar as pixels (M),** optional.
+
+## Making the project more professional
+
+- **CI toolchain.** The Windows job runs the newest stable clippy, so a new lint
+  can break `main` with no code change (it did, `chunks_exact_to_as_chunks`).
+  Pin the toolchain in `rust-toolchain.toml` and add a separate scheduled job on
+  the newest stable that is allowed to fail, to see lints coming.
+- **Enforce the privacy rule.** `cargo deny` with a ban list (`reqwest`,
+  `hyper`, `ureq`, `curl`, `openssl`...) turns "no network code, ever" from a
+  sentence in `AGENTS.md` into a failing check.
+- **Numbers.** Take a baseline with `mittens --bench` on the HP Victus and keep it
+  in `docs/performance.md`; every speed claim should point at a number.
+- **Smaller files.** `win/app.rs` is 2,307 lines and `win/gpu.rs` 1,195. Split
+  by responsibility (window procedure, tabs and panes, rendering glue).
+- **Releases.** A tag builds the installer on a Windows runner and attaches it to a
+  GitHub release; signing comes after the installer has been tried on a real PC.
+- **Issues.** Each numbered item above is one issue with a milestone, from the
+  existing templates, one branch and one pull request each.
+
+## Working with Codex and Claude on the same project
+
+Both read `AGENTS.md`, so the rules are the same for both: a branch per issue,
+the four checks before finishing, nothing from `tests/fixtures` changed, and
+`%TEMP%\mittens.log` never pasted into a prompt (it records keystrokes,
+including passwords). Useful repositories to connect as references: Microsoft's
+Windows Terminal (ConPTY and its renderer), Alacritty (keyboard encoding),
+kitty (the graphics protocol text) and WezTerm (ConPTY sideloading, DirectWrite).
+
+No scripting language inside mittens: a runtime costs startup time and lets a
+config run arbitrary code. TOML, profiles, commands and live reload cover the
+need; if something more is wanted later, an opt-in local control channel is the
+safer shape.

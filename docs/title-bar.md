@@ -22,7 +22,8 @@ So that it isn't annoying:
 - **Drag** the bar to move the window. Dragging it to a screen edge snaps it
   like any window. **Double click** it to maximize or restore.
 - The **buttons** minimize, maximize (restore, when maximized) and close. The
-  one under the pointer lights up, close in red.
+  one under the pointer lights up, close in red. The bar is 32 pixels tall (at
+  100% scale) and each button is as tall as the bar, like in Windows.
 - The edges of the window resize it, as usual, even though there is no frame
   to see.
 - **Right click** the bar for the menu.
@@ -57,6 +58,21 @@ room that the hidden one doesn't.
 `title_bar = "native"` gives the ordinary Windows title bar all the time (dark
 when `dark_title_bar = true`). Use it if you prefer it, or if something about
 the frameless window doesn't work on your setup, and tell me what it was.
+
+### Getting back to the hidden title bar
+
+The Windows title bar has no mittens menu, so there are three ways back (the
+setting is saved, so it is the same the next time you start):
+
+- **Ctrl+Shift+B** switches between the hidden and the Windows title bar
+  (`toggle_title_bar`).
+- Right-click the Windows title bar (or press Alt+Space): the system menu has
+  two entries at the bottom, **Hidden title bar on / off** and **mittens menu...**,
+  which opens the same menu as the hidden bar's, with all the settings.
+- **Ctrl+Shift+M** opens that menu from the keyboard (`menu`) in either mode.
+
+You can also set `title_bar = "hover"` in `config.toml`; the open window follows
+when you save the file.
 
 ## For developers
 

@@ -29,6 +29,30 @@ const TITLE_TICK: u32 = 30;
 const RESIZE_BORDER: f32 = 5.0;
 /// The strip along the top edge that asks for the bar, at 96 DPI.
 const EDGE: f32 = 6.0;
+const BAR_HEIGHT: f32 = 32.0;
+
+/// Command ids of the entries mittens adds to the system menu. The system
+/// uses the low four bits of the id, so they are multiples of 16 below 0xF000.
+pub(super) const IDM_MENU: u32 = 0x0100;
+pub(super) const IDM_TITLE_BAR: u32 = 0x0110;
+
+/// Put mittens' own entries at the bottom of the window's system menu (the
+/// one you get by right-clicking the Windows title bar, clicking the icon or
+/// pressing Alt+Space). With the Windows title bar there is no other way to
+/// the mittens menu with its settings, or back to the hidden title bar.
+pub(super) fn add_system_menu(hwnd: HWND) {
+    unsafe {
+        let menu = GetSystemMenu(hwnd, 0);
+        if menu.is_null() {
+            return;
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        let menu_text = wide("mittens menu...\tCtrl+Shift+M");
+        AppendMenuW(menu, MF_STRING, IDM_MENU as usize, menu_text.as_ptr());
+        let bar_text = wide("Hidden title bar on / off\tCtrl+Shift+B");
+        AppendMenuW(menu, MF_STRING, IDM_TITLE_BAR as usize, bar_text.as_ptr());
+    }
+}
 
 /// True while the window has no frame of its own (`title_bar = "hover"`).
 /// A static because `WM_NCCALCSIZE` already arrives while the window is being
@@ -132,24 +156,13 @@ impl App {
         self.renderer.fonts.scale(EDGE).max(2)
     }
 
-    /// The bar covers the padding above the first row and the row itself.
     fn bar_px(&self) -> i32 {
-        self.renderer.fonts.pad + self.renderer.fonts.cell_h
+        let f = &self.renderer.fonts;
+        (f.pad + f.cell_h).max(f.scale(BAR_HEIGHT))
     }
 
-    /// Is there padding above the first row to cover? Then the bar's terminal
-    /// has a filler row, and starts above the window (`bar_top`).
-    fn bar_filler(&self) -> bool {
-        self.renderer.fonts.pad > 0
-    }
-
-    /// Top of the bar's terminal, in window pixels.
     pub(super) fn bar_top(&self) -> i32 {
-        if self.bar_filler() {
-            self.renderer.fonts.pad - self.renderer.fonts.cell_h
-        } else {
-            0
-        }
+        (self.bar_px() - self.renderer.fonts.cell_h) / 2
     }
 
     /// How many cells the bar needs to cover the window's width, and where
@@ -361,21 +374,38 @@ impl App {
                 b: 0xff,
             },
         };
-        let (cols, _) = self.bar_cells();
+        let (cols, left) = self.bar_cells();
         let maximized = unsafe { IsZoomed(self.hwnd) } != 0;
         let (bytes, spans) = titlebar::bar(
             &self.title_text(),
             cols,
             maximized,
             self.title.hover,
-            self.bar_filler(),
             &colors,
         );
+        let (w, _) = client_size(self.hwnd);
+        let height = self.bar_px();
+        let cw = self.renderer.fonts.cell_w;
+        self.layers.fills.push(Fill {
+            rect: [0, 0, w, height],
+            color: colors.bar,
+        });
+        if let Some(span) = spans.iter().find(|s| Some(s.button) == self.title.hover) {
+            let color = if span.button == BarButton::Close {
+                colors.close_hover
+            } else {
+                colors.hover
+            };
+            self.layers.fills.push(Fill {
+                rect: [left + span.x0 * cw, 0, (span.x1 - span.x0) * cw, height],
+                color,
+            });
+        }
         let mut cfg = self.cfg.clone();
         cfg.terminal.scrollback = 0;
         let size = GridSize {
             cols: cols as usize,
-            rows: 1 + self.bar_filler() as usize,
+            rows: 1,
         };
         let cell = self.cell_px();
         let mut t = Terminal::new(&cfg, size);
@@ -466,6 +496,17 @@ impl App {
         }
     }
 
+    /// Hidden title bar <-> the Windows one, and remember it in the config
+    /// file (so it is the same the next time).
+    pub(super) fn toggle_title_bar(&mut self) {
+        let mode = match self.cfg.window.title_bar {
+            TitleBarMode::Hover => TitleBarMode::Native,
+            TitleBarMode::Native => TitleBarMode::Hover,
+        };
+        let state = self.menu_state();
+        self.run_choice(Choice::TitleBar(mode), state);
+    }
+
     /// Switch between the Windows title bar and the hidden one while running.
     pub(super) fn set_title_mode(&mut self, mode: TitleBarMode) {
         self.cfg.window.title_bar = mode;
@@ -528,6 +569,25 @@ impl App {
         }
         let _ = cmd.spawn();
     }
+}
+
+/// The menu at the mouse pointer, or at the top-left of the window when the
+/// pointer is somewhere else (the `menu` command from the keyboard).
+pub(super) fn pop_up_at_pointer(hwnd: HWND) {
+    let mut pt = POINT { x: 0, y: 0 };
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    unsafe {
+        GetCursorPos(&mut pt);
+        GetWindowRect(hwnd, &mut r);
+    }
+    let inside = pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom;
+    if !inside {
+        pt = POINT {
+            x: r.left + 40,
+            y: r.top + 40,
+        };
+    }
+    pop_up(hwnd, pt.x, pt.y);
 }
 
 /// Show the menu at a screen position and wait for a choice. Called from the

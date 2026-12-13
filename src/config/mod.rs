@@ -39,6 +39,7 @@ mod template;
 mod terminal;
 pub mod themes;
 mod typography;
+pub mod upgrade;
 mod window;
 
 pub use colors::{ColorOverrides, ColorSettings, Hex};

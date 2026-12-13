@@ -15,7 +15,7 @@ use super::gpu::Device;
 use super::pty::Pty;
 use super::render::{PaneView, Renderer, Scene, TrailShape};
 use super::tabs::{Pane, Session, Tab, find_pane};
-use crate::chrome::{self, Span, TabColors};
+use crate::chrome::{self, Fill, Metrics, Span, TabColors};
 use crate::cli::{self, Args};
 use crate::config::{self, Config, RendererChoice, TabBarMode};
 use crate::keymap::{Combo, Command, KeyId, Keymap, parse_command};
@@ -65,6 +65,9 @@ const WM_APP_EXIT: u32 = WM_APP + 2;
 const WM_APP_GPU: u32 = WM_APP + 3;
 /// The title bar mode changed: compute the window frame again.
 const WM_APP_FRAME: u32 = WM_APP + 4;
+/// Show the mittens menu (the `menu` command; posted, because the menu runs
+/// its own message loop and the app is borrowed while a command runs).
+const WM_APP_MENU: u32 = WM_APP + 5;
 const TIMER_SYNC: usize = 1;
 /// One extra repaint shortly after the window first appears.
 const TIMER_REPAINT: usize = 2;
@@ -169,7 +172,7 @@ impl Shared {
 
 /// The hidden terminals that draw the lines between panes and the tab bar.
 struct Layers {
-    dividers: Option<Terminal>,
+    fills: Vec<Fill>,
     bar: Option<Terminal>,
     /// The title bar, drawn over the first row while it is shown.
     title: Option<Terminal>,
@@ -496,7 +499,7 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
     let x = view.origin.0 + cursor.point.column.0 as i32 * cw;
     let y = view.origin.1 + row * ch;
     let w = if wide { 2 * cw } else { cw };
-    let bar = fonts.scale(2.0).max(1);
+    let bar = fonts.beam();
     let (x, y, w, h) = match cursor.shape {
         CursorShape::Beam => (x, y, bar, ch),
         CursorShape::Underline => (x, y + ch - bar, w, bar),
@@ -537,16 +540,6 @@ fn build_scene<'a>(
         });
     }
     let mut chrome = false;
-    if let Some(d) = &layers.dividers {
-        chrome = true;
-        panes.push(PaneView {
-            term: &d.term,
-            origin: at(g.area.x, g.area.y),
-            focused: false,
-            dim: 0.0,
-            trail: false,
-        });
-    }
     if g.bar
         && let Some(b) = &layers.bar
     {
@@ -581,6 +574,7 @@ fn build_scene<'a>(
     Scene {
         bg,
         panes,
+        fills: &layers.fills,
         overlays,
         trail: None,
     }
@@ -999,7 +993,7 @@ impl App {
         let theme = &self.theme;
         let tab = &self.session.tabs[self.session.current];
 
-        self.layers.dividers = None;
+        self.layers.fills.clear();
         if tab.zoomed.is_none() && tab.layout.len() > 1 {
             let active = tab
                 .layout
@@ -1007,20 +1001,24 @@ impl App {
                 .into_iter()
                 .find(|(id, _)| *id == tab.active)
                 .map(|(_, r)| r);
-            let bytes = chrome::dividers(
+            let f = &self.renderer.fonts;
+            let (window_w, window_h) = client_size(self.hwnd);
+            let metrics = Metrics {
+                pad: f.pad,
+                cell_w: f.cell_w,
+                cell_h: f.cell_h,
+                window_w,
+                window_h,
+                thickness: f.scale(1.0).max(1),
+            };
+            self.layers.fills = chrome::divider_fills(
                 area,
                 &tab.layout.dividers(area),
                 active,
+                &metrics,
                 mix(theme.fg, theme.bg, 0.55),
-                theme.cursor,
+                theme.accent,
             );
-            let size = GridSize {
-                cols: area.w.max(1) as usize,
-                rows: area.h.max(1) as usize,
-            };
-            let mut t = Terminal::new(&cfg, size);
-            t.feed(&bytes, theme, cell);
-            self.layers.dividers = Some(t);
         }
 
         self.layers.bar = None;
@@ -1035,7 +1033,7 @@ impl App {
             let colors = TabColors {
                 bar: mix(theme.bg, theme.fg, 0.10),
                 inactive_text: mix(theme.fg, theme.bg, 0.40),
-                active: theme.cursor,
+                active: theme.accent,
                 active_text: theme.bg,
             };
             let (bytes, spans) =
@@ -1435,6 +1433,10 @@ impl App {
                 self.bar_override = Some(!self.bar_for(self.session.tabs.len()));
                 self.relayout();
             }
+            Command::ToggleTitleBar => self.toggle_title_bar(),
+            Command::Menu => unsafe {
+                PostMessageW(self.hwnd, WM_APP_MENU, 0, 0);
+            },
         }
         true
     }
@@ -1552,13 +1554,12 @@ fn save_screenshot(hwnd: HWND, path: &std::path::Path) -> Result<(), String> {
             SRCCOPY | CAPTUREBLT,
         );
         ReleaseDC(null_mut(), screen_dc);
-        let blank = |p: &[u8]| p.chunks_exact(4).all(|px| px[..3] == [0, 0, 0]);
+        let blank = |p: &[u8]| p.as_chunks::<4>().0.iter().all(|px| px[..3] == [0, 0, 0]);
         if blank(pixels) {
-            // Hidden behind something, or off screen: ask the window itself.
             PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
         }
-        for px in pixels.chunks_exact_mut(4) {
-            px[3] = 255; // some captures leave alpha at 0
+        for px in pixels.as_chunks_mut::<4>().0 {
+            px[3] = 255;
         }
         let mut file = Vec::with_capacity(54 + pixels.len());
         file.extend_from_slice(b"BM");
@@ -1802,6 +1803,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             // A lone Alt press would otherwise open the (invisible) window menu.
             WM_SYSCOMMAND if (wp & 0xfff0) as u32 == SC_KEYMENU && lp == 0 => return 0,
+            // The entries mittens added to the system menu (see `titlebar::add_system_menu`).
+            WM_SYSCOMMAND if (wp & 0xfff0) as u32 == titlebar::IDM_MENU => {
+                titlebar::pop_up_at_pointer(hwnd);
+                return 0;
+            }
+            WM_SYSCOMMAND if (wp & 0xfff0) as u32 == titlebar::IDM_TITLE_BAR => {
+                with_app(|a| a.toggle_title_bar());
+                return 0;
+            }
+            WM_APP_MENU => {
+                titlebar::pop_up_at_pointer(hwnd);
+                return 0;
+            }
             WM_APP_GPU => {
                 if with_app(|a| a.on_gpu_ready()).is_none() {
                     PostMessageW(hwnd, WM_APP_GPU, 0, 0); // app busy: try again
@@ -1927,6 +1941,11 @@ pub fn run() {
         std::process::exit(if done { 0 } else { 1 });
     }
 
+    let upgraded = args
+        .config
+        .clone()
+        .or_else(config::default_path)
+        .and_then(|path| config::upgrade::old_cursor_default(&path));
     let (cfg, cfg_err) = config::load(args.config.as_deref());
     if args.list_shells {
         return report(&list_shells(&cfg));
@@ -1946,6 +1965,7 @@ pub fn run() {
         (cfg.typography.line_height, cfg.typography.letter_spacing),
     );
     fonts.set_fallbacks(&cfg.font.fallback);
+    fonts.set_beam(cfg.cursor.thickness);
     let (cols, rows) = (
         cfg.window.columns.max(2) as usize,
         cfg.window.rows.max(1) as usize,
@@ -1953,6 +1973,9 @@ pub fn run() {
 
     // Messages shown at the top of the screen (config errors, missing shell).
     let mut notes = String::new();
+    if let Some(note) = &upgraded {
+        notes += &format!("\x1b[33mmittens: {note}\x1b[0m\r\n\r\n");
+    }
     if let Some(e) = &cfg_err {
         notes +=
             &format!("\x1b[33mmittens: config problem, using defaults:\r\n  {e}\x1b[0m\r\n\r\n");
@@ -2077,6 +2100,8 @@ pub fn run() {
             return report("mittens: could not create the window");
         }
 
+        titlebar::add_system_menu(hwnd);
+
         // The window may be on a monitor with a different scale than the primary one.
         fonts.set_dpi(GetDpiForWindow(hwnd));
         let (cw, ch) = fonts.pixels_for(cols, rows);
@@ -2145,7 +2170,7 @@ pub fn run() {
         spec,
         replay,
         layers: Layers {
-            dividers: None,
+            fills: Vec::new(),
             bar: None,
             title: None,
             spans: Vec::new(),

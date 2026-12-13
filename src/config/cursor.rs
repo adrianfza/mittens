@@ -36,7 +36,9 @@ impl TryFrom<String> for TrailColor {
 settings! {
     /// The cursor's shape and the smear kitty draws behind it when it jumps.
     CursorSettings {
-        style: CursorStyle, "cursor_style", CursorStyle::Block;
+        style: CursorStyle, "cursor_style", CursorStyle::Beam;
+        /// Width of the beam in pixels; 0 is half a cell.
+        thickness: u32, "cursor_thickness", 0;
         /// Milliseconds the cursor must stay put before the trail follows it.
         /// 0 turns the trail off.
         trail: u32, "cursor_trail", 3;

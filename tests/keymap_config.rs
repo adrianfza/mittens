@@ -45,9 +45,15 @@ fn partial_configs_fill_in_the_defaults() {
 
 #[test]
 fn a_missing_config_file_gives_the_defaults() {
-    let (cfg, err) = config::load(Some(std::path::Path::new("/no/such/dir/config.toml")));
+    let dir = std::env::temp_dir().join(format!("mittens-missing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("config.toml");
+    let (cfg, err) = config::load(Some(&path));
+    let written = std::fs::read_to_string(&path).ok();
+    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(cfg, config::Config::default());
-    assert!(err.is_none() || err.is_some()); // either is fine, it just mustn't panic
+    assert!(err.is_none());
+    assert_eq!(written.as_deref(), Some(config::DEFAULT_CONFIG));
 }
 
 #[test]

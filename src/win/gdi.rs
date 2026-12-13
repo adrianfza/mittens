@@ -225,7 +225,20 @@ impl Gdi {
             bottom: h,
         };
         self.fill(&all, scene.bg);
-        for view in scene.panes.iter().chain(&scene.overlays) {
+        for view in &scene.panes {
+            self.draw_pane(fonts, view, theme, scene, (w, h));
+        }
+        for f in scene.fills {
+            let [x, y, fw, fh] = f.rect;
+            let rect = RECT {
+                left: x,
+                top: y,
+                right: x + fw,
+                bottom: y + fh,
+            };
+            self.fill(&rect, f.color);
+        }
+        for view in &scene.overlays {
             self.draw_pane(fonts, view, theme, scene, (w, h));
         }
         unsafe {
@@ -472,7 +485,7 @@ impl Gdi {
         };
         let rect = cell_rect(fonts, self.origin, row, point.column.0 as i32, width);
         let color = theme.cursor_color(term.colors());
-        let thick = fonts.scale(2.0).max(1);
+        let thick = fonts.beam();
         let shape = if focused {
             shape
         } else {

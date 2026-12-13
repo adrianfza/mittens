@@ -77,8 +77,10 @@ inactive_pane_dim = 0.25
 
 # ---- Cursor ------------------------------------------------------------------
 
-# "block", "beam" or "underline"
-cursor_style = "block"
+# "block", "beam" (a thin line) or "underline"
+cursor_style = "beam"
+# Width of the beam in pixels. 0 makes it half a cell wide.
+cursor_thickness = 0
 
 # Cursor trail, the smear kitty has: when the cursor jumps, a thin line
 # stretches from where it was to where it is, then catches up. This is how
@@ -139,7 +141,7 @@ renderer = "auto"
 [colors]
 # foreground = "#d8dee9"
 # background = "#14161b"
-# cursor     = "#f2c66d"
+# cursor     = "#ffffff"
 # One color of the palette: color0 to color15
 # (black, red, green, yellow, blue, magenta, cyan, white, then the bright ones).
 # color1 = "#e06c75"
@@ -161,7 +163,7 @@ renderer = "auto"
 #   focus_left/right/up/down next_pane prev_pane resize_left/right/up/down
 #   toggle_zoom next_tab prev_tab tab_1..tab_9 move_tab_left move_tab_right
 #   copy paste select_all font_bigger font_smaller font_reset scroll_page_up scroll_page_down
-#   toggle_tab_bar
+#   toggle_tab_bar toggle_title_bar menu
 [keys]
 # "ctrl+shift+t" = "new_tab"
 # "ctrl+shift+1" = "new_tab_profile_1"

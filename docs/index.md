@@ -17,6 +17,7 @@ and changes in the same pull request as the code it describes.
 | [Shells](shells.md) | zsh, bash, fish, Git Bash, PowerShell, cmd, WSL; MSYS2 and `pacman` |
 | [Privacy](privacy.md) | What mittens does and doesn't do with your data; `--log`; using AI tools on the project |
 | [Architecture](architecture.md) | How the code is divided, and why |
+| [Architecture review](architecture-review.md) | A critique of the design checked against the code, and what to do next, in order |
 | [Testing](testing.md) | The kinds of tests, how to run them, how to add one |
 | [Workflow](workflow.md) | Issues, branches, pull requests, protected `main` |
 | [Roadmap](roadmap.md) | What is done and what comes next |

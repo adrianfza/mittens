@@ -30,7 +30,14 @@ src/
   cli.rs        command-line flags
 
   -- the window: Windows only --------------------------------------------------
-  win/app.rs            the window, the message loop, startup order, running commands
+  win/app.rs            the state of the window (`App`) and small helpers
+  win/app/startup.rs    arguments, config, window creation, renderer, the message loop
+  win/app/proc.rs       the window procedure: every Windows message arrives here
+  win/app/input.rs      keys, the commands they run, paste
+  win/app/output.rs     what a shell's output, exit or bell does to the window
+  win/app/tabs.rs       creating, splitting, focusing and closing tabs and panes
+  win/app/paint.rs      one frame: layers, the `Scene`, the GPU hand-over
+  win/app/system.rs     window size and title, clipboard, screenshot
   win/app/pointer.rs    the mouse: selection, reports, divider drags, right click, wheel
   win/app/titlebar.rs   the frameless window, the bar, the pop-up menu
   win/app/reload.rs     live config reload: look at the file, apply what changed
@@ -39,7 +46,9 @@ src/
   win/fonts.rs          picks and measures the font, finds fallbacks (both renderers)
   win/glyph.rs          draws one character: box drawing, text, fallback icon (both)
   win/render.rs         chooses GPU or GDI, recovers from a lost GPU; the Scene to draw
-  win/gpu.rs            Direct3D 11 renderer: glyph atlas, the screen in one draw call
+  win/gpu.rs            Direct3D 11 renderer: the screen in one draw call
+  win/gpu/device.rs     creates the device, picks the adapter, compiles and caches shaders
+  win/gpu/atlas.rs      the glyph atlas: each character drawn once, kept in one texture
   win/gdi.rs            GDI fallback renderer
 
   -- around the code -----------------------------------------------------------
@@ -100,7 +109,7 @@ Adding a setting is a one-line change in its group (see
 
 ## Data flow
 
-1. **Input.** `wndproc` (win/app.rs) receives a Windows message. Keys go through
+1. **Input.** `wndproc` (win/app/proc.rs) receives a Windows message. Keys go through
    `keymap` (a command?) and `keys` (else bytes for the shell). The mouse goes to
    `win/app/pointer.rs`, which uses `mouse`, `select` and `session`.
 2. **Output.** A reader thread per pane reads the ConPTY output and posts a

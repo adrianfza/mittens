@@ -42,6 +42,10 @@ cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings   # els
 - Work on a branch (`feat/...`, `fix/...`, `docs/...`), never on `main`. One
   problem per branch, one pull request per branch, linked to an issue.
 - Don't commit secrets, `.env` files, logs (`mittens.log`), or `target/`.
+- **No comments that say what the code does.** Name things so it reads without
+  them. A comment is for what the code can't show: a workaround, a hazard, a
+  `// SAFETY:` line on `unsafe`. One-line `///` on public items is fine. What a
+  file is for and how the parts fit goes in `docs/` (see `docs/internals.md`).
 - Don't change `tests/fixtures/*.ans` unless you mean to: they are raw terminal
   output and their CR LF bytes matter (`.gitattributes` protects them).
 - Golden files (`tests/golden/`) are updated with `UPDATE_GOLDEN=1 cargo test`,

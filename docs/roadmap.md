@@ -13,4 +13,5 @@
 - [ ] **M5**: installer (Inno Setup) with a shell picker that sets up MSYS2 and zsh. *The script is written and checked against the program by tests; it still has to be built and tried on a real PC, then an icon and signing.* See [The installer](installer.md).
 - [ ] **M6**: kitty keyboard and graphics protocols
 
+The next steps and why they come in that order: [Architecture review](architecture-review.md).
 Issues and milestones for these are on GitHub; see [Workflow](workflow.md).

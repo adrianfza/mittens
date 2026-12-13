@@ -44,7 +44,7 @@ in front of `scenario` to use another config.
 
 Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
 `tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
-`trail`.
+`titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one), `trail`.
 
 The references were made with Wine's fonts, so they only match on a similar
 setup. They catch accidental changes when you rebuild, not differences between

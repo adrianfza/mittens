@@ -113,7 +113,8 @@ profile named on the command line, then `--shell`, then `default_profile`, then
 
 | Key | Default | |
 |---|---|---|
-| `cursor_style` | `"block"` | `"block"`, `"beam"` or `"underline"`. A program can change it while it runs. |
+| `cursor_style` | `"beam"` | `"block"`, `"beam"` (a thin line) or `"underline"`. A program can change it while it runs. |
+| `cursor_thickness` | `0` | Width of the beam in pixels. `0` makes it half a cell wide. |
 | `cursor_trail` | `3` | The cursor trail (kitty's smear). Milliseconds the cursor must stay at its new place before the trail follows it. `0` turns the trail off. 0 to 10000. |
 | `cursor_trail_decay` | `[0.1, 0.4]` | Seconds the front and the back of the trail take to catch up. The second number must not be smaller than the first. |
 | `cursor_trail_start_threshold` | `2` | Jumps of up to this many cells get no trail. |
@@ -163,7 +164,7 @@ red).
 [colors]
 foreground = "#d8dee9"
 background = "#14161b"
-cursor     = "#f2c66d"
+cursor     = "#ffffff"
 # black, red, green, yellow, blue, magenta, cyan, white, then the bright ones
 palette = [
   "#1d2027", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#c8ccd4",

@@ -21,7 +21,7 @@ impl Default for ColorSettings {
         Self {
             foreground: p("#d8dee9"),
             background: p("#14161b"),
-            cursor: p("#f2c66d"),
+            cursor: p("#ffffff"),
             palette: [
                 p("#1d2027"),
                 p("#e06c75"),
@@ -104,8 +104,9 @@ impl ColorOverrides {
     /// and it must not hide the theme you pick afterwards.
     pub fn apply(&self, base: ColorSettings) -> ColorSettings {
         let own = ColorSettings::default();
+        let old_cursor = Hex::parse("#f2c66d").expect("built-in color");
         let pick = |wanted: Option<Hex>, default: Hex, current: Hex| match wanted {
-            Some(c) if c != default => c,
+            Some(c) if c != default && c != old_cursor => c,
             _ => current,
         };
         let mut out = base;

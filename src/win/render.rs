@@ -3,6 +3,7 @@
 use super::fonts::Fonts;
 use super::gdi::Gdi;
 use super::gpu::{Device, Gpu};
+use crate::chrome::Fill;
 use crate::term::Listener;
 use crate::theme::{Theme, mix};
 use alacritty_terminal::term::Term;
@@ -36,8 +37,7 @@ pub struct Scene<'a> {
     pub bg: Rgb,
     /// Drawn in order, later ones on top.
     pub panes: Vec<PaneView<'a>>,
-    /// Drawn after everything else, text included, so that what is under
-    /// them can't show through (the title bar). Same order rule as `panes`.
+    pub fills: &'a [Fill],
     pub overlays: Vec<PaneView<'a>>,
     /// Drawn over the backgrounds and under the text.
     pub trail: Option<TrailShape>,

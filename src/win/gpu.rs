@@ -896,8 +896,12 @@ impl Gpu {
         self.all.extend_from_slice(&self.under);
         self.all.extend_from_slice(&self.glyphs);
         self.all.extend_from_slice(&self.over);
-        // Overlays have their own backgrounds, text and lines, put after
-        // all of the above: the text of a pane can't show through them.
+        self.all.extend(
+            scene
+                .fills
+                .iter()
+                .map(|f| solid(f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.color)),
+        );
         if !scene.overlays.is_empty() {
             self.under.clear();
             self.glyphs.clear();
@@ -1059,7 +1063,7 @@ impl Gpu {
             };
             let (x, y, w) = (ox + cursor_col * cw, oy + cursor_row * ch, width * cw);
             let color = theme.cursor_color(colors);
-            let bar = fonts.scale(2.0).max(1);
+            let bar = fonts.beam();
             let shape = if focused {
                 cursor.shape
             } else {

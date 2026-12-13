@@ -140,6 +140,7 @@ impl App {
         }
 
         if ch.cursor {
+            self.renderer.fonts.set_beam(self.cfg.cursor.thickness);
             self.trail = TrailConfig::from_config(&self.cfg).map(CursorTrail::new);
             self.trail_key = (0, 0, 0, 0, 0);
         }

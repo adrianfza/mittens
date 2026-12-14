@@ -74,7 +74,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-installer.ps1
 ```
 
 It builds the release exe, reads the version from `Cargo.toml` and runs `ISCC`;
-the result is `target\installer\mittens-setup-<version>.exe`.
+the result is `target\installer\mittens-setup-<version>.exe`. GitHub builds it the same way when a
+version is tagged: see [Releasing](releasing.md).
 
 `tests/installer.rs` runs everywhere (`cargo test`) and checks the script against
 the program: its shell list is `shell::KNOWN`, it only uses flags that

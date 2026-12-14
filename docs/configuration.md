@@ -139,6 +139,7 @@ See [Mouse and clipboard](mouse.md).
 | `scrollback` | `10000` | Lines kept above the screen. |
 | `osc52` | `"write"` | Programs may put text on the clipboard with an escape code (OSC 52). `"write"` allows that, `"read-write"` lets them read it too, `"off"` neither. |
 | `bell` | `"flash"` | `"flash"` (the taskbar button, while mittens isn't in front), `"sound"`, `"both"`, `"none"`. |
+| `kitty_keyboard` | `false` | Lets programs ask for the kitty keyboard protocol: Ctrl+I apart from Tab, Shift+Enter, key releases. See [The kitty keyboard protocol](kitty-keyboard.md). |
 
 ## Renderer
 

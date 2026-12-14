@@ -7,6 +7,7 @@ pub mod cmap;
 pub mod config;
 pub mod keymap;
 pub mod keys;
+pub mod kitty_keys;
 pub mod layout;
 pub mod menu;
 pub mod mouse;

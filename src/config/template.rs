@@ -117,6 +117,9 @@ osc52 = "write"
 # When a program rings the bell: "flash" (flash the taskbar button while mittens
 # isn't the window in front), "sound", "both" or "none".
 bell = "flash"
+# Lets programs ask for the kitty keyboard protocol (Ctrl+I apart from Tab,
+# Shift+Enter, key releases). Off until you try it: see docs/kitty-keyboard.md.
+kitty_keyboard = false
 
 # ---- Renderer ----------------------------------------------------------------
 

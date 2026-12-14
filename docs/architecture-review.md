@@ -40,10 +40,12 @@ Sizes: S = a day or less, M = a few days, L = a week or more.
    accented letters, flags, skin tones and joined emoji, look at the result in
    both renderers, and fix what can be fixed without DirectWrite. The rest
    belongs to step 5.
-3. **Kitty keyboard protocol (M).** Set `kitty_keyboard` in `term_config`, encode
-   CSI-u in `keys.rs`, test with nvim. Open question to test first: how ConPTY
-   treats CSI-u coming in from the terminal for programs running through it
-   (WSL, MSYS2). Unverified.
+3. **Kitty keyboard protocol (M). Done, off by default.** The setting
+   `kitty_keyboard` turns on the protocol in the terminal model, and
+   `kitty_keys.rs` encodes all five enhancements. What is still open is how
+   ConPTY treats `CSI u` coming in for programs running through it (WSL, MSYS2):
+   published tests disagree, and it needs one try on a real PC. See
+   [The kitty keyboard protocol](kitty-keyboard.md).
 4. **Snap Layouts (S to M).** Return `HTMAXBUTTON` over the maximize button; the
    price is that hover and press on that button then arrive as non-client
    messages and need handling.
@@ -70,8 +72,9 @@ Sizes: S = a day or less, M = a few days, L = a week or more.
 - **Smaller files.** `win/app.rs` was 2,307 lines and `win/gpu.rs` 1,128; both are
   now split by responsibility (see [Architecture](architecture.md)). The largest file
   left is `boxdraw.rs` at 762 lines, and it is one table of shapes.
-- **Releases.** A tag builds the installer on a Windows runner and attaches it to a
-  GitHub release; signing comes after the installer has been tried on a real PC.
+- **Releases. Done.** A tag builds the installer and a zip on a Windows runner and
+  leaves a draft GitHub release ([Releasing](releasing.md)); it has not run yet, and
+  signing comes after the installer has been tried on a real PC.
 - **Issues.** Each numbered item above is one issue with a milestone, from the
   existing templates, one branch and one pull request each.
 

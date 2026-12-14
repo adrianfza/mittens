@@ -29,7 +29,7 @@ impl Mods {
         self.shift || self.alt || self.ctrl
     }
 
-    fn param(self) -> u8 {
+    pub(crate) fn param(self) -> u8 {
         1 + self.shift as u8 + 2 * self.alt as u8 + 4 * self.ctrl as u8
     }
 }

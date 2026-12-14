@@ -99,6 +99,7 @@ impl Terminal {
                 Osc52Mode::Write => Osc52::OnlyCopy,
                 Osc52Mode::ReadWrite => Osc52::CopyPaste,
             },
+            kitty_keyboard: cfg.terminal.kitty_keyboard,
             ..TermConfig::default()
         }
     }

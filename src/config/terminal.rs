@@ -25,5 +25,6 @@ settings! {
         scrollback: usize, "scrollback", 10_000;
         osc52: Osc52Mode, "osc52", Osc52Mode::Write;
         bell: BellMode, "bell", BellMode::Flash;
+        kitty_keyboard: bool, "kitty_keyboard", false;
     }
 }

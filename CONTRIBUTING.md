@@ -71,6 +71,11 @@ Explain *why* in the body when it isn't obvious.
 - Merge with **Squash and merge**. The branch is deleted automatically and the
   issue closes by itself.
 
+### Releases
+
+A release is a tag, built by the **Release** workflow into a draft you publish by
+hand. See [Releasing](docs/releasing.md).
+
 ### Rules on `main`
 
 These are set by `scripts/github-setup.sh` and apply to everyone, the owner too:

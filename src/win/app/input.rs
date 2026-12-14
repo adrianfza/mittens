@@ -14,6 +14,89 @@ pub(super) fn current_mods() -> Mods {
     }
 }
 
+fn scancode_of(lparam: isize) -> u16 {
+    ((lparam >> 16) & 0xff) as u16
+}
+
+fn physical_key(lparam: isize) -> usize {
+    ((lparam >> 16) & 0x1ff) as usize
+}
+
+fn unshifted(vk: VIRTUAL_KEY) -> Option<char> {
+    let c = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_CHAR) } & 0x7fff_ffff;
+    let c = char::from_u32(c).filter(|c| !c.is_control())?;
+    c.to_lowercase().next()
+}
+
+fn typed(vk: VIRTUAL_KEY, scancode: u16, state: &[u8; 256]) -> String {
+    let mut buf = [0u16; 8];
+    let n = unsafe {
+        ToUnicodeEx(
+            vk as u32,
+            scancode as u32,
+            state.as_ptr(),
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+            4,
+            GetKeyboardLayout(0),
+        )
+    };
+    if n > 0 {
+        String::from_utf16_lossy(&buf[..n as usize])
+    } else {
+        String::new()
+    }
+}
+
+fn kitty_bytes(
+    vk: VIRTUAL_KEY,
+    lparam: isize,
+    mut mods: Mods,
+    alt_gr: bool,
+    kind: Kind,
+    enh: Enhancements,
+) -> Option<Vec<u8>> {
+    let scancode = scancode_of(lparam);
+    let extended = (lparam >> 24) & 1 != 0;
+    let mut state = [0u8; 256];
+    unsafe { GetKeyboardState(state.as_mut_ptr()) };
+    let mut shifted = None;
+    let code = match kitty_keys::code_from_vk(vk, scancode, extended) {
+        Some(code) => code,
+        None => {
+            let c = unshifted(vk)?;
+            if alt_gr {
+                if !enh.all_keys() {
+                    return None;
+                }
+                mods.ctrl = false;
+                mods.alt = false;
+            }
+            if enh.alternates() && mods.shift {
+                let mut with_shift = [0u8; 256];
+                with_shift[VK_SHIFT as usize] = 0x80;
+                shifted = typed(vk, scancode, &with_shift).chars().next();
+            }
+            Code::Char(c)
+        }
+    };
+    let types_text = matches!(code, Code::Char(_) | Code::Keypad(_));
+    let text = if enh.text() && enh.all_keys() && types_text && !(mods.ctrl || mods.alt) {
+        typed(vk, scancode, &state)
+    } else {
+        String::new()
+    };
+    let event = Event {
+        code,
+        mods,
+        kind,
+        shifted,
+        base: kitty_keys::us_key(scancode).filter(|_| enh.alternates()),
+        text: &text,
+    };
+    kitty_keys::encode(enh, &event)
+}
+
 fn combo_for(vk: VIRTUAL_KEY, mods: Mods) -> Option<Combo> {
     let ch = |c: char| KeyId::Char(c);
     let key = match vk {
@@ -209,7 +292,21 @@ impl App {
         }
     }
 
-    pub(super) fn on_keydown(&mut self, vk: VIRTUAL_KEY) -> bool {
+    pub(super) fn on_keyup(&mut self, vk: VIRTUAL_KEY, lparam: isize) -> bool {
+        let down = &mut self.kitty_down[physical_key(lparam)];
+        if !std::mem::take(down) {
+            return false;
+        }
+        let enh = Enhancements::from_mode(self.active().terminal.mode());
+        if enh.events()
+            && let Some(bytes) = kitty_bytes(vk, lparam, current_mods(), false, Kind::Release, enh)
+        {
+            self.send_input(&bytes);
+        }
+        true
+    }
+
+    pub(super) fn on_keydown(&mut self, vk: VIRTUAL_KEY, lparam: isize) -> bool {
         let mods = current_mods();
         let alt_gr = mods.ctrl && mods.alt && key_down(VK_RMENU);
         if !alt_gr
@@ -221,6 +318,19 @@ impl App {
         }
         if mods.alt && vk == VK_F4 {
             return false;
+        }
+        let enh = Enhancements::from_mode(self.active().terminal.mode());
+        if !enh.is_empty() {
+            let kind = if (lparam >> 30) & 1 != 0 {
+                Kind::Repeat
+            } else {
+                Kind::Press
+            };
+            if let Some(bytes) = kitty_bytes(vk, lparam, mods, alt_gr, kind, enh) {
+                self.kitty_down[physical_key(lparam)] = true;
+                self.send_input(&bytes);
+                return true;
+            }
         }
 
         let key = match vk {

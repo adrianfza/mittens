@@ -14,6 +14,7 @@ src/
                 changed file changes) and edit.rs (saving one key into the file)
   keymap.rs     shortcuts: the Command enum, key combinations, the default bindings
   keys.rs       keyboard events -> the bytes a terminal program expects
+  kitty_keys.rs the kitty keyboard protocol: the same events as `CSI … u` codes
   session.rs    tabs, panes, focus, zoom, split plans, resizing; no window in it
   layout.rs     the tree of split panes: sizes, focus movement, resizing
   term.rs       terminal state (alacritty_terminal does the VT parsing)

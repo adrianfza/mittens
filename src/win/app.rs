@@ -31,6 +31,7 @@ use crate::cli::{self, Args};
 use crate::config::{self, Config, RendererChoice, TabBarMode};
 use crate::keymap::{Combo, Command, KeyId, Keymap, parse_command};
 use crate::keys::{self, Key, Mods, Utf16Joiner};
+use crate::kitty_keys::{self, Code, Enhancements, Event, Kind};
 use crate::layout::{Axis, PaneId, Rect};
 use crate::mouse;
 use crate::padding;
@@ -196,6 +197,7 @@ struct App {
     shared: Arc<Shared>,
     focused: bool,
     joiner: Utf16Joiner,
+    kitty_down: [bool; 512],
     wheel_rest: i32,
     pointer: Pointer,
     title: TitleBar,

@@ -111,6 +111,7 @@ src/
   term.rs        terminal state (alacritty_terminal does the VT parsing)
   theme.rs       color palette and color resolution
   keys.rs        keyboard → escape sequences
+  kitty_keys.rs  the kitty keyboard protocol (opt-in)
   keymap.rs      shortcuts: which key runs which command (config [keys])
   mouse.rs       mouse reports for programs, click counting, links
   select.rs      selections and copy text

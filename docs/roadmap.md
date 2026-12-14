@@ -11,7 +11,9 @@
 - [x] **M4a**: the hidden title bar with its menu
 - [x] **M4b**: themes, live config reload, shell profiles
 - [ ] **M5**: installer (Inno Setup) with a shell picker that sets up MSYS2 and zsh. *The script is written and checked against the program by tests; it still has to be built and tried on a real PC, then an icon and signing.* See [The installer](installer.md).
-- [ ] **M6**: kitty keyboard and graphics protocols
+- [ ] **M6**: kitty keyboard and graphics protocols. *The keyboard protocol is written and tested, and off by default (`kitty_keyboard`) until it has been tried on a real PC. See [The kitty keyboard protocol](kitty-keyboard.md). Graphics are not started.*
+
+Releases are built by a tag: see [Releasing](releasing.md).
 
 The next steps and why they come in that order: [Architecture review](architecture-review.md).
 Issues and milestones for these are on GitHub; see [Workflow](workflow.md).

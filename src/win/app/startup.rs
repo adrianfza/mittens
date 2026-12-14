@@ -324,6 +324,7 @@ pub fn run() {
         shared: shared.clone(),
         focused: true,
         joiner: Utf16Joiner::default(),
+        kitty_down: [false; 512],
         wheel_rest: 0,
         pointer: Pointer::default(),
         title: TitleBar::new(&cfg),
@@ -406,9 +407,16 @@ pub fn run() {
 
         let mut msg: MSG = std::mem::zeroed();
         while !quit && GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
-                && with_app(|a| a.on_keydown(msg.wParam as VIRTUAL_KEY)) == Some(true)
-            {
+            let handled = match msg.message {
+                WM_KEYDOWN | WM_SYSKEYDOWN => {
+                    with_app(|a| a.on_keydown(msg.wParam as VIRTUAL_KEY, msg.lParam))
+                }
+                WM_KEYUP | WM_SYSKEYUP => {
+                    with_app(|a| a.on_keyup(msg.wParam as VIRTUAL_KEY, msg.lParam))
+                }
+                _ => None,
+            };
+            if handled == Some(true) {
                 continue;
             }
             TranslateMessage(&msg);

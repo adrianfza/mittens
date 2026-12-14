@@ -26,6 +26,10 @@ on any OS:
 - `tests/installer.rs` reads `installer/mittens.iss` as text and checks it against the
   program (shell list, flags, MSYS2 folder, version, packed files, internet tasks off by
   default). It can't prove the script builds; that needs Inno Setup on Windows.
+- `tests/workflows.rs` reads `.github/workflows/` as text: CI and releases use the same Rust, only
+  the publishing job may write, a release stays a draft, and the tag must be the version.
+- `tests/kitty_keyboard.rs` feeds a terminal the escape codes a program sends to ask for the
+  kitty keyboard protocol and checks the answer, the flags and the keys that follow.
 - `tests/docs.rs` keeps the manual honest: every setting (`config::known_keys()`) and every
   command (`keymap::COMMAND_NAMES`) must be described in `docs/`, every bundled theme must be
   named in `docs/appearance.md`, every `--flag` of the help text must be in the getting-started

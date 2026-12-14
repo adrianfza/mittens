@@ -10,6 +10,7 @@ and changes in the same pull request as the code it describes.
 | [Getting started](getting-started.md) | Build, run, the first config file, the command line |
 | [Configuration](configuration.md) | Every setting, group by group, with defaults and limits |
 | [Shortcuts](shortcuts.md) | Every key, every command, and how to change them |
+| [Accents, flags and emoji](unicode.md) | What is drawn right, what is not joined, and the fix for a cut-off accent |
 | [The kitty keyboard protocol](kitty-keyboard.md) | What programs get for Ctrl+I, Shift+Enter and key releases, and why it is off until you try it |
 | [Mouse and clipboard](mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
 | [The title bar](title-bar.md) | The hidden title bar and its right-click menu |

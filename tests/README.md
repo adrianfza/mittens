@@ -30,6 +30,8 @@ on any OS:
   the publishing job may write, a release stays a draft, and the tag must be the version.
 - `tests/kitty_keyboard.rs` feeds a terminal the escape codes a program sends to ask for the
   kitty keyboard protocol and checks the answer, the flags and the keys that follow.
+- `tests/unicode_marks.rs` pins down how accents, flags, skin tones and joined emoji are stored
+  (what mittens does today, so a change is a decision), with the screen of `unicode_marks.ans`.
 - `tests/docs.rs` keeps the manual honest: every setting (`config::known_keys()`) and every
   command (`keymap::COMMAND_NAMES`) must be described in `docs/`, every bundled theme must be
   named in `docs/appearance.md`, every `--flag` of the help text must be in the getting-started

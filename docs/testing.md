@@ -7,7 +7,7 @@ OS; the Wine one needs Linux with Wine.
 |---|---|---|
 | Unit tests | `#[cfg(test)]` in `src/**` | Logic: config parsing and errors, shortcuts, layout, sessions, selections, mouse reports, the title bar timing, the menu, shell launch specs |
 | Golden screens | `tests/screen.rs`, `tests/golden/` | The terminal emulation: a recorded shell session or nvim-like screen is fed in and the resulting text/colors are compared with a file |
-| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs`, `tests/installer.rs`, `tests/workflows.rs`, `tests/kitty_keyboard.rs` | The pieces working together, that these docs mention every setting and command, that the installer script agrees with the program (it can't be built here, so this is all that is checked off Windows), that the release workflow keeps its safety rules, and the kitty keyboard protocol as a program uses it |
+| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs`, `tests/installer.rs`, `tests/workflows.rs`, `tests/kitty_keyboard.rs`, `tests/unicode_marks.rs` | The pieces working together, that these docs mention every setting and command, that the installer script agrees with the program (it can't be built here, so this is all that is checked off Windows), that the release workflow keeps its safety rules, the kitty keyboard protocol as a program uses it, and how accents and emoji sequences are stored |
 | Screenshots under Wine | `tests/wine/` | What the window looks like and does: both renderers, tabs, splits, mouse, selection, typography, the cursor trail, the title bar |
 
 Run them:

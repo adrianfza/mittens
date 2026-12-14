@@ -15,6 +15,7 @@ work without installing anything:
   CJK fonts of Windows, found by reading each font's character map. Put your own
   font first with `fallback_fonts = ["Cascadia Code NF"]`. Emoji are drawn in one
   color for now (color emoji come with DirectWrite, see the [roadmap](roadmap.md)).
+  What is drawn as one piece and what is not: [Accents, flags and emoji](unicode.md).
 - **Lines and blocks.** Box drawing, blocks, braille, sextants and the powerline
   arrows and half circles are drawn by mittens to fill the cell exactly, so
   borders, tree guides and statusline arrows meet pixel for pixel.

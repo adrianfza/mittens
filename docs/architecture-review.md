@@ -36,10 +36,15 @@ Sizes: S = a day or less, M = a few days, L = a week or more.
    `// SAFETY:` on `unsafe` blocks unless you want those gone too. The
    `///` on settings fields are plain attributes of the `settings!` macro, not
    data, so removing them is safe.
-2. **See what accents and emoji sequences really do (S).** Add a fixture with
-   accented letters, flags, skin tones and joined emoji, look at the result in
-   both renderers, and fix what can be fixed without DirectWrite. The rest
-   belongs to step 5.
+2. **See what accents and emoji sequences really do (S). Done.** The fixture
+   `unicode_marks.ans`, the tests in `tests/unicode_marks.rs` and the pictures
+   `marks-gdi` and `marks-gpu` show it: marks stack on their letter, flags,
+   skin tones and joined emoji are not merged (the same cell widths as
+   Alacritty). Merging them would make the screen disagree with how shells count
+   cells, so it waits for shaping (step 5). One finding: under Wine the default
+   line height cut accents on capitals and the comma below `ș` `ț`; `line_height`
+   fixes it, and real Windows fonts still have to be looked at.
+   See [Accents, flags and emoji](unicode.md).
 3. **Kitty keyboard protocol (M). Done, off by default.** The setting
    `kitty_keyboard` turns on the protocol in the terminal model, and
    `kitty_keys.rs` encodes all five enhancements. What is still open is how

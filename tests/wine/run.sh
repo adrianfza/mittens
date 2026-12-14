@@ -48,6 +48,7 @@ for renderer in gdi gpu; do
   name=$(n icons);     [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer icons.ans; finish "$name"; }
   name=$(n colors);    [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer colors.ans; finish "$name"; }
   name=$(n unicode);   [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer unicode_wide.ans; finish "$name"; }
+  name=$(n marks);     [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer unicode_marks.ans; finish "$name"; }
 
   name=$(n splits)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then

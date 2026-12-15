@@ -152,4 +152,233 @@ mod tests {
                 .contains("unknown renderer")
         );
     }
+
+    #[test]
+    fn shell_accepts_separate_and_inline_values() {
+        assert_eq!(
+            p(&["--shell", "pwsh"]).unwrap().shell.as_deref(),
+            Some("pwsh")
+        );
+        assert_eq!(p(&["--shell=pwsh"]).unwrap().shell.as_deref(), Some("pwsh"));
+    }
+
+    #[test]
+    fn profile_accepts_separate_and_inline_values() {
+        assert_eq!(
+            p(&["--profile", "work"]).unwrap().profile.as_deref(),
+            Some("work")
+        );
+        assert_eq!(
+            p(&["--profile=work"]).unwrap().profile.as_deref(),
+            Some("work")
+        );
+    }
+
+    #[test]
+    fn config_accepts_separate_and_inline_values() {
+        assert_eq!(
+            p(&["--config", "x.toml"]).unwrap().config,
+            Some(PathBuf::from("x.toml"))
+        );
+        assert_eq!(
+            p(&["--config=x.toml"]).unwrap().config,
+            Some(PathBuf::from("x.toml"))
+        );
+    }
+
+    #[test]
+    fn renderer_accepts_separate_and_inline_values() {
+        assert_eq!(
+            p(&["--renderer", "gpu"]).unwrap().renderer,
+            Some(RendererChoice::Gpu)
+        );
+        assert_eq!(
+            p(&["--renderer=gpu"]).unwrap().renderer,
+            Some(RendererChoice::Gpu)
+        );
+    }
+
+    #[test]
+    fn replay_accepts_separate_and_inline_values() {
+        assert_eq!(
+            p(&["--replay", "x.ans"]).unwrap().replay,
+            Some(PathBuf::from("x.ans"))
+        );
+        assert_eq!(
+            p(&["--replay=x.ans"]).unwrap().replay,
+            Some(PathBuf::from("x.ans"))
+        );
+    }
+
+    #[test]
+    fn commands_accepts_separate_and_inline_values() {
+        assert_eq!(p(&["--commands", "new_tab"]).unwrap().commands, ["new_tab"]);
+        assert_eq!(p(&["--commands=new_tab"]).unwrap().commands, ["new_tab"]);
+    }
+
+    #[test]
+    fn screenshot_accepts_separate_and_inline_values() {
+        assert_eq!(
+            p(&["--screenshot", "x.bmp"]).unwrap().screenshot,
+            Some(PathBuf::from("x.bmp"))
+        );
+        assert_eq!(
+            p(&["--screenshot=x.bmp"]).unwrap().screenshot,
+            Some(PathBuf::from("x.bmp"))
+        );
+    }
+
+    #[test]
+    fn exit_after_accepts_separate_and_inline_values() {
+        assert_eq!(p(&["--exit-after", "25"]).unwrap().exit_after, Some(25));
+        assert_eq!(p(&["--exit-after=25"]).unwrap().exit_after, Some(25));
+    }
+
+    #[test]
+    fn short_shell_flag_takes_a_value() {
+        assert_eq!(p(&["-s", "bash"]).unwrap().shell.as_deref(), Some("bash"));
+    }
+
+    #[test]
+    fn short_profile_flag_takes_a_value() {
+        assert_eq!(p(&["-p", "dev"]).unwrap().profile.as_deref(), Some("dev"));
+    }
+
+    #[test]
+    fn short_config_flag_takes_a_value() {
+        assert_eq!(
+            p(&["-c", "config.toml"]).unwrap().config,
+            Some(PathBuf::from("config.toml"))
+        );
+    }
+
+    #[test]
+    fn short_renderer_flag_takes_a_value() {
+        assert_eq!(
+            p(&["-r", "gdi"]).unwrap().renderer,
+            Some(RendererChoice::Gdi)
+        );
+    }
+
+    #[test]
+    fn short_help_flag_sets_help() {
+        assert!(p(&["-h"]).unwrap().help);
+    }
+
+    #[test]
+    fn short_version_flag_sets_version() {
+        assert!(p(&["-V"]).unwrap().version);
+    }
+
+    #[test]
+    fn each_value_flag_names_it_when_missing_a_value() {
+        for (flag, expected) in [
+            ("--shell", "--shell needs a value"),
+            ("--profile", "--profile needs a value"),
+            ("--config", "--config needs a value"),
+            ("--renderer", "--renderer needs a value"),
+            ("--replay", "--replay needs a value"),
+            ("--commands", "--commands needs a value"),
+            ("--screenshot", "--screenshot needs a value"),
+            ("--exit-after", "--exit-after needs a value"),
+        ] {
+            assert_eq!(p(&[flag]).unwrap_err(), expected);
+        }
+    }
+
+    #[test]
+    fn duplicate_shell_uses_the_last_value() {
+        assert_eq!(
+            p(&["--shell", "bash", "--shell", "pwsh"])
+                .unwrap()
+                .shell
+                .as_deref(),
+            Some("pwsh")
+        );
+    }
+
+    #[test]
+    fn bare_word_is_reported_as_an_unknown_option() {
+        assert_eq!(
+            p(&["word"]).unwrap_err(),
+            "unknown option: word (try --help)"
+        );
+    }
+
+    #[test]
+    fn commands_trim_items_and_drop_empty_items() {
+        assert_eq!(
+            p(&["--commands", " split_right, , new_tab, "])
+                .unwrap()
+                .commands,
+            ["split_right", "new_tab"]
+        );
+    }
+
+    #[test]
+    fn empty_commands_value_produces_no_commands() {
+        assert!(p(&["--commands="]).unwrap().commands.is_empty());
+    }
+
+    #[test]
+    fn exit_after_accepts_zero_milliseconds() {
+        assert_eq!(p(&["--exit-after", "0"]).unwrap().exit_after, Some(0));
+    }
+
+    #[test]
+    fn exit_after_rejects_negative_milliseconds_by_name() {
+        assert_eq!(
+            p(&["--exit-after", "-1"]).unwrap_err(),
+            "--exit-after needs a number of milliseconds, not \"-1\""
+        );
+    }
+
+    #[test]
+    fn exit_after_rejects_text_by_name() {
+        assert_eq!(
+            p(&["--exit-after", "soon"]).unwrap_err(),
+            "--exit-after needs a number of milliseconds, not \"soon\""
+        );
+    }
+
+    #[test]
+    fn exit_after_rejects_numbers_above_u64() {
+        assert_eq!(
+            p(&["--exit-after", "18446744073709551616"]).unwrap_err(),
+            "--exit-after needs a number of milliseconds, not \"18446744073709551616\""
+        );
+    }
+
+    #[test]
+    fn renderer_accepts_each_documented_name() {
+        assert_eq!(
+            p(&["--renderer", "auto"]).unwrap().renderer,
+            Some(RendererChoice::Auto)
+        );
+        assert_eq!(
+            p(&["--renderer", "gpu"]).unwrap().renderer,
+            Some(RendererChoice::Gpu)
+        );
+        assert_eq!(
+            p(&["--renderer", "gdi"]).unwrap().renderer,
+            Some(RendererChoice::Gdi)
+        );
+    }
+
+    #[test]
+    fn renderer_rejects_a_name_outside_the_documented_choices() {
+        assert!(
+            p(&["--renderer", "dx9"])
+                .unwrap_err()
+                .contains("unknown renderer \"dx9\"")
+        );
+    }
+
+    #[test]
+    fn unknown_option_names_it_and_points_to_help() {
+        assert_eq!(
+            p(&["--wat"]).unwrap_err(),
+            "unknown option: --wat (try --help)"
+        );
+    }
 }

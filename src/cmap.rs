@@ -258,4 +258,80 @@ mod tests {
         // A cut-off table must not panic.
         let _ = Cmap::parse(&t);
     }
+
+    fn font_with_table_record(tag: &[u8; 4], offset: u32, length: u32) -> Vec<u8> {
+        let mut font = vec![0; 28];
+        font[4..6].copy_from_slice(&1u16.to_be_bytes());
+        font[12..16].copy_from_slice(tag);
+        font[20..24].copy_from_slice(&offset.to_be_bytes());
+        font[24..28].copy_from_slice(&length.to_be_bytes());
+        font
+    }
+
+    #[test]
+    fn find_table_returns_none_for_an_absent_tag() {
+        let font = font_with_table_record(b"head", 28, 0);
+        assert_eq!(find_table(&font, b"cmap"), None);
+    }
+
+    #[test]
+    fn find_table_returns_none_for_an_empty_font() {
+        assert_eq!(find_table(&[], b"cmap"), None);
+    }
+
+    #[test]
+    fn find_table_returns_none_when_table_offset_is_outside_font() {
+        let font = font_with_table_record(b"cmap", 100, 1);
+        assert_eq!(find_table(&font, b"cmap"), None);
+    }
+
+    #[test]
+    fn find_table_returns_none_when_table_length_is_outside_font() {
+        let font = font_with_table_record(b"cmap", 28, 1);
+        assert_eq!(find_table(&font, b"cmap"), None);
+    }
+
+    #[test]
+    fn every_embedded_cmap_prefix_parses_without_panicking() {
+        let cmap_table = find_table(SYMBOLS_FONT, b"cmap").unwrap();
+        for length in 0..=cmap_table.len() {
+            let _ = Cmap::parse(&cmap_table[..length]);
+        }
+    }
+
+    #[test]
+    fn glyph_finds_supplementary_plane_character() {
+        assert_eq!(symbols().glyph('\u{f0001}'), Some(2265));
+    }
+
+    #[test]
+    fn has_finds_supplementary_plane_character() {
+        assert!(symbols().has('\u{f0001}'));
+    }
+
+    #[test]
+    fn glyph_does_not_map_u0000() {
+        assert_eq!(
+            Cmap::parse(&format4_table()).unwrap().glyph('\u{0000}'),
+            None
+        );
+    }
+
+    #[test]
+    fn has_does_not_map_u0000() {
+        assert!(!Cmap::parse(&format4_table()).unwrap().has('\u{0000}'));
+    }
+
+    #[test]
+    fn glyph_does_not_map_u_ffff() {
+        assert_eq!(
+            Cmap::parse(&format4_table()).unwrap().glyph('\u{ffff}'),
+            None
+        );
+    }
+
+    #[test]
+    fn has_does_not_map_u_ffff() {
+        assert!(!Cmap::parse(&format4_table()).unwrap().has('\u{ffff}'));
+    }
 }

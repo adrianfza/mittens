@@ -214,4 +214,263 @@ mod tests {
         assert_eq!(out, vec!['a', '😀']);
         assert_eq!(j.push(0xDC00), None);
     }
+
+    #[test]
+    fn all_cursor_keys_use_csi_without_application_mode() {
+        for (key, final_byte) in [
+            (Key::Up, b'A'),
+            (Key::Down, b'B'),
+            (Key::Right, b'C'),
+            (Key::Left, b'D'),
+            (Key::Home, b'H'),
+            (Key::End, b'F'),
+        ] {
+            assert_eq!(
+                encode_key(key, NONE, false),
+                Some(vec![0x1b, b'[', final_byte])
+            );
+        }
+    }
+
+    #[test]
+    fn cursor_keys_use_ss3_in_application_mode() {
+        for (key, final_byte) in [
+            (Key::Up, b'A'),
+            (Key::Down, b'B'),
+            (Key::Right, b'C'),
+            (Key::Left, b'D'),
+            (Key::Home, b'H'),
+            (Key::End, b'F'),
+        ] {
+            assert_eq!(
+                encode_key(key, NONE, true),
+                Some(vec![0x1b, b'O', final_byte])
+            );
+        }
+    }
+
+    #[test]
+    fn cursor_key_modifiers_use_xterm_parameter_values() {
+        for (mods, parameter) in [
+            (SHIFT, 2),
+            (
+                Mods {
+                    shift: false,
+                    alt: true,
+                    ctrl: false,
+                },
+                3,
+            ),
+            (
+                Mods {
+                    shift: true,
+                    alt: true,
+                    ctrl: false,
+                },
+                4,
+            ),
+            (CTRL, 5),
+            (
+                Mods {
+                    shift: false,
+                    alt: true,
+                    ctrl: true,
+                },
+                7,
+            ),
+            (
+                Mods {
+                    shift: true,
+                    alt: true,
+                    ctrl: true,
+                },
+                8,
+            ),
+        ] {
+            assert_eq!(key(Key::Up, mods, false), format!("\x1b[1;{parameter}A"));
+            assert_eq!(key(Key::End, mods, true), format!("\x1b[1;{parameter}F"));
+        }
+    }
+
+    #[test]
+    fn insert_delete_and_page_keys_use_documented_tilde_numbers() {
+        for (key, expected) in [
+            (Key::Insert, b"\x1b[2~".as_slice()),
+            (Key::Delete, b"\x1b[3~".as_slice()),
+            (Key::PageUp, b"\x1b[5~".as_slice()),
+            (Key::PageDown, b"\x1b[6~".as_slice()),
+        ] {
+            assert_eq!(encode_key(key, NONE, false).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn delete_with_ctrl_uses_parameter_five() {
+        assert_eq!(encode_key(Key::Delete, CTRL, false).unwrap(), b"\x1b[3;5~");
+    }
+
+    #[test]
+    fn function_keys_one_through_four_use_ss3() {
+        for (n, expected) in [
+            (1, b"\x1bOP".as_slice()),
+            (2, b"\x1bOQ"),
+            (3, b"\x1bOR"),
+            (4, b"\x1bOS"),
+        ] {
+            assert_eq!(encode_key(Key::F(n), NONE, false).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn function_keys_five_through_twelve_use_documented_tilde_numbers() {
+        for (n, expected) in [
+            (5, b"\x1b[15~".as_slice()),
+            (6, b"\x1b[17~"),
+            (7, b"\x1b[18~"),
+            (8, b"\x1b[19~"),
+            (9, b"\x1b[20~"),
+            (10, b"\x1b[21~"),
+            (11, b"\x1b[23~"),
+            (12, b"\x1b[24~"),
+        ] {
+            assert_eq!(encode_key(Key::F(n), NONE, false).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn function_keys_above_twelve_are_not_encoded() {
+        assert_eq!(encode_key(Key::F(13), NONE, false), None);
+        assert_eq!(encode_key(Key::F(24), NONE, false), None);
+    }
+
+    #[test]
+    fn function_key_zero_is_not_encoded() {
+        assert_eq!(encode_key(Key::F(0), NONE, false), None);
+    }
+
+    #[test]
+    fn shift_tab_is_csi_z() {
+        assert_eq!(encode_key(Key::Tab, SHIFT, false).unwrap(), b"\x1b[Z");
+    }
+
+    #[test]
+    fn unmodified_tab_and_space_are_left_to_the_character_path() {
+        assert_eq!(encode_key(Key::Tab, NONE, false), None);
+        assert_eq!(encode_key(Key::Space, NONE, false), None);
+    }
+
+    #[test]
+    fn ctrl_space_is_nul() {
+        assert_eq!(encode_key(Key::Space, CTRL, false), Some(vec![0]));
+    }
+
+    #[test]
+    fn encode_char_keeps_plain_ascii_bytes() {
+        assert_eq!(encode_char('x', false), b"x");
+    }
+
+    #[test]
+    fn encode_char_prefixes_alt_with_escape() {
+        assert_eq!(encode_char('x', true), b"\x1bx");
+    }
+
+    #[test]
+    fn encode_char_uses_utf8_for_non_ascii() {
+        assert_eq!(encode_char('ă', false), &[0xc4, 0x83]);
+    }
+
+    #[test]
+    fn encode_char_uses_four_utf8_bytes_for_emoji() {
+        assert_eq!(encode_char('😀', false), &[0xf0, 0x9f, 0x98, 0x80]);
+    }
+
+    #[test]
+    fn encode_char_swaps_backspace_and_delete_bytes() {
+        assert_eq!(encode_char('\u{8}', false), [0x7f]);
+        assert_eq!(encode_char('\u{7f}', false), [0x08]);
+    }
+
+    #[test]
+    fn unbracketed_paste_normalizes_crlf_and_lf_to_cr() {
+        assert_eq!(encode_paste("a\r\nb\nc", false), b"a\rb\rc");
+    }
+
+    #[test]
+    fn bracketed_paste_wraps_text_in_xterm_markers() {
+        assert_eq!(encode_paste("hello", true), b"\x1b[200~hello\x1b[201~");
+    }
+
+    #[test]
+    fn bracketed_paste_removes_escape_bytes_from_text() {
+        assert_eq!(
+            encode_paste("before\x1bafter", true),
+            b"\x1b[200~beforeafter\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn bracketed_paste_escapes_a_terminator_like_text_sequence() {
+        assert_eq!(
+            encode_paste("x\x1b[201~y", true),
+            b"\x1b[200~x[201~y\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn unbracketed_paste_does_not_add_markers() {
+        assert_eq!(encode_paste("hello", false), b"hello");
+    }
+
+    #[test]
+    fn empty_bracketed_paste_has_adjacent_markers() {
+        assert_eq!(encode_paste("", true), b"\x1b[200~\x1b[201~");
+    }
+
+    #[test]
+    fn empty_unbracketed_paste_is_empty() {
+        assert_eq!(encode_paste("", false), b"");
+    }
+
+    #[test]
+    fn utf16_joiner_emits_a_normal_unit() {
+        let mut joiner = Utf16Joiner::default();
+        assert_eq!(joiner.push('A' as u16), Some('A'));
+    }
+
+    #[test]
+    fn utf16_joiner_combines_a_surrogate_pair() {
+        let mut joiner = Utf16Joiner::default();
+        assert_eq!(joiner.push(0xD83D), None);
+        assert_eq!(joiner.push(0xDE00), Some('😀'));
+    }
+
+    #[test]
+    fn utf16_joiner_drops_pending_high_surrogate_before_normal_unit() {
+        let mut joiner = Utf16Joiner::default();
+        assert_eq!(joiner.push(0xD83D), None);
+        assert_eq!(joiner.push('A' as u16), Some('A'));
+        assert_eq!(joiner.push(0xDE00), None);
+    }
+
+    #[test]
+    fn utf16_joiner_ignores_a_lone_low_surrogate() {
+        let mut joiner = Utf16Joiner::default();
+        assert_eq!(joiner.push(0xDE00), None);
+    }
+
+    #[test]
+    fn utf16_joiner_replaces_pending_high_surrogate_with_new_high_surrogate() {
+        let mut joiner = Utf16Joiner::default();
+        assert_eq!(joiner.push(0xD800), None);
+        assert_eq!(joiner.push(0xD83D), None);
+        assert_eq!(joiner.push(0xDE00), Some('😀'));
+    }
+
+    #[test]
+    fn utf16_joiner_keeps_a_pair_split_across_calls() {
+        let mut joiner = Utf16Joiner::default();
+        let high = joiner.push(0xD83D);
+        let low = joiner.push(0xDE00);
+        assert_eq!((high, low), (None, Some('😀')));
+    }
 }

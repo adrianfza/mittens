@@ -46,7 +46,9 @@ Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
 `tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
 `titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one),
 `titlebar-slide` (the bar slides in and out over several frames; films the window,
-so it needs `ffmpeg` and is skipped without it), `padding`
+so it needs `ffmpeg` and is skipped without it), `titlebar-maximize` (the maximize
+button answers `HTMAXBUTTON` and its click becomes `SC_MAXIMIZE`; read from Wine's
+message trace), `padding`
 (a program that paints every cell: the margin must match), `padding-split`, `trail`.
 
 The references were made with Wine's fonts, so they only match on a similar

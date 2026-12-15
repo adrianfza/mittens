@@ -361,6 +361,68 @@ pub fn button_at(spans: &[ButtonSpan], x: i32) -> Option<Button> {
         .map(|s| s.button)
 }
 
+/// Where the bar is, in pixels, for turning a pointer position into a button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarMetrics {
+    pub height: i32,
+    pub cell_w: i32,
+    pub left: i32,
+}
+
+/// The button under the pixel `(x, y)`, if the bar is up and the pixel is on a button.
+pub fn button_under(
+    spans: &[ButtonSpan],
+    metrics: &BarMetrics,
+    visible: bool,
+    x: i32,
+    y: i32,
+) -> Option<Button> {
+    if !visible || y < 0 || y >= metrics.height {
+        return None;
+    }
+    button_at(spans, (x - metrics.left).div_euclid(metrics.cell_w.max(1)))
+}
+
+/// What a click on a button asks the window to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SysCommand {
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+}
+
+/// A click that was pressed on `pressed` and let go over `released_on`.
+pub fn click(pressed: Button, released_on: Option<Button>, maximized: bool) -> Option<SysCommand> {
+    if released_on != Some(pressed) {
+        return None;
+    }
+    Some(match pressed {
+        Button::Minimize => SysCommand::Minimize,
+        Button::Maximize if maximized => SysCommand::Restore,
+        Button::Maximize => SysCommand::Maximize,
+        Button::Close => SysCommand::Close,
+    })
+}
+
+/// Where the pointer counts as being for the bar. Windows draws the Snap Layouts flyout in a window
+/// of its own, so a pointer that went from the maximize button into the flyout (`snap`, in the
+/// window, inside its frame) still belongs to the button and keeps the bar up.
+pub fn bar_pointer(
+    over_window: bool,
+    inside_frame: bool,
+    snap: Option<(i32, i32)>,
+    at: (i32, i32),
+) -> Option<(i32, i32)> {
+    if over_window {
+        Some(at)
+    } else if inside_frame {
+        snap
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -824,5 +886,173 @@ mod tests {
         assert_eq!(button_at(&spans, spans[1].x1 - 1), Some(Button::Maximize));
         assert_eq!(button_at(&spans, 59), Some(Button::Close));
         assert_eq!(button_at(&spans, 60), None);
+    }
+
+    fn metrics() -> BarMetrics {
+        BarMetrics {
+            height: 32,
+            cell_w: 10,
+            left: 4,
+        }
+    }
+
+    fn pixel_in(span: &ButtonSpan) -> i32 {
+        metrics().left + span.x0 * metrics().cell_w + metrics().cell_w / 2
+    }
+
+    #[test]
+    fn button_under_maps_pixels_to_buttons() {
+        let (_, spans) = draw("x", 60, None);
+        let m = metrics();
+        assert_eq!(
+            button_under(&spans, &m, true, pixel_in(&spans[0]), 10),
+            Some(Button::Minimize)
+        );
+        assert_eq!(
+            button_under(&spans, &m, true, pixel_in(&spans[1]), 10),
+            Some(Button::Maximize)
+        );
+        assert_eq!(
+            button_under(&spans, &m, true, pixel_in(&spans[2]), 10),
+            Some(Button::Close)
+        );
+        assert_eq!(button_under(&spans, &m, true, 100, 10), None);
+    }
+
+    #[test]
+    fn button_under_knows_the_edges_of_a_button() {
+        let (_, spans) = draw("x", 60, None);
+        let m = metrics();
+        let first = m.left + spans[1].x0 * m.cell_w;
+        let last = m.left + spans[1].x1 * m.cell_w - 1;
+        assert_eq!(
+            button_under(&spans, &m, true, first, 0),
+            Some(Button::Maximize)
+        );
+        assert_eq!(
+            button_under(&spans, &m, true, last, m.height - 1),
+            Some(Button::Maximize)
+        );
+        assert_eq!(
+            button_under(&spans, &m, true, first - 1, 0),
+            Some(Button::Minimize)
+        );
+        assert_eq!(
+            button_under(&spans, &m, true, last + 1, 0),
+            Some(Button::Close)
+        );
+        assert_eq!(button_under(&spans, &m, true, first, -1), None);
+        assert_eq!(button_under(&spans, &m, true, first, m.height), None);
+    }
+
+    #[test]
+    fn button_under_finds_nothing_while_the_bar_is_away() {
+        let (_, spans) = draw("x", 60, None);
+        assert_eq!(
+            button_under(&spans, &metrics(), false, pixel_in(&spans[1]), 10),
+            None
+        );
+    }
+
+    #[test]
+    fn button_under_left_of_the_cells_is_no_button() {
+        let (_, spans) = draw("x", 60, None);
+        assert_eq!(button_under(&spans, &metrics(), true, -50, 10), None);
+    }
+
+    #[test]
+    fn button_under_survives_a_zero_cell_width() {
+        let (_, spans) = draw("x", 60, None);
+        let m = BarMetrics {
+            cell_w: 0,
+            ..metrics()
+        };
+        assert_eq!(button_under(&spans, &m, true, 1000, 10), None);
+        assert!(button_under(&spans, &m, true, 59 + m.left, 10).is_some());
+    }
+
+    #[test]
+    fn a_click_runs_the_command_of_its_button() {
+        let on = |b| click(b, Some(b), false);
+        assert_eq!(on(Button::Minimize), Some(SysCommand::Minimize));
+        assert_eq!(on(Button::Maximize), Some(SysCommand::Maximize));
+        assert_eq!(on(Button::Close), Some(SysCommand::Close));
+    }
+
+    #[test]
+    fn the_maximize_button_restores_a_maximized_window() {
+        assert_eq!(
+            click(Button::Maximize, Some(Button::Maximize), true),
+            Some(SysCommand::Restore)
+        );
+        assert_eq!(
+            click(Button::Minimize, Some(Button::Minimize), true),
+            Some(SysCommand::Minimize)
+        );
+        assert_eq!(
+            click(Button::Close, Some(Button::Close), true),
+            Some(SysCommand::Close)
+        );
+    }
+
+    #[test]
+    fn letting_go_somewhere_else_is_no_click() {
+        assert_eq!(click(Button::Close, None, false), None);
+        assert_eq!(click(Button::Close, Some(Button::Maximize), false), None);
+        assert_eq!(click(Button::Maximize, Some(Button::Close), true), None);
+        assert_eq!(click(Button::Minimize, Some(Button::Maximize), false), None);
+    }
+
+    #[test]
+    fn a_pointer_over_the_window_is_where_it_is() {
+        assert_eq!(bar_pointer(true, true, Some((9, 9)), (3, 4)), Some((3, 4)));
+        assert_eq!(bar_pointer(true, false, None, (3, 4)), Some((3, 4)));
+    }
+
+    #[test]
+    fn a_pointer_in_the_flyout_stays_on_the_maximize_button() {
+        assert_eq!(
+            bar_pointer(false, true, Some((900, 12)), (880, 200)),
+            Some((900, 12))
+        );
+    }
+
+    #[test]
+    fn a_pointer_over_another_window_is_gone_unless_it_came_from_the_button() {
+        assert_eq!(bar_pointer(false, true, None, (50, 50)), None);
+        assert_eq!(bar_pointer(false, false, None, (50, 50)), None);
+    }
+
+    #[test]
+    fn a_pointer_that_left_the_frame_is_gone_even_after_the_button() {
+        assert_eq!(
+            bar_pointer(false, false, Some((900, 12)), (2000, 900)),
+            None
+        );
+    }
+
+    #[test]
+    fn the_flyout_pointer_keeps_the_bar_up() {
+        let (_, spans) = draw("x", 60, None);
+        let m = metrics();
+        let on_button = (pixel_in(&spans[1]), 10);
+        let held = bar_pointer(false, true, Some(on_button), (on_button.0, 300)).unwrap();
+        let zones = Zones {
+            width: 700,
+            bar: 32,
+            edge: 6,
+            near: 10,
+        };
+        assert_eq!(spot(&zones, true, 32, held.0, held.1), Spot::Bar);
+        assert_eq!(
+            button_under(&spans, &m, true, held.0, held.1),
+            Some(Button::Maximize)
+        );
+        let mut r = sliding();
+        shown_at(&mut r, 0);
+        for t in (0..3000).step_by(10) {
+            assert!(!r.update(t, spot(&zones, true, 32, held.0, held.1), false));
+        }
+        assert!(r.visible());
     }
 }

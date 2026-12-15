@@ -80,7 +80,8 @@ and letter spacing), `select` (drag, click, double and triple click: mouse
 selection), `titlebar` and `titlebar-menu` (the hidden title bar and its menu),
 `titlebar-profiles` (the menu when the config has `[[profiles]]`), `titlebar-toggle` (Ctrl+Shift+B
 switches the title bar and saves it), `titlebar-slide` (films the window at 60 frames a second and
-checks the bar slides in and out over several frames; needs `ffmpeg`, skipped without it), `padding` and `padding-split` (the margin around a program
+checks the bar slides in and out over several frames; needs `ffmpeg`, skipped without it), `titlebar-maximize` (the maximize
+button answers `HTMAXBUTTON` and its click becomes `SC_MAXIMIZE`, read from Wine's message trace), `padding` and `padding-split` (the margin around a program
 that paints its own background), `reload` (below) and `trail`.
 
 The window is made with `title_bar = "native"` in `tests/wine/config.toml` so every picture has

@@ -104,8 +104,9 @@ profile named on the command line, then `--shell`, then `default_profile`, then
 | `columns`, `rows` | `110`, `30` | The size the window starts with, in cells. |
 | `dark_title_bar` | `true` | Dark Windows title bar (when `title_bar = "native"`). |
 | `title_bar` | `"hover"` | `"hover"`: no title bar until the pointer rests at the top edge. `"native"`: the usual Windows one. |
-| `title_bar_delay` | `350` | Milliseconds the pointer must rest at the top edge before the bar shows (0 to 5000). |
-| `title_bar_hide_delay` | `600` | Milliseconds after the pointer leaves before the bar hides (0 to 5000). |
+| `title_bar_delay` | `100` | Milliseconds the pointer must rest at the top edge before the bar slides in (0 to 5000). |
+| `title_bar_hide_delay` | `250` | Milliseconds after the pointer leaves before the bar slides away (0 to 5000). |
+| `title_bar_animation` | `160` | Milliseconds the bar takes to slide in or out; `0` shows and hides it at once (0 to 2000). |
 | `tab_bar` | `"auto"` | `"auto"` shows the tab bar with two or more tabs; `"always"`, `"never"`. |
 | `inactive_pane_dim` | `0.25` | How much the text of panes you are not typing in fades, 0 (not at all) to 1 (invisible). |
 

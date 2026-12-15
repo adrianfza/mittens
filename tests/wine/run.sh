@@ -142,6 +142,22 @@ for renderer in gdi gpu; do
     fi
   fi
 
+  # The bar slides in and out over a few frames instead of appearing at once.
+  name=$(n titlebar-slide)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    if ! command -v ffmpeg >/dev/null; then
+      echo "skipped  $name (ffmpeg is not installed)"
+    else
+      CONFIG=$ROOT/tests/wine/titlebar.toml scenario "$name" $renderer shell_session.ans
+      if [ -n "$WID" ]; then
+        record_slide "$name"
+        mittens_stop
+        if python3 "$ROOT/tests/wine/slide_check.py" "$OUT/$name"; then echo "ok       $name"
+        else echo "FAILED   $name"; FAILED=1; fi
+      fi
+    fi
+  fi
+
   # Choosing from the title bar's menu: a switch is saved in the config file,
   # and the tab bar setting shows at once.
   name=$(n titlebar-menu)

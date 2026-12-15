@@ -3,15 +3,29 @@
 By default (`title_bar = "hover"`) mittens has **no title bar**: the terminal
 fills the whole window, like the Zen browser hides its toolbar. When you want
 the bar, rest the pointer at the very top of the window. After a short wait
-(`title_bar_delay`, 350 ms) a thin bar shows over the top of the window with
-the title and the minimize, maximize and close buttons. When the pointer leaves
-it, the bar waits (`title_bar_hide_delay`, 600 ms) and hides again. Coming back
-before that keeps it.
+(`title_bar_delay`, 100 ms) a thin bar slides down over the top of the window
+(`title_bar_animation`, 160 ms) with the title and the minimize, maximize and
+close buttons. When the pointer leaves it, the bar waits (`title_bar_hide_delay`,
+250 ms) and slides away again. Coming back before that keeps it.
+
+## How it moves
+
+The bar is a spring: it starts quickly and settles into place without
+overshooting. It is never "restarted": if you leave while it is still sliding in,
+it turns around from where it is, and if you point at it while it slides away it
+turns around too, so nothing jumps or flickers. Each frame is drawn from the
+clock, not from a count of frames, so a late frame makes a bigger step instead
+of making the bar slower. While it moves, frames are timed by the display
+(`DwmFlush`, the same thing the compositor waits for), and the bar does not
+use the CPU when it is still. `title_bar_animation = 0` turns the slide off and
+shows and hides the bar at once.
 
 So that it isn't annoying:
 
 - Moving the pointer *across* the top edge doesn't show it; the pointer has to
   rest there for the whole delay.
+- A few pixels below the bar count as the bar (so the pointer slipping off its
+  lower edge doesn't start the hide), but not more: the text under it is yours.
 - While a mouse button is held (selecting text, dragging a divider) the bar
   doesn't start to show.
 - The bar covers the first line of text while it is shown, but it doesn't move
@@ -75,12 +89,52 @@ setting is saved, so it is the same the next time you start):
 You can also set `title_bar = "hover"` in `config.toml`; the open window follows
 when you save the file.
 
+## If the bar still feels slow
+
+The delays and the slide are in `config.toml` (they apply when you save the file):
+
+```toml
+title_bar_delay = 100        # 0 shows the bar the moment the pointer touches the top edge
+title_bar_hide_delay = 250
+title_bar_animation = 160    # 0 = no slide
+```
+
+A `config.toml` that was written by an older version has the old values
+(`title_bar_delay = 350`, `title_bar_hide_delay = 600`) as real lines, and they
+win over the new defaults: change them or delete the two lines.
+
+## Compared with Zen
+
+The idea comes from the Zen browser's compact mode, which shows its toolbar when
+the pointer touches the edge. Zen's manual doesn't give numbers, but its
+preferences do (as listed by DeepWiki's summary of the Zen source): the reveal
+delay `zen.view.compact.hover-hack-delay` is 0 by default, the pointer may go 250 px
+sideways and 150 px up or down past the window's edge before what is shown
+collapses, sidebar changes are animated (`zen.view.compact.animate-sidebar`), and
+its pop-ups move with springs. A user in a Zen discussion reports a hide-after-hover
+time of 1000 ms.
+
+mittens takes the idea, not the numbers: a short rest, a small tolerance zone and a
+slide. It hides faster (250 ms) and its tolerance is small (10 px at 100% scale),
+because the bar covers text. Zen's spring values and curves were not found, so the
+spring here is a standard critically damped one, chosen by eye.
+
 ## For developers
 
 - `src/titlebar.rs`: `Reveal`, the state machine that decides when the bar is
-  shown (fed with the pointer position and the time, so it is tested without a
-  window), and `bar()`, which builds the bar as terminal output. The bar is a
-  hidden terminal drawn like the tab bar, so it uses the same fonts and icons.
+  shown, together with the spring that says how far it has slid (fed with the
+  pointer position and the time, so it is tested without a window), `spot()`,
+  which says what the pointer is on (`Away`, `Edge`, `Near`, `Bar`), and `bar()`,
+  which builds the bar as terminal output. The bar is a hidden terminal drawn like
+  the tab bar, so it uses the same fonts and icons.
+- The slide is only a vertical offset when the frame is put together
+  (`Geom.title_shift`): the bar is built once when it shows, and the frames of
+  the slide don't rebuild it. Its rectangles are kept apart from the dividers
+  (`title_fills`, `title_top`) so they can be moved.
+- `src/win/app/pacer.rs`: a thread that is started the first time the bar moves.
+  It waits for the compositor (`DwmFlush`) and posts one message per frame while
+  the bar slides, and sleeps otherwise. If it can't start, or its ticks stop, the
+  timer that polls the pointer draws the frames instead.
 - `src/menu.rs`: the list of menu entries, which are ticked or grayed out, and
   which line of the config each one writes. Tested.
 - `src/config/edit.rs`: `set_key` changes one line of the user's text.
@@ -96,6 +150,9 @@ when you save the file.
 
 The screenshot scenarios `titlebar-*` check that passing the edge shows
 nothing, resting shows the bar, the close button lights up, the menu opens,
-the bar goes away, and that picking menu entries saves the config. They run
+the bar goes away, and that picking menu entries saves the config.
+`titlebar-slide` films the top of the window at 60 frames a second (needs
+`ffmpeg`) and checks that the bar grows and shrinks over several frames,
+evenly and without a jump. They run
 under Wine, which has no window manager, so snapping and the Windows 11
 snap-layout flyout were not tried there.

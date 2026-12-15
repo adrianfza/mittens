@@ -23,6 +23,7 @@ and changes in the same pull request as the code it describes.
 | [Architecture review](architecture-review.md) | A critique of the design checked against the code, and what to do next, in order |
 | [Testing](testing.md) | The kinds of tests, how to run them, how to add one |
 | [Workflow](workflow.md) | Issues, branches, pull requests, protected `main` |
+| [Working with Codex](codex.md) | Giving an AI assistant a task and checking what it did |
 | [Releasing](releasing.md) | Tagging a version and what the release workflow builds |
 | [Roadmap](roadmap.md) | What is done and what comes next |
 

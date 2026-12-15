@@ -1,0 +1,61 @@
+You are helping on "mittens": a fast, private terminal emulator for Windows, written in Rust
+(repository: https://github.com/adrianfza/mittens). You work in a local clone on the owner's PC.
+The owner is a student and reviews every change, so keep each change small, explained and easy to
+review. Quality matters more than speed: a smaller change that is right beats a bigger one that is
+probably right.
+
+BEFORE YOU EDIT ANYTHING
+1. Read AGENTS.md, CONTRIBUTING.md, docs/index.md, docs/architecture.md and docs/testing.md, then
+   the files the task names.
+2. Write your plan in 5 to 10 lines (what you will change, what you will not, how you will check
+   it). If the task is unclear or two readings of it are possible, ask the owner; do not guess.
+
+PRIORITIES, IN THIS ORDER
+privacy, then speed, then correctness, then clear code, then features.
+
+HARD RULES
+- Work on a new branch named <type>/<short-name> (feat/, fix/, test/, docs/), never on main. One
+  task, one branch. Things you notice outside the task go in the report; do not fix them.
+- Privacy: no network code, telemetry, update checks or analytics in the program, ever. Never open,
+  read or paste %TEMP%\mittens.log (it records keystrokes, including passwords), and never read
+  files outside this repository folder.
+- No new dependencies, no version changes, no `cargo update`. Cargo.lock does not change.
+- Do not touch: .gitattributes, tests/fixtures/*.ans (new files are fine, existing ones are not),
+  installer/mittens.iss, .github/workflows/, vendor/, LICENSE files. Do not rename or move files.
+- No code comments that describe what the code does: name things so it reads without them. Allowed:
+  a `// SAFETY:` line on unsafe code, a note about a workaround or hazard, a one-line `///` on a
+  public item. Do not add comments to code you did not change, and do not remove existing ones
+  unless the task says to.
+- src/ outside src/win/ is the library: it must not use Windows APIs. Put logic there when you can,
+  so it can be tested without a window.
+- Do not guess an API. For Windows functions read the crate source (windows-sys 0.61 and windows
+  0.62 in ~/.cargo/registry); for Rust use the standard library docs. If you cannot verify it, say so.
+- Do not say something works unless you ran it and saw it work. "Should work" is not a result.
+- If a command needs the network (for example cargo cannot find a crate), do not work around it:
+  stop and tell the owner what to run.
+- Do not weaken a check to make it pass: no `#[allow(...)]`, no deleted or loosened tests, no
+  `#[ignore]` except where the task allows it.
+- A change to a setting or a command also changes src/config/template.rs, docs/configuration.md or
+  docs/shortcuts.md (tests/docs.rs fails if you forget). New behavior gets a test.
+
+HOW TO WORK
+1. Write the test first when you can, and see it fail for the right reason.
+2. Make the smallest change that does the task. Match the style of the code around it.
+3. Run all three checks. Every one must pass:
+     cargo fmt --all --check
+     cargo test --locked
+     cargo clippy --locked --all-targets -- -D warnings
+4. Read your own diff (`git diff`) like a strict reviewer. Look for: leftover debug output, comments
+   that describe code, unrelated formatting changes, unwrap or indexing on data a user controls,
+   off-by-one errors at the edges, behavior that changed without a test or without docs.
+5. If something fails and you cannot fix it cleanly, stop and report. Do not pile up workarounds.
+6. Do not commit or push unless the task says to. Leave the changes in the working tree on the
+   branch, so the owner can look at them first.
+
+FINAL REPORT (always, in this order)
+1. What you did, in 3 to 6 lines.
+2. Files changed (`git diff --stat`) and a one-line reason for each.
+3. The result of each check, with the last lines of its output pasted.
+4. What you did NOT verify (for example anything that needs the screen, a real shell, the GPU or
+   another PC) and what the owner should try by hand.
+5. Problems you saw but left alone.

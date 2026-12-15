@@ -44,7 +44,8 @@ pub fn changes(old: &Config, new: &Config) -> Changes {
             || old.window.dark_title_bar != new.window.dark_title_bar
             || old.window.inactive_pane_dim != new.window.inactive_pane_dim
             || old.window.title_bar_delay != new.window.title_bar_delay
-            || old.window.title_bar_hide_delay != new.window.title_bar_hide_delay,
+            || old.window.title_bar_hide_delay != new.window.title_bar_hide_delay
+            || old.window.title_bar_animation != new.window.title_bar_animation,
         frame: old.window.title_bar != new.window.title_bar,
         keys: old.shortcuts != new.shortcuts,
         shell: old.shell != new.shell || old.profiles != new.profiles,

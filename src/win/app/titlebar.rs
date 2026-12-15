@@ -4,13 +4,14 @@
 use super::*;
 use crate::config::TitleBarMode;
 use crate::menu::{self, Choice, Entry};
-use crate::titlebar::{self, BarColors, Button as BarButton, ButtonSpan, Reveal, Spot};
+use crate::titlebar::{self, BarColors, Button as BarButton, ButtonSpan, Reveal, Spot, Zones};
 use windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
-const TITLE_TICK: u32 = 30;
 const RESIZE_BORDER: f32 = 5.0;
 const EDGE: f32 = 6.0;
+const NEAR: f32 = 10.0;
+const PACE_STALE_MS: u64 = 50;
 const BAR_HEIGHT: f32 = 32.0;
 const ICON_SIZE: f32 = 10.0;
 
@@ -44,7 +45,12 @@ pub(super) fn frameless() -> bool {
 
 pub(super) struct TitleBar {
     reveal: Reveal,
-    timer: bool,
+    timer: Option<u32>,
+    was_moving: bool,
+    pacing: bool,
+    pacer: Option<Pacer>,
+    pacer_failed: bool,
+    paced_at: u64,
     hover: Option<BarButton>,
     pressed: Option<BarButton>,
     spans: Vec<ButtonSpan>,
@@ -52,9 +58,19 @@ pub(super) struct TitleBar {
 
 impl TitleBar {
     pub(super) fn new(cfg: &Config) -> TitleBar {
+        let w = &cfg.window;
         TitleBar {
-            reveal: Reveal::new(cfg.window.title_bar_delay, cfg.window.title_bar_hide_delay),
-            timer: false,
+            reveal: Reveal::new(
+                w.title_bar_delay,
+                w.title_bar_hide_delay,
+                w.title_bar_animation,
+            ),
+            timer: None,
+            was_moving: false,
+            pacing: false,
+            pacer: None,
+            pacer_failed: false,
+            paced_at: 0,
             hover: None,
             pressed: None,
             spans: Vec::new(),
@@ -65,8 +81,26 @@ impl TitleBar {
         self.reveal.visible()
     }
 
-    pub(super) fn set_delays(&mut self, show_after_ms: u32, hide_after_ms: u32) {
-        self.reveal.set_delays(show_after_ms, hide_after_ms);
+    pub(super) fn set_timing(&mut self, w: &config::WindowSettings) {
+        self.reveal.set_timing(
+            w.title_bar_delay,
+            w.title_bar_hide_delay,
+            w.title_bar_animation,
+        );
+    }
+
+    fn pace(&mut self, on: bool, shared: &Arc<Shared>) {
+        if on == self.pacing {
+            return;
+        }
+        self.pacing = on;
+        if on && self.pacer.is_none() && !self.pacer_failed {
+            self.pacer = Pacer::start(Arc::clone(shared));
+            self.pacer_failed = self.pacer.is_none();
+        }
+        if let Some(pacer) = &self.pacer {
+            pacer.set(on);
+        }
     }
 }
 
@@ -103,7 +137,7 @@ pub(super) fn calc_size(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
 }
 
 impl App {
-    fn now_ms(&self) -> u64 {
+    pub(super) fn now_ms(&self) -> u64 {
         self.shared.start.elapsed().as_millis() as u64
     }
 
@@ -135,57 +169,104 @@ impl App {
         (cols.max(1), w - cols.max(1) * cw)
     }
 
-    pub(super) fn title_visible(&self) -> bool {
-        self.title.visible()
+    pub(super) fn title_drawn(&self) -> bool {
+        self.title.reveal.drawn(self.now_ms())
     }
 
-    fn spot(&self, x: i32, y: i32) -> Spot {
-        let (w, _) = client_size(self.hwnd);
-        if x < 0 || x >= w || y < 0 {
-            Spot::Away
-        } else if self.title.visible() && y < self.bar_px() {
-            Spot::Bar
-        } else if y < self.edge_px() {
-            Spot::Edge
-        } else {
-            Spot::Away
-        }
+    pub(super) fn title_shift(&self) -> i32 {
+        titlebar::offset(self.title.reveal.shown(self.now_ms()), self.bar_px())
+    }
+
+    fn spot(&self, x: i32, y: i32, now: u64) -> Spot {
+        let (width, _) = client_size(self.hwnd);
+        let bar = self.bar_px();
+        let zones = Zones {
+            width,
+            bar,
+            edge: self.edge_px(),
+            near: self.renderer.fonts.scale(NEAR).max(1),
+        };
+        let drawn = (bar as f32 * self.title.reveal.shown(now)).ceil() as i32;
+        titlebar::spot(&zones, self.title.visible(), drawn, x, y)
     }
 
     pub(super) fn title_update(&mut self, pos: Option<(i32, i32)>) {
+        self.title_step(pos, false);
+    }
+
+    fn title_step(&mut self, pos: Option<(i32, i32)>, paced: bool) {
         if !frameless() || MENU_OPEN.load(SeqCst) {
             return;
         }
-        let at = pos.map_or(Spot::Away, |(x, y)| self.spot(x, y));
-        let held = self.pointer.holding() || self.drag.is_some();
         let now = self.now_ms();
+        let at = pos.map_or(Spot::Away, |(x, y)| self.spot(x, y, now));
+        let held = self.pointer.holding() || self.drag.is_some();
         if self.title.reveal.update(now, at, held) {
             self.title.hover = None;
             self.layers.dirty = true;
             self.redraw_now();
         }
-        let idle = self.title.reveal.idle();
-        if !idle && !self.title.timer {
-            self.title.timer = true;
-            unsafe { SetTimer(self.hwnd, TIMER_TITLE, TITLE_TICK, None) };
-        } else if idle && self.title.timer {
-            self.title.timer = false;
-            unsafe { KillTimer(self.hwnd, TIMER_TITLE) };
-        }
+        self.title_animate(now, paced);
+        self.title_schedule(now);
     }
 
-    pub(super) fn on_title_timer(&mut self) {
+    fn title_animate(&mut self, now: u64, paced: bool) {
+        let moving = self.title.reveal.moving(now);
+        let settled = self.title.was_moving && !moving;
+        if settled && !self.title.visible() {
+            self.layers.dirty = true;
+        }
+        let stale = now.saturating_sub(self.title.paced_at) > PACE_STALE_MS;
+        if settled || (moving && (paced || self.title.pacer.is_none() || stale)) {
+            self.redraw_now();
+        }
+        self.title.was_moving = moving;
+        self.title.pace(moving, &self.shared);
+    }
+
+    fn title_schedule(&mut self, now: u64) {
+        let want = self.title.reveal.poll_ms(now);
+        if want == self.title.timer {
+            return;
+        }
+        unsafe {
+            match want {
+                Some(ms) => {
+                    SetTimer(self.hwnd, TIMER_TITLE, ms, None);
+                }
+                None => {
+                    KillTimer(self.hwnd, TIMER_TITLE);
+                }
+            }
+        }
+        self.title.timer = want;
+    }
+
+    fn cursor_in_window(&self) -> Option<(i32, i32)> {
         let mut pt = POINT { x: 0, y: 0 };
         unsafe {
             GetCursorPos(&mut pt);
             let ours = WindowFromPoint(pt) == self.hwnd;
             ScreenToClient(self.hwnd, &mut pt);
-            self.title_update(ours.then_some((pt.x, pt.y)));
+            ours.then_some((pt.x, pt.y))
         }
+    }
+
+    pub(super) fn on_title_timer(&mut self) {
+        let pos = self.cursor_in_window();
+        self.title_step(pos, false);
+    }
+
+    pub(super) fn on_pace(&mut self) {
+        self.title.paced_at = self.now_ms();
+        let pos = self.cursor_in_window();
+        self.title_step(pos, true);
     }
 
     pub(super) fn title_hide_now(&mut self) {
         self.title.reveal.hide();
+        self.title.was_moving = false;
+        self.title.pace(false, &self.shared);
         self.title.hover = None;
         self.layers.dirty = true;
     }
@@ -287,7 +368,9 @@ impl App {
 
     pub(super) fn build_title_layer(&mut self) {
         self.layers.title = None;
-        if !self.title.visible() {
+        self.layers.title_fills.clear();
+        self.layers.title_top.clear();
+        if !self.title_drawn() {
             self.title.spans.clear();
             return;
         }
@@ -313,7 +396,7 @@ impl App {
         let (w, _) = client_size(self.hwnd);
         let height = self.bar_px();
         let cw = self.renderer.fonts.cell_w;
-        self.layers.fills.push(Fill {
+        self.layers.title_fills.push(Fill {
             rect: [0, 0, w, height],
             color: colors.bar,
         });
@@ -323,7 +406,7 @@ impl App {
             } else {
                 colors.hover
             };
-            self.layers.fills.push(Fill {
+            self.layers.title_fills.push(Fill {
                 rect: [left + span.x0 * cw, 0, (span.x1 - span.x0) * cw, height],
                 color,
             });
@@ -336,7 +419,7 @@ impl App {
             let area = [left + span.x0 * cw, 0, (span.x1 - span.x0) * cw, height];
             let lit = span.button == BarButton::Close && self.title.hover == Some(BarButton::Close);
             let color = if lit { colors.close_text } else { colors.text };
-            self.layers.top.extend(titlebar::icon(
+            self.layers.title_top.extend(titlebar::icon(
                 span.button,
                 maximized,
                 area,
@@ -444,8 +527,7 @@ impl App {
         self.cfg.window.title_bar = mode;
         set_frameless(mode == TitleBarMode::Hover);
         self.title_hide_now();
-        if self.title.timer {
-            self.title.timer = false;
+        if self.title.timer.take().is_some() {
             unsafe { KillTimer(self.hwnd, TIMER_TITLE) };
         }
         unsafe { PostMessageW(self.hwnd, WM_APP_FRAME, 0, 0) };

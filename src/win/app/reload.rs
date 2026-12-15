@@ -164,10 +164,7 @@ impl App {
                     4,
                 );
             }
-            self.title.set_delays(
-                self.cfg.window.title_bar_delay,
-                self.cfg.window.title_bar_hide_delay,
-            );
+            self.title.set_timing(&self.cfg.window);
         }
 
         if ch.frame {

@@ -235,13 +235,16 @@ The hidden title bar, like the top bar of the Zen browser.
 
 With `title_bar = "hover"` the window has no title bar. When the pointer
 rests at the top edge for a moment, a thin bar with the title and the
-window buttons appears over the first row; when the pointer leaves, it
-goes away again after a short wait.
+window buttons slides in over the first row; when the pointer leaves, it
+slides away again after a short wait.
 
 This file is the part that doesn't need Windows: when the bar shows or
-hides ([`Reveal`]), what it looks like ([`bar`]) and what is in its
-right-click menu ([`crate::menu`]). The window itself (hit testing,
-dragging, the pop-up menu) is in `win/app/titlebar.rs`.
+hides and how far it has slid ([`Reveal`], a critically damped spring that
+is evaluated from the clock), what the pointer is on ([`spot`]), what the
+bar looks like ([`bar`]) and what is in its right-click menu
+([`crate::menu`]). The window itself (hit testing, dragging, the pop-up
+menu, the display-timed ticks of `win/app/pacer.rs`) is in
+`win/app/titlebar.rs`. [The title bar](title-bar.md) explains the timing.
 
 ## `src/trail.rs`
 

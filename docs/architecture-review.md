@@ -14,7 +14,7 @@ order. Nothing here was measured on a real Windows PC: the speed numbers from
 | alacritty_terminal is a ceiling | **Half true** | No kitty graphics and no sixel: true. Kitty keyboard protocol: the library has it (mode stack, off by default); mittens does not turn it on and `keys.rs` does not write the CSI-u form, so the missing piece is in mittens. "Slow byte parser": outdated, vte 0.15 skips plain text with a SIMD search (`memchr`) and validates UTF-8 in bulk; only escape sequences go through the state machine. |
 | portable-pty hides ConPTY; load a bundled `conpty.dll` first | **False, already done** | The vendored copy (`vendor/portable-pty/src/win/psuedocon.rs`) already looks for `conpty.dll` + `OpenConsole.exe` next to the exe and in `%LOCALAPPDATA%\mittens\conpty` (full paths only), and falls back to the one in kernel32. It creates the console with flags `0`, like Alacritty. `scripts/get-conpty.ps1` and the installer task fetch Microsoft's build. |
 | The tab bar and dividers are tied to the text grid | **Was true, now mostly fixed** | Batch 6 draws dividers and the title bar as pixel rectangles (`Scene.fills`). Only the tab bar is still a hidden text terminal. |
-| A frameless window is hard (NCCALCSIZE, NCHITTEST, DPI, Snap Layouts) | **Mostly handled** | `WM_NCCALCSIZE`, `WM_NCHITTEST` (resize edges, caption) and `WM_DPICHANGED` are done in `win/app/proc.rs` and `win/app/titlebar.rs`. Missing: Snap Layouts, which needs `HTMAXBUTTON` over the maximize button. |
+| A frameless window is hard (NCCALCSIZE, NCHITTEST, DPI, Snap Layouts) | **Handled, Snap Layouts untried on Windows 11** | `WM_NCCALCSIZE`, `WM_NCHITTEST` (resize edges, caption) and `WM_DPICHANGED` are done in `win/app/proc.rs` and `win/app/titlebar.rs`. Snap Layouts (`HTMAXBUTTON` over the maximize button) is written; the flyout itself still has to be tried on a real Windows 11 PC. |
 
 ## What the critique's "recommended path" is worth
 
@@ -51,9 +51,11 @@ Sizes: S = a day or less, M = a few days, L = a week or more.
    ConPTY treats `CSI u` coming in for programs running through it (WSL, MSYS2):
    published tests disagree, and it needs one try on a real PC. See
    [The kitty keyboard protocol](kitty-keyboard.md).
-4. **Snap Layouts (S to M).** Return `HTMAXBUTTON` over the maximize button; the
-   price is that hover and press on that button then arrive as non-client
-   messages and need handling.
+4. **Snap Layouts (S to M). Done, to be tried on Windows 11.** `HTMAXBUTTON` is
+   returned over the maximize button; the price was that hover and press on that
+   button then arrive as non-client messages, which `win/app/titlebar.rs` and
+   `win/app/proc.rs` now handle. Wine checks the messages
+   (`titlebar-maximize`), not the flyout. See [The title bar](title-bar.md).
 5. **DirectWrite color emoji (M, roadmap M1.5b),** then **opt-in ligatures by
    shaping runs of cells (L).** Measure startup and frame time before and after.
 6. **Kitty graphics (L),** then sixel. mittens owns the read loop in

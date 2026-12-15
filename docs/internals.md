@@ -320,7 +320,9 @@ the Windows part:
   minimizes with the usual animation), but `WM_NCCALCSIZE` says the client
   area is the whole window. Then `WM_NCHITTEST` gives back what the frame
   would have done: resize borders, and the bar as the part you drag the
-  window by.
+  window by. Over the maximize button it answers `HTMAXBUTTON`, so Windows 11
+  shows its snap layouts there; that button's mouse messages are then
+  non-client ones, handled in `proc.rs` (see [The title bar](title-bar.md)).
 - **The bar** is drawn like the tab bar: a one-row hidden terminal drawn
   over the first row of the window, so it's the same font and the same code.
 - **The menu** is a normal Windows pop-up menu. It's shown outside of the

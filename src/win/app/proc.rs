@@ -143,12 +143,31 @@ pub(super) unsafe extern "system" fn wndproc(
             }
             WM_NCMOUSEMOVE if titlebar::frameless() => {
                 let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
-                with_app(|a| a.on_nc_move(x, y));
+                with_app(|a| a.on_nc_move(wp as u32, x, y));
             }
-            WM_NCRBUTTONDOWN if titlebar::frameless() && wp == HTCAPTION as usize => {
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK
+                if titlebar::frameless() && wp == HTMAXBUTTON as usize =>
+            {
+                with_app(|a| a.nc_button_down());
                 return 0;
             }
-            WM_NCRBUTTONUP if titlebar::frameless() && wp == HTCAPTION as usize => {
+            WM_NCLBUTTONUP if titlebar::frameless() => {
+                let on_maximize = wp == HTMAXBUTTON as usize;
+                with_app(|a| a.nc_button_up(on_maximize));
+                if on_maximize {
+                    return 0;
+                }
+            }
+            WM_NCRBUTTONDOWN
+                if titlebar::frameless()
+                    && (wp == HTCAPTION as usize || wp == HTMAXBUTTON as usize) =>
+            {
+                return 0;
+            }
+            WM_NCRBUTTONUP
+                if titlebar::frameless()
+                    && (wp == HTCAPTION as usize || wp == HTMAXBUTTON as usize) =>
+            {
                 let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
                 titlebar::pop_up(hwnd, x, y);
                 return 0;

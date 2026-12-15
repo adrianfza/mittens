@@ -111,6 +111,7 @@ impl App {
 
     pub(super) fn on_button_down(&mut self, button: Button, x: i32, y: i32) -> Down {
         self.pointer.pos = (x, y);
+        self.title_forget_press();
         let (cx, cy) = self.cell_at(x, y);
 
         if self.on_title_bar(x, y) {
@@ -287,8 +288,7 @@ impl App {
 
     pub(super) fn on_mouse_move(&mut self, x: i32, y: i32) {
         self.pointer.pos = (x, y);
-        self.title_update(Some((x, y)));
-        self.title_hover(x, y);
+        self.on_client_move(x, y);
         if self.on_title_bar(x, y) && !self.pointer.holding() && self.drag.is_none() {
             return;
         }

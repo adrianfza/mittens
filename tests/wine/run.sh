@@ -142,6 +142,31 @@ for renderer in gdi gpu; do
     fi
   fi
 
+  # The maximize button answers the hit test with HTMAXBUTTON (Windows 11 then
+  # shows its Snap Layouts flyout over it). The window gets the button's
+  # clicks as non-client messages and has to turn them into SC_MAXIMIZE.
+  # Wine's message trace shows that chain.
+  name=$(n titlebar-maximize)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    WINEDEBUG=+message CONFIG=$ROOT/tests/wine/titlebar.toml scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      xdotool mousemove --window "$WID" 400 2; sleep 1.0
+      xdotool mousemove --window "$WID" 1022 10; sleep 0.6;        shot "$name-hover"
+      xdotool click 1; sleep 1.2
+      mittens_stop
+      check "$name-hover"
+      for step in 'WM_NCHITTEST returned 00000009' \
+                  'WM_NCLBUTTONDOWN dispatched +wp=00000009' \
+                  'WM_NCLBUTTONDOWN returned 00000000' \
+                  'WM_NCLBUTTONUP returned 00000000' \
+                  'WM_SYSCOMMAND dispatched +wp=0000f030' \
+                  'WM_SIZE sent from self wp=00000002'; do
+        if grep -Eq "$step" "$OUT/$name.log"; then echo "ok       $name: $step"
+        else echo "FAILED   $name: no '$step' in the message trace"; FAILED=1; fi
+      done
+    fi
+  fi
+
   # The bar slides in and out over a few frames instead of appearing at once.
   name=$(n titlebar-slide)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then

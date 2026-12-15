@@ -39,6 +39,13 @@ So that it isn't annoying:
   one under the pointer lights up, close in red. The bar is 32 pixels tall (at
   100% scale) and each button is as tall as the bar, like in Windows. Their
   pictures are drawn as lines, so they sit exactly in the middle of the button.
+- **Snap layouts (Windows 11).** Rest the pointer on the maximize button for a
+  moment and Windows shows its snap layouts; pick a place and the window
+  goes there. The bar stays while you choose. It is Windows' own flyout, not
+  drawn by mittens, and it only appears while the bar is up. If it never shows,
+  check *Settings, System, Multitasking, Snap windows, Show snap layouts when I
+  hover over a window's maximize button*. `Win+Z` opens the same layouts from
+  the keyboard. Clicking the button still maximizes and restores.
 - The edges of the window resize it, as usual, even though there is no frame
   to see.
 - **Right click** the bar for the menu.
@@ -144,6 +151,18 @@ spring here is a standard critically damped one, chosen by eye.
   answers for the frame: borders resize, the bar moves the window. The menu is
   a normal Windows pop-up menu, shown while the app is *not* borrowed (its
   message loop would otherwise find the app busy).
+- Snap layouts: over the maximize button (only while the bar is up) `WM_NCHITTEST`
+  answers `HTMAXBUTTON`, which is what makes Windows 11 show its flyout. From then
+  on the mouse over that button arrives as non-client messages: `WM_NCMOUSEMOVE`
+  lights the button up, `WM_NCLBUTTONDOWN` (and `WM_NCLBUTTONDBLCLK`) is taken
+  and remembered as a press, `WM_NCLBUTTONUP` turns it into `SC_MAXIMIZE` or
+  `SC_RESTORE` through the same `click()` the other buttons use. Right click on
+  it opens the menu like on the rest of the bar. Minimize and close stay
+  ordinary client area. The flyout is a window of its own, so while the pointer
+  is in it the window under the pointer is not ours; `bar_pointer()` counts a
+  pointer that went from the maximize button into the flyout, and is still inside
+  the frame of the window, as still on that button, so the bar does not slide
+  away under the flyout.
 - The bar is an *overlay* in the scene: drawn after everything else, so the
   text of the first line can't show through (the GPU renderer draws all
   backgrounds before all text, so a plain pane on top wasn't enough).
@@ -153,6 +172,9 @@ nothing, resting shows the bar, the close button lights up, the menu opens,
 the bar goes away, and that picking menu entries saves the config.
 `titlebar-slide` films the top of the window at 60 frames a second (needs
 `ffmpeg`) and checks that the bar grows and shrinks over several frames,
-evenly and without a jump. They run
+evenly and without a jump. `titlebar-maximize` lights the maximize button and
+clicks it, then reads Wine's message trace: the hit test answered `HTMAXBUTTON`,
+the press and release arrived as non-client messages and became `SC_MAXIMIZE`,
+and the window got `SIZE_MAXIMIZED`. They run
 under Wine, which has no window manager, so snapping and the Windows 11
-snap-layout flyout were not tried there.
+snap-layout flyout itself were not tried there: that needs a real Windows 11 PC.

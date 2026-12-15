@@ -4,7 +4,9 @@
 use super::*;
 use crate::config::TitleBarMode;
 use crate::menu::{self, Choice, Entry};
-use crate::titlebar::{self, BarColors, Button as BarButton, ButtonSpan, Reveal, Spot, Zones};
+use crate::titlebar::{
+    self, BarColors, BarMetrics, Button as BarButton, ButtonSpan, Reveal, Spot, SysCommand, Zones,
+};
 use windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
@@ -53,6 +55,7 @@ pub(super) struct TitleBar {
     paced_at: u64,
     hover: Option<BarButton>,
     pressed: Option<BarButton>,
+    snap: Option<(i32, i32)>,
     spans: Vec<ButtonSpan>,
 }
 
@@ -73,6 +76,7 @@ impl TitleBar {
             paced_at: 0,
             hover: None,
             pressed: None,
+            snap: None,
             spans: Vec::new(),
         }
     }
@@ -203,6 +207,7 @@ impl App {
         let held = self.pointer.holding() || self.drag.is_some();
         if self.title.reveal.update(now, at, held) {
             self.title.hover = None;
+            self.title.snap = None;
             self.layers.dirty = true;
             self.redraw_now();
         }
@@ -242,14 +247,24 @@ impl App {
         self.title.timer = want;
     }
 
-    fn cursor_in_window(&self) -> Option<(i32, i32)> {
+    fn cursor_in_window(&mut self) -> Option<(i32, i32)> {
         let mut pt = POINT { x: 0, y: 0 };
-        unsafe {
+        let mut frame = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        let (over_window, inside_frame) = unsafe {
             GetCursorPos(&mut pt);
-            let ours = WindowFromPoint(pt) == self.hwnd;
-            ScreenToClient(self.hwnd, &mut pt);
-            ours.then_some((pt.x, pt.y))
+            GetWindowRect(self.hwnd, &mut frame);
+            (WindowFromPoint(pt) == self.hwnd, PtInRect(&frame, pt) != 0)
+        };
+        if !inside_frame {
+            self.title.snap = None;
         }
+        unsafe { ScreenToClient(self.hwnd, &mut pt) };
+        titlebar::bar_pointer(over_window, inside_frame, self.title.snap, (pt.x, pt.y))
     }
 
     pub(super) fn on_title_timer(&mut self) {
@@ -268,16 +283,18 @@ impl App {
         self.title.was_moving = false;
         self.title.pace(false, &self.shared);
         self.title.hover = None;
+        self.title.snap = None;
         self.layers.dirty = true;
     }
 
     fn bar_button_at(&self, x: i32, y: i32) -> Option<BarButton> {
-        if !self.title.visible() || y < 0 || y >= self.bar_px() {
-            return None;
-        }
         let (_, left) = self.bar_cells();
-        let cw = self.renderer.fonts.cell_w.max(1);
-        titlebar::button_at(&self.title.spans, (x - left).div_euclid(cw))
+        let metrics = BarMetrics {
+            height: self.bar_px(),
+            cell_w: self.renderer.fonts.cell_w,
+            left,
+        };
+        titlebar::button_under(&self.title.spans, &metrics, self.title.visible(), x, y)
     }
 
     pub(super) fn on_title_bar(&self, x: i32, y: i32) -> bool {
@@ -300,20 +317,37 @@ impl App {
     }
 
     pub(super) fn title_button_up(&mut self, x: i32, y: i32) -> bool {
+        let under = self.bar_button_at(x, y);
+        self.title_release(under)
+    }
+
+    fn title_release(&mut self, under: Option<BarButton>) -> bool {
         let Some(pressed) = self.title.pressed.take() else {
             return false;
         };
-        if self.bar_button_at(x, y) == Some(pressed) {
-            let maximized = unsafe { IsZoomed(self.hwnd) } != 0;
-            let command = match pressed {
-                BarButton::Minimize => SC_MINIMIZE,
-                BarButton::Maximize if maximized => SC_RESTORE,
-                BarButton::Maximize => SC_MAXIMIZE,
-                BarButton::Close => SC_CLOSE,
+        let maximized = unsafe { IsZoomed(self.hwnd) } != 0;
+        if let Some(command) = titlebar::click(pressed, under, maximized) {
+            let sys = match command {
+                SysCommand::Minimize => SC_MINIMIZE,
+                SysCommand::Maximize => SC_MAXIMIZE,
+                SysCommand::Restore => SC_RESTORE,
+                SysCommand::Close => SC_CLOSE,
             };
-            unsafe { PostMessageW(self.hwnd, WM_SYSCOMMAND, command as usize, 0) };
+            unsafe { PostMessageW(self.hwnd, WM_SYSCOMMAND, sys as usize, 0) };
         }
         true
+    }
+
+    pub(super) fn title_forget_press(&mut self) {
+        self.title.pressed = None;
+    }
+
+    pub(super) fn nc_button_down(&mut self) {
+        self.title.pressed = Some(BarButton::Maximize);
+    }
+
+    pub(super) fn nc_button_up(&mut self, on_maximize: bool) {
+        self.title_release(on_maximize.then_some(BarButton::Maximize));
     }
 
     pub(super) fn title_capture_lost(&mut self) {
@@ -353,17 +387,26 @@ impl App {
                 return hit as LRESULT;
             }
         }
-        if self.on_title_bar(pt.x, pt.y) && self.bar_button_at(pt.x, pt.y).is_none() {
-            return HTCAPTION as LRESULT;
+        match self.bar_button_at(pt.x, pt.y) {
+            Some(BarButton::Maximize) => HTMAXBUTTON as LRESULT,
+            Some(_) => HTCLIENT as LRESULT,
+            None if self.on_title_bar(pt.x, pt.y) => HTCAPTION as LRESULT,
+            None => HTCLIENT as LRESULT,
         }
-        HTCLIENT as LRESULT
     }
 
-    pub(super) fn on_nc_move(&mut self, sx: i32, sy: i32) {
+    pub(super) fn on_nc_move(&mut self, hit: u32, sx: i32, sy: i32) {
         let mut pt = POINT { x: sx, y: sy };
         unsafe { ScreenToClient(self.hwnd, &mut pt) };
         self.title_update(Some((pt.x, pt.y)));
         self.title_hover(pt.x, pt.y);
+        self.title.snap = (hit == HTMAXBUTTON).then_some((pt.x, pt.y));
+    }
+
+    pub(super) fn on_client_move(&mut self, x: i32, y: i32) {
+        self.title.snap = None;
+        self.title_update(Some((x, y)));
+        self.title_hover(x, y);
     }
 
     pub(super) fn build_title_layer(&mut self) {

@@ -344,12 +344,27 @@ mod tests {
     fn title_bar_options() {
         let w = Config::default().window;
         assert_eq!(w.title_bar, TitleBarMode::Hover);
-        assert_eq!((w.title_bar_delay, w.title_bar_hide_delay), (350, 600));
+        assert_eq!(
+            (
+                w.title_bar_delay,
+                w.title_bar_hide_delay,
+                w.title_bar_animation
+            ),
+            (100, 250, 160)
+        );
         let c = parse("title_bar = \"native\"\ntitle_bar_delay = 0").unwrap();
         assert_eq!(c.window.title_bar, TitleBarMode::Native);
         assert_eq!(c.window.title_bar_delay, 0);
         assert!(parse("title_bar = \"gone\"").is_err());
         assert!(parse("title_bar_delay = 99999").is_err());
+        assert_eq!(
+            parse("title_bar_animation = 0")
+                .unwrap()
+                .window
+                .title_bar_animation,
+            0
+        );
+        assert!(parse("title_bar_animation = 2001").is_err());
     }
 
     #[test]

@@ -28,6 +28,17 @@ pub struct Metrics {
     pub thickness: i32,
 }
 
+/// The same fills, `dy` pixels lower (higher when negative).
+pub fn shifted(fills: &[Fill], dy: i32) -> Vec<Fill> {
+    fills
+        .iter()
+        .map(|f| Fill {
+            rect: [f.rect[0], f.rect[1] + dy, f.rect[2], f.rect[3]],
+            color: f.color,
+        })
+        .collect()
+}
+
 pub fn divider_fills(
     area: Rect,
     dividers: &[Divider],

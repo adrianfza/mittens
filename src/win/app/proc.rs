@@ -78,6 +78,11 @@ pub(super) unsafe extern "system" fn wndproc(
                 with_app(|a| a.on_title_timer());
                 return 0;
             }
+            WM_APP_PACE => {
+                pacer::tick_taken();
+                with_app(|a| a.on_pace());
+                return 0;
+            }
             WM_TIMER if wp == TIMER_TRAIL => {
                 with_app(|a| a.redraw_now());
                 return 0;

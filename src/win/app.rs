@@ -2,6 +2,7 @@
 
 mod input;
 mod output;
+mod pacer;
 mod paint;
 mod pointer;
 mod proc;
@@ -13,6 +14,7 @@ mod system;
 mod tabs;
 
 use self::input::current_mods;
+use self::pacer::Pacer;
 use self::pointer::{Down, Pointer};
 use self::proc::wndproc;
 use self::reload::{RELOAD_TICK, Reload};
@@ -75,6 +77,7 @@ const WM_APP_EXIT: u32 = WM_APP + 2;
 const WM_APP_GPU: u32 = WM_APP + 3;
 const WM_APP_FRAME: u32 = WM_APP + 4;
 const WM_APP_MENU: u32 = WM_APP + 5;
+const WM_APP_PACE: u32 = WM_APP + 6;
 const TIMER_SYNC: usize = 1;
 const TIMER_REPAINT: usize = 2;
 const TIMER_FRAME: usize = 3;
@@ -156,7 +159,8 @@ impl Shared {
 
 struct Layers {
     fills: Vec<Fill>,
-    top: Vec<Fill>,
+    title_fills: Vec<Fill>,
+    title_top: Vec<Fill>,
     bar: Option<Terminal>,
     title: Option<Terminal>,
     spans: Vec<Span>,
@@ -171,6 +175,7 @@ struct Geom {
     bar: bool,
     title: Option<i32>,
     title_top: i32,
+    title_shift: i32,
     window: (i32, i32),
 }
 
@@ -302,8 +307,9 @@ impl App {
             cell_h: f.cell_h,
             area: self.area(),
             bar: self.bar_for(self.session.tabs.len()),
-            title: self.title_visible().then(|| self.bar_cells().1),
+            title: self.title_drawn().then(|| self.bar_cells().1),
             title_top: self.bar_top(),
+            title_shift: self.title_shift(),
             window: client_size(self.hwnd),
         }
     }

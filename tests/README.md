@@ -6,7 +6,7 @@ the unit tests, which sit next to the code they test (`src/*.rs`, at the bottom)
 | What | Run | Needs |
 |---|---|---|
 | Unit + integration tests | `cargo test` | any OS, runs in about a second |
-| Screenshot tests under Wine | `tests/wine/run.sh` | Linux with Wine, Xvfb, xdotool, ImageMagick, Pillow |
+| Screenshot tests under Wine | `tests/wine/run.sh` | Linux with Wine, Xvfb, xdotool, ImageMagick, Pillow (and `ffmpeg` for the slide test) |
 | Smoke test on real Windows | `powershell -File tests\windows\smoke.ps1` | Windows, the Rust toolchain |
 
 ## `cargo test`
@@ -79,7 +79,8 @@ Every scenario runs for both renderers (`-gdi`, `-gpu`). The groups: `session`, 
 and letter spacing), `select` (drag, click, double and triple click: mouse
 selection), `titlebar` and `titlebar-menu` (the hidden title bar and its menu),
 `titlebar-profiles` (the menu when the config has `[[profiles]]`), `titlebar-toggle` (Ctrl+Shift+B
-switches the title bar and saves it), `padding` and `padding-split` (the margin around a program
+switches the title bar and saves it), `titlebar-slide` (films the window at 60 frames a second and
+checks the bar slides in and out over several frames; needs `ffmpeg`, skipped without it), `padding` and `padding-split` (the margin around a program
 that paints its own background), `reload` (below) and `trail`.
 
 The window is made with `title_bar = "native"` in `tests/wine/config.toml` so every picture has

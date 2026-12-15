@@ -44,7 +44,9 @@ in front of `scenario` to use another config.
 
 Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
 `tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
-`titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one), `padding`
+`titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one),
+`titlebar-slide` (the bar slides in and out over several frames; films the window,
+so it needs `ffmpeg` and is skipped without it), `padding`
 (a program that paints every cell: the margin must match), `padding-split`, `trail`.
 
 The references were made with Wine's fonts, so they only match on a similar

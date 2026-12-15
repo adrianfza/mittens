@@ -60,9 +60,11 @@ dark_title_bar = true
 title_bar = "hover"
 # Milliseconds the pointer has to rest at the top edge before the bar slides in,
 # so moving past the edge doesn't open it.
-title_bar_delay = 350
-# Milliseconds after the pointer leaves the bar before it hides again.
-title_bar_hide_delay = 600
+title_bar_delay = 100
+# Milliseconds after the pointer leaves the bar before it slides away again.
+title_bar_hide_delay = 250
+# Milliseconds the bar takes to slide in or out; 0 shows and hides it at once.
+title_bar_animation = 160
 
 # The tab bar at the top: "auto" shows it when there are two or more tabs.
 # "always" or "never" to force it.

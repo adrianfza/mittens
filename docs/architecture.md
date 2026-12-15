@@ -24,7 +24,7 @@ src/
   theme.rs      the color palette and color resolution
   trail.rs      the cursor trail: the maths (the renderers draw rectangles)
   chrome.rs     the lines between panes and the tab bar, drawn as text
-  titlebar.rs   when the hidden title bar shows, and how it looks
+  titlebar.rs   when the hidden title bar shows, how far it has slid, and how it looks
   menu.rs       the entries of the title bar menu, and what each one saves
   boxdraw.rs    pixel-exact box drawing, blocks, braille, powerline
   cmap.rs       reads which characters a font has (TrueType cmap)
@@ -41,6 +41,7 @@ src/
   win/app/system.rs     window size and title, clipboard, screenshot
   win/app/pointer.rs    the mouse: selection, reports, divider drags, right click, wheel
   win/app/titlebar.rs   the frameless window, the bar, the pop-up menu
+  win/app/pacer.rs      a thread that ticks once per display frame while the bar slides
   win/app/reload.rs     live config reload: look at the file, apply what changed
   win/tabs.rs           aliases that fix `session` to the real ConPTY type
   win/pty.rs            ConPTY (via portable-pty): runs the shell

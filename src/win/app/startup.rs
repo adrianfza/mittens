@@ -306,7 +306,8 @@ pub fn run() {
         replay,
         layers: Layers {
             fills: Vec::new(),
-            top: Vec::new(),
+            title_fills: Vec::new(),
+            title_top: Vec::new(),
             bar: None,
             title: None,
             spans: Vec::new(),

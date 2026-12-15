@@ -1,6 +1,7 @@
 //! Drawing a frame: layers, the scene, and the GPU hand-over.
 
 use super::*;
+use std::borrow::Cow;
 
 fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
     let content = view.term.renderable_content();
@@ -33,16 +34,41 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
     })
 }
 
+fn with_title<'a>(base: &'a [Fill], title: &'a [Fill], drawn: bool, shift: i32) -> Cow<'a, [Fill]> {
+    if !drawn || title.is_empty() {
+        return Cow::Borrowed(base);
+    }
+    if base.is_empty() && shift == 0 {
+        return Cow::Borrowed(title);
+    }
+    let mut all = base.to_vec();
+    all.extend(chrome::shifted(title, shift));
+    Cow::Owned(all)
+}
+
+struct Lifted<'a> {
+    fills: Cow<'a, [Fill]>,
+    top: Cow<'a, [Fill]>,
+}
+
+fn lift_title<'a>(layers: &'a Layers, g: &Geom) -> Lifted<'a> {
+    let drawn = g.title.is_some();
+    Lifted {
+        fills: with_title(&layers.fills, &layers.title_fills, drawn, g.title_shift),
+        top: with_title(&[], &layers.title_top, drawn, g.title_shift),
+    }
+}
+
 fn build_scene<'a>(
-    tabs: &'a [Tab],
-    current: usize,
+    session: &'a Session,
     layers: &'a Layers,
+    lifted: &'a Lifted<'a>,
     theme: &Theme,
     g: &Geom,
     window_focused: bool,
     dim: f32,
 ) -> Scene<'a> {
-    let tab = &tabs[current];
+    let tab = &session.tabs[session.current];
     let visible = tab.visible(g.area);
     let several = visible.len() > 1;
     let at = |x: i32, y: i32| (g.pad + x * g.cell_w, g.pad + y * g.cell_h);
@@ -87,7 +113,7 @@ fn build_scene<'a>(
     if let (Some(x), Some(t)) = (g.title, &layers.title) {
         overlays.push(PaneView {
             term: &t.term,
-            origin: (x, g.title_top),
+            origin: (x, g.title_top + g.title_shift),
             bounds: None,
             focused: false,
             dim: 0.0,
@@ -102,8 +128,8 @@ fn build_scene<'a>(
     Scene {
         bg,
         panes,
-        fills: &layers.fills,
-        top: &layers.top,
+        fills: &lifted.fills,
+        top: &lifted.top,
         overlays,
         trail: None,
     }
@@ -136,10 +162,11 @@ impl App {
             self.rebuild_layers();
         }
         let geom = self.geom();
+        let lifted = lift_title(&self.layers, &geom);
         let mut scene = build_scene(
-            &self.session.tabs,
-            self.session.current,
+            &self.session,
             &self.layers,
+            &lifted,
             &self.theme,
             &geom,
             self.focused,
@@ -215,7 +242,6 @@ impl App {
         let tab = &self.session.tabs[self.session.current];
 
         self.layers.fills.clear();
-        self.layers.top.clear();
         if tab.zoomed.is_none() && tab.layout.len() > 1 {
             let active = tab
                 .layout

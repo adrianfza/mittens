@@ -48,8 +48,9 @@ settings! {
         tab_bar: TabBarMode, "tab_bar", TabBarMode::Auto;
         inactive_pane_dim: f32, "inactive_pane_dim", 0.25;
         title_bar: TitleBarMode, "title_bar", TitleBarMode::Hover;
-        title_bar_delay: u32, "title_bar_delay", 350;
-        title_bar_hide_delay: u32, "title_bar_hide_delay", 600;
+        title_bar_delay: u32, "title_bar_delay", 100;
+        title_bar_hide_delay: u32, "title_bar_hide_delay", 250;
+        title_bar_animation: u32, "title_bar_animation", 160;
     }
 }
 
@@ -59,6 +60,9 @@ impl WindowSettings {
             return Err(
                 "title_bar_delay and title_bar_hide_delay go up to 5000 milliseconds".into(),
             );
+        }
+        if self.title_bar_animation > 2_000 {
+            return Err("title_bar_animation goes up to 2000 milliseconds".into());
         }
         Ok(())
     }

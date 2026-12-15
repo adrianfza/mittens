@@ -73,6 +73,23 @@ shot_screen() {
   import -window root "$OUT/$1.png" 2>/dev/null
 }
 
+# record_slide <name>: films the top of the window at 60 frames a second while the pointer
+# rests at the top edge and leaves again; the frames land in $OUT/<name>/f001.png...
+record_slide() {
+  local dir=$OUT/$1
+  rm -rf "$dir"; mkdir -p "$dir"
+  xdotool mousemove --window "$WID" 400 300; sleep 0.5
+  eval "$(xdotool getwindowgeometry --shell "$WID")"
+  ffmpeg -loglevel error -y -f x11grab -framerate 60 -video_size "${WIDTH}x100" \
+    -i "$DISPLAY+$X,$Y" -t 2.6 -c:v ffv1 "$dir/cap.mkv" &
+  local film=$!
+  sleep 0.4
+  xdotool mousemove --window "$WID" 400 2; sleep 1.2
+  xdotool mousemove --window "$WID" 400 300
+  wait "$film"
+  ffmpeg -loglevel error -y -i "$dir/cap.mkv" "$dir/f%03d.png"
+}
+
 # same <name-a> <name-b>: two screenshots of this run must look the same.
 same() {
   python3 "$ROOT/tests/wine/compare.py" "$OUT/$1.png" "$OUT/$2.png" "$OUT/$1.diff.png" \

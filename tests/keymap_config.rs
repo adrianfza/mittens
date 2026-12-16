@@ -81,6 +81,9 @@ fn every_default_shortcut_works() {
         ("ctrl+shift+c", Command::Copy),
         ("ctrl+0", Command::FontReset),
         ("shift+pageup", Command::ScrollPageUp),
+        ("ctrl+shift+f", Command::Search),
+        ("ctrl+shift+home", Command::ScrollTop),
+        ("ctrl+shift+end", Command::ScrollBottom),
     ] {
         assert_eq!(keys.get(combo(text)), Some(command), "{text}");
     }

@@ -136,6 +136,23 @@ fn combo_for(vk: VIRTUAL_KEY, mods: Mods) -> Option<Combo> {
     Some(Combo::new(mods.ctrl, mods.alt, mods.shift, key))
 }
 
+fn search_swallows(vk: VIRTUAL_KEY) -> bool {
+    matches!(
+        vk,
+        VK_UP
+            | VK_DOWN
+            | VK_LEFT
+            | VK_RIGHT
+            | VK_HOME
+            | VK_END
+            | VK_PRIOR
+            | VK_NEXT
+            | VK_INSERT
+            | VK_DELETE
+            | VK_TAB
+    ) || (VK_F1..=VK_F24).contains(&vk)
+}
+
 impl App {
     pub(super) fn answering_input(&self) -> bool {
         self.typed_at.is_some_and(|t| t.elapsed() < INPUT_WINDOW)
@@ -269,6 +286,19 @@ impl App {
                 pane.terminal.scroll_page(cmd == Command::ScrollPageUp);
                 self.redraw_now();
             }
+            Command::ScrollTop | Command::ScrollBottom => {
+                let pane = self.tab_mut().active_pane_mut();
+                if pane.terminal.mode().contains(TermMode::ALT_SCREEN) {
+                    return false;
+                }
+                if cmd == Command::ScrollTop {
+                    pane.terminal.scroll_to_top();
+                } else {
+                    pane.terminal.scroll_to_bottom();
+                }
+                self.redraw_now();
+            }
+            Command::Search => self.toggle_search(),
             Command::ToggleTabBar => {
                 self.bar_override = Some(!self.bar_for(self.session.tabs.len()));
                 self.relayout();
@@ -283,6 +313,9 @@ impl App {
 
     pub(super) fn paste(&mut self) {
         if let Some(text) = clipboard_text(self.hwnd) {
+            if self.search.is_some() {
+                return self.search_paste(&text);
+            }
             let bracketed = self
                 .active()
                 .terminal
@@ -309,6 +342,9 @@ impl App {
     pub(super) fn on_keydown(&mut self, vk: VIRTUAL_KEY, lparam: isize) -> bool {
         let mods = current_mods();
         let alt_gr = mods.ctrl && mods.alt && key_down(VK_RMENU);
+        if self.search_key(vk, mods) {
+            return true;
+        }
         if !alt_gr
             && let Some(combo) = combo_for(vk, mods)
             && let Some(cmd) = self.keymap.get(combo)
@@ -318,6 +354,9 @@ impl App {
         }
         if mods.alt && vk == VK_F4 {
             return false;
+        }
+        if self.search.is_some() {
+            return !mods.alt && search_swallows(vk);
         }
         let enh = Enhancements::from_mode(self.active().terminal.mode());
         if !enh.is_empty() {
@@ -361,6 +400,12 @@ impl App {
 
     pub(super) fn on_char(&mut self, unit: u16, alt: bool) {
         if let Some(c) = self.joiner.push(unit) {
+            if self.search.is_some() {
+                if !alt {
+                    self.search_char(c);
+                }
+                return;
+            }
             self.send_input(&keys::encode_char(c, alt));
         }
     }

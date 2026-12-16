@@ -189,6 +189,19 @@ A program turns the mouse on with `ESC [ ? 1000 h` (clicks), `1002`
 written: the old X10 way, UTF-8 (`1005`) or SGR (`1006`, the one everyone
 should use). [`encode`] turns what the window saw into those bytes.
 
+## `src/search.rs`
+
+Searching the text of a pane, scrollback included. [`Search`] holds what was
+typed and the matches found in the whole grid, as ranges of grid points. The
+text is escaped before it goes to alacritty's `RegexIter`, so it is a
+literal; alacritty's smart case (lower case ignores case, a capital makes it
+exact) comes with it. `refresh` recomputes everything (about 18 ms for 12 000
+full lines; the window asks at most about eight times a second) and keeps the
+match you were on when it can. `Terminal::serial` is a counter that goes up
+whenever the grid may have changed, which is how the window knows the matches
+are out of date. `mark_at` is a binary search, called once per cell by the
+renderers. [Search](search.md) is the user's side.
+
 ## `src/select.rs`
 
 Selecting text with the mouse, and finding links in the text.
@@ -271,6 +284,19 @@ The window and its message loop.
 
 Startup order is tuned for speed: the shell is launched *before* the
 window is created, so both start up at the same time.
+
+## `src/win/app/find.rs`
+
+The search box on the window side. `App::search` is `Some` while it is open,
+with the `Search` and the id of the pane it belongs to. `search_key` is asked
+first by `on_keydown` (Ctrl+Shift combinations are left to the keymap, so
+Ctrl+Shift+F closes it); the rest of the keys that would go to the shell are
+swallowed while it is open, and `on_char` and `paste` put text into the box
+instead of the shell. `search_tick` runs at the start of each frame: it closes
+the box when the active pane is no longer the one it was opened on and
+refreshes the matches when the terminal changed (a timer makes sure the last
+change is picked up when output stops). The box itself is a one-row terminal
+in `Layers::search`, drawn as an overlay at the top right of the active pane.
 
 ## `src/win/app/pointer.rs`
 

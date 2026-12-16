@@ -79,6 +79,7 @@ pub struct Terminal {
     parser: Processor<StdSyncHandler>,
     events: Listener,
     pub size: GridSize,
+    serial: u64,
 }
 
 impl Terminal {
@@ -117,11 +118,19 @@ impl Terminal {
             parser: Processor::new(),
             events,
             size,
+            serial: 0,
         }
+    }
+
+    /// Changes whenever the text on the grid may have changed (output, a flushed synchronized
+    /// update, a resize), so a search knows when its matches are out of date.
+    pub fn serial(&self) -> u64 {
+        self.serial
     }
 
     /// Feed shell output.
     pub fn feed(&mut self, bytes: &[u8], theme: &Theme, cell_px: (u16, u16)) -> Vec<Action> {
+        self.serial += 1;
         self.parser.advance(&mut self.term, bytes);
         self.take_actions(theme, cell_px)
     }
@@ -134,6 +143,7 @@ impl Terminal {
 
     /// Flush a synchronized update whose deadline passed.
     pub fn flush_sync(&mut self) {
+        self.serial += 1;
         self.parser.stop_sync(&mut self.term);
     }
 
@@ -172,6 +182,7 @@ impl Terminal {
     pub fn resize(&mut self, size: GridSize) {
         if size != self.size && size.cols > 0 && size.rows > 0 {
             self.size = size;
+            self.serial += 1;
             self.term.resize(size);
         }
     }
@@ -187,6 +198,10 @@ impl Terminal {
     pub fn scroll_page(&mut self, up: bool) {
         self.term
             .scroll_display(if up { Scroll::PageUp } else { Scroll::PageDown });
+    }
+
+    pub fn scroll_to_top(&mut self) {
+        self.term.scroll_display(Scroll::Top);
     }
 
     pub fn scroll_to_bottom(&mut self) {

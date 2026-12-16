@@ -4,8 +4,10 @@ use super::fonts::Fonts;
 use super::gdi::Gdi;
 use super::gpu::{Device, Gpu};
 use crate::chrome::Fill;
+use crate::search::{self, Search};
 use crate::term::Listener;
 use crate::theme::{Theme, mix};
+use alacritty_terminal::index::Point;
 use alacritty_terminal::term::Term;
 use alacritty_terminal::vte::ansi::Rgb;
 use windows_sys::Win32::Foundation::HWND;
@@ -24,6 +26,16 @@ pub struct PaneView<'a> {
     /// A real pane, where the cursor trail may be drawn (not the tab bar or the lines between
     /// panes).
     pub trail: bool,
+    pub marks: Option<&'a Search>,
+}
+
+impl PaneView<'_> {
+    pub fn marked(&self, theme: &Theme, point: Point, fg: Rgb, bg: Rgb) -> (Rgb, Rgb) {
+        match self.marks.and_then(|s| s.mark_at(point)) {
+            Some(mark) => search::mark_colors(theme, mark, fg, bg),
+            None => (fg, bg),
+        }
+    }
 }
 
 /// The cursor trail of this frame, as filled rectangles `[x, y, w, h]`.

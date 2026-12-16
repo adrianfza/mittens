@@ -395,6 +395,7 @@ impl Gpu {
                 flags
             };
             let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, shown, colors);
+            let (fg, bg) = view.marked(theme, indexed.point, fg, bg);
             let fg = fade(fg, bg, view.dim);
 
             if bg != default_bg {

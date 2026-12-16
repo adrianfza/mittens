@@ -155,6 +155,9 @@ pub enum Command {
     FontReset,
     ScrollPageUp,
     ScrollPageDown,
+    ScrollTop,
+    ScrollBottom,
+    Search,
     ToggleTabBar,
     ToggleTitleBar,
     Menu,
@@ -196,6 +199,9 @@ impl Command {
             Command::FontReset => "font_reset".into(),
             Command::ScrollPageUp => "scroll_page_up".into(),
             Command::ScrollPageDown => "scroll_page_down".into(),
+            Command::ScrollTop => "scroll_top".into(),
+            Command::ScrollBottom => "scroll_bottom".into(),
+            Command::Search => "search".into(),
             Command::ToggleTabBar => "toggle_tab_bar".into(),
             Command::ToggleTitleBar => "toggle_title_bar".into(),
             Command::Menu => "menu".into(),
@@ -252,6 +258,9 @@ pub const COMMAND_NAMES: &[&str] = &[
     "font_reset",
     "scroll_page_up",
     "scroll_page_down",
+    "scroll_top",
+    "scroll_bottom",
+    "search",
     "toggle_tab_bar",
     "toggle_title_bar",
     "menu",
@@ -310,6 +319,9 @@ pub fn parse_command(name: &str) -> Option<Option<Command>> {
         "font_reset" | "reset_font_size" => Command::FontReset,
         "scroll_page_up" => Command::ScrollPageUp,
         "scroll_page_down" => Command::ScrollPageDown,
+        "scroll_top" => Command::ScrollTop,
+        "scroll_bottom" => Command::ScrollBottom,
+        "search" | "find" => Command::Search,
         "toggle_tab_bar" => Command::ToggleTabBar,
         "toggle_title_bar" => Command::ToggleTitleBar,
         "menu" | "show_menu" => Command::Menu,
@@ -375,6 +387,9 @@ impl Keymap {
         bind("ctrl+numpad0", Command::FontReset);
         bind("shift+pageup", Command::ScrollPageUp);
         bind("shift+pagedown", Command::ScrollPageDown);
+        bind("ctrl+shift+home", Command::ScrollTop);
+        bind("ctrl+shift+end", Command::ScrollBottom);
+        bind("ctrl+shift+f", Command::Search);
         bind("ctrl+shift+b", Command::ToggleTitleBar);
         bind("ctrl+shift+m", Command::Menu);
         Keymap { map }

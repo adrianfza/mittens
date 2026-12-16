@@ -59,14 +59,19 @@ fn lift_title<'a>(layers: &'a Layers, g: &Geom) -> Lifted<'a> {
     }
 }
 
+struct Look<'a> {
+    focused: bool,
+    dim: f32,
+    marks: Option<(PaneId, &'a Search)>,
+}
+
 fn build_scene<'a>(
     session: &'a Session,
     layers: &'a Layers,
     lifted: &'a Lifted<'a>,
     theme: &Theme,
     g: &Geom,
-    window_focused: bool,
-    dim: f32,
+    look: &Look<'a>,
 ) -> Scene<'a> {
     let tab = &session.tabs[session.current];
     let visible = tab.visible(g.area);
@@ -88,9 +93,13 @@ fn build_scene<'a>(
             term: &p.terminal.term,
             origin: at(r.x, r.y),
             bounds: Some(padding::bounds(*r, g.area, &metrics)),
-            focused: window_focused && active,
-            dim: if several && !active { dim } else { 0.0 },
+            focused: look.focused && active,
+            dim: if several && !active { look.dim } else { 0.0 },
             trail: true,
+            marks: look
+                .marks
+                .filter(|(marked, _)| marked == id)
+                .map(|(_, s)| s),
         });
     }
     let mut chrome = false;
@@ -105,11 +114,29 @@ fn build_scene<'a>(
             focused: false,
             dim: 0.0,
             trail: false,
+            marks: None,
+        });
+    }
+    let mut overlays = Vec::new();
+    if look.marks.is_some()
+        && let (Some(s), Some((_, r))) = (
+            &layers.search,
+            visible.iter().find(|(id, _)| *id == tab.active),
+        )
+    {
+        let cols = s.term.columns() as i32;
+        overlays.push(PaneView {
+            term: &s.term,
+            origin: at(r.x + r.w - cols, r.y),
+            bounds: None,
+            focused: false,
+            dim: 0.0,
+            trail: false,
+            marks: None,
         });
     }
     // The title bar goes over everything. It doesn't count as chrome: it comes
     // and goes, and the window's background mustn't change with it.
-    let mut overlays = Vec::new();
     if let (Some(x), Some(t)) = (g.title, &layers.title) {
         overlays.push(PaneView {
             term: &t.term,
@@ -118,6 +145,7 @@ fn build_scene<'a>(
             focused: false,
             dim: 0.0,
             trail: false,
+            marks: None,
         });
     }
     let bg = if several || chrome {
@@ -158,19 +186,24 @@ impl App {
             return skip(self.hwnd);
         }
         self.urgent = false;
+        self.search_tick();
         if self.layers.dirty {
             self.rebuild_layers();
         }
         let geom = self.geom();
         let lifted = lift_title(&self.layers, &geom);
+        let look = Look {
+            focused: self.focused,
+            dim: self.cfg.window.inactive_pane_dim,
+            marks: self.search.as_ref().map(|s| (s.pane, &s.search)),
+        };
         let mut scene = build_scene(
             &self.session,
             &self.layers,
             &lifted,
             &self.theme,
             &geom,
-            self.focused,
-            self.cfg.window.inactive_pane_dim,
+            &look,
         );
         let (w, h) = client_size(self.hwnd);
         let mut animating = false;
@@ -296,6 +329,7 @@ impl App {
             self.layers.spans = spans;
         }
         self.build_title_layer();
+        self.build_search_layer();
     }
 
     fn record_typing(&mut self) {

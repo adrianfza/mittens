@@ -18,7 +18,8 @@ HARD RULES
   task, one branch. Things you notice outside the task go in the report; do not fix them.
 - Privacy: no network code, telemetry, update checks or analytics in the program, ever. Never open,
   read or paste %TEMP%\mittens.log (it records keystrokes, including passwords), and never read
-  files outside this repository folder.
+  files outside this repository folder, with one exception: the source of Rust crates in
+  ~/.cargo/registry/src may be read (only read) to check an API. Nothing else outside the repository.
 - No new dependencies, no version changes, no `cargo update`. Cargo.lock does not change.
 - Do not touch: .gitattributes, tests/fixtures/*.ans (new files are fine, existing ones are not),
   installer/mittens.iss, .github/workflows/, vendor/, LICENSE files. Do not rename or move files.
@@ -29,7 +30,8 @@ HARD RULES
 - src/ outside src/win/ is the library: it must not use Windows APIs. Put logic there when you can,
   so it can be tested without a window.
 - Do not guess an API. For Windows functions read the crate source (windows-sys 0.61 and windows
-  0.62 in ~/.cargo/registry); for Rust use the standard library docs. If you cannot verify it, say so.
+  0.62 in ~/.cargo/registry/src); for Rust use the standard library docs. If you cannot verify it,
+  say so.
 - Do not say something works unless you ran it and saw it work. "Should work" is not a result.
 - If a command needs the network (for example cargo cannot find a crate), do not work around it:
   stop and tell the owner what to run.

@@ -19,6 +19,7 @@ src/
   layout.rs     the tree of split panes: sizes, focus movement, resizing
   term.rs       terminal state (alacritty_terminal does the VT parsing)
   select.rs     selections: word, line, block, text, links
+  search.rs     searching the grid: the matches, the one you are on, the colors of a mark
   mouse.rs      click counting and mouse reports for programs
   shell.rs      finds installed shells, decides how to launch each one
   theme.rs      the color palette and color resolution
@@ -38,6 +39,7 @@ src/
   win/app/output.rs     what a shell's output, exit or bell does to the window
   win/app/tabs.rs       creating, splitting, focusing and closing tabs and panes
   win/app/paint.rs      one frame: layers, the `Scene`, the GPU hand-over
+  win/app/find.rs       the search box: opening, typing, keeping the matches up to date
   win/app/system.rs     window size and title, clipboard, screenshot
   win/app/pointer.rs    the mouse: selection, reports, divider drags, right click, wheel
   win/app/titlebar.rs   the frameless window, the bar, the pop-up menu

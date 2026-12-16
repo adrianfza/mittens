@@ -310,6 +310,7 @@ pub fn run() {
             title_top: Vec::new(),
             bar: None,
             title: None,
+            search: None,
             spans: Vec::new(),
             dirty: true,
         },
@@ -347,6 +348,7 @@ pub fn run() {
         conpty,
         reply_parsed: false,
         typing: Default::default(),
+        search: None,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|a| a.on_resize());

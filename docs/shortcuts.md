@@ -41,6 +41,8 @@ Ctrl+V is deliberately not paste, because Neovim needs it for visual block mode.
 | Ctrl+Shift+A | `select_all` | Select all text in the pane, scrollback included |
 | Ctrl+= / Ctrl+- / Ctrl+0 | `font_bigger` `font_smaller` `font_reset` | Bigger / smaller / reset font |
 | Shift+PageUp / PageDown | `scroll_page_up` `scroll_page_down` | Scroll back a page |
+| Ctrl+Shift+Home / End | `scroll_top` `scroll_bottom` | Scroll to the oldest line / back to the newest |
+| Ctrl+Shift+F | `search` (also `find`) | Search the text of the pane, scrollback included (see [Search](search.md)) |
 | (none) | `toggle_tab_bar` | Show or hide the tab bar |
 | Ctrl+Shift+B | `toggle_title_bar` | Hidden title bar or the Windows one (saved in the config) |
 | Ctrl+Shift+M | `menu` | The title bar's menu, wherever the title bar is |

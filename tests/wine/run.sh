@@ -115,6 +115,42 @@ for renderer in gdi gpu; do
     fi
   fi
 
+  # Searching the screen: the box opens at the top right, typing marks the
+  # matches (the current one in the accent color) and counts them, Enter moves
+  # on to the next, a word that is not there says so, and Escape leaves nothing
+  # behind.
+  name=$(n search)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      shot "$name-before"
+      key ctrl+shift+f;                                            shot "$name-open"
+      key c a r g o;                                               shot "$name-typed"
+      key Return;                                                  shot "$name-next"
+      key Escape;                                                  shot "$name-closed"
+      key ctrl+shift+f z z z;                                      shot "$name-none"
+      key Escape
+      mittens_stop
+      for part in open typed next none; do check "$name-$part"; done
+      same "$name-before" "$name-closed"
+      differ "$name-typed" "$name-next"
+      differ "$name-before" "$name-open"
+    fi
+  fi
+
+  # The box belongs to one pane: moving to the other pane closes it.
+  name=$(n search-pane)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer shell_session.ans --commands split_right
+    if [ -n "$WID" ]; then
+      key ctrl+shift+f l s;                                        shot "$name-open"
+      key ctrl+shift+Left;                                         shot "$name-moved"
+      mittens_stop
+      check "$name-open"; check "$name-moved"
+      differ "$name-open" "$name-moved"
+    fi
+  fi
+
   # The hidden title bar: it must stay away while the pointer only passes the
   # top edge, show when the pointer rests there, light up the button under
   # the pointer, and go again after the pointer left.

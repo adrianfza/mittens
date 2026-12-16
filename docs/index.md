@@ -13,6 +13,7 @@ and changes in the same pull request as the code it describes.
 | [Accents, flags and emoji](unicode.md) | What is drawn right, what is not joined, and the fix for a cut-off accent |
 | [The kitty keyboard protocol](kitty-keyboard.md) | What programs get for Ctrl+I, Shift+Enter and key releases, and why it is off until you try it |
 | [Mouse and clipboard](mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
+| [Search](search.md) | Finding text on the screen and in the scrollback, and jumping to the oldest or newest line |
 | [The title bar](title-bar.md) | The hidden title bar and its right-click menu |
 | [Appearance](appearance.md) | Fonts, icons, line height and letter spacing, themes and colors, the cursor trail |
 | [The installer](installer.md) | The setup program: what it asks, what it downloads (nothing, unless you tick it), silent install |

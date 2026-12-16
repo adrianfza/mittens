@@ -327,6 +327,7 @@ impl Gdi {
                 flags
             };
             let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, shown, colors);
+            let (fg, bg) = view.marked(theme, indexed.point, fg, bg);
             let fg = fade(fg, bg, view.dim);
             let font = style_of(flags);
             let underline = flags.intersects(Flags::ALL_UNDERLINES);

@@ -1,5 +1,6 @@
 //! The window and its message loop.
 
+mod find;
 mod input;
 mod output;
 mod pacer;
@@ -13,6 +14,7 @@ pub use startup::run;
 mod system;
 mod tabs;
 
+use self::find::SearchState;
 use self::input::current_mods;
 use self::pacer::Pacer;
 use self::pointer::{Down, Pointer};
@@ -28,7 +30,7 @@ use super::gpu::Device;
 use super::pty::Pty;
 use super::render::{PaneView, Renderer, Scene, TrailShape};
 use super::tabs::{Pane, Session, Tab, find_pane};
-use crate::chrome::{self, Fill, Metrics, Span, TabColors};
+use crate::chrome::{self, Fill, Metrics, SearchColors, Span, TabColors};
 use crate::cli::{self, Args};
 use crate::config::{self, Config, RendererChoice, TabBarMode};
 use crate::keymap::{Combo, Command, KeyId, Keymap, parse_command};
@@ -37,6 +39,7 @@ use crate::kitty_keys::{self, Code, Enhancements, Event, Kind};
 use crate::layout::{Axis, PaneId, Rect};
 use crate::mouse;
 use crate::padding;
+use crate::search::{self, Search};
 use crate::select;
 use crate::session::{Closed, Focused};
 use crate::shell::{Probe, ShellSpec};
@@ -163,6 +166,7 @@ struct Layers {
     title_top: Vec<Fill>,
     bar: Option<Terminal>,
     title: Option<Terminal>,
+    search: Option<Terminal>,
     spans: Vec<Span>,
     dirty: bool,
 }
@@ -224,6 +228,7 @@ struct App {
     conpty: String,
     reply_parsed: bool,
     typing: std::collections::VecDeque<(f64, f64)>,
+    search: Option<SearchState>,
 }
 
 thread_local! {

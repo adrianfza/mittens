@@ -1,6 +1,7 @@
 //! The lines between split panes (pixel rectangles) and the tab bar (a hidden terminal).
 
 use crate::layout::{Axis, Divider, Rect};
+use crate::search::Status;
 use alacritty_terminal::vte::ansi::Rgb;
 use std::collections::HashSet;
 use unicode_width::UnicodeWidthChar;
@@ -249,6 +250,76 @@ pub fn tab_bar(
     (out.into_bytes(), spans)
 }
 
+pub struct SearchColors {
+    pub bar: Rgb,
+    pub label: Rgb,
+    pub text: Rgb,
+    pub caret: Rgb,
+    pub warning: Rgb,
+}
+
+const SEARCH_LABEL: &str = " Find: ";
+
+fn status_text(status: &Status) -> String {
+    match status {
+        Status::Empty => String::new(),
+        Status::NoMatch => "no match".into(),
+        Status::Found {
+            index,
+            total,
+            capped,
+        } => format!("{index}/{total}{}", if *capped { "+" } else { "" }),
+    }
+}
+
+fn tail(text: &str, max: i32) -> String {
+    let clean: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if cells(&clean) <= max {
+        return clean;
+    }
+    let mut kept: Vec<char> = Vec::new();
+    let mut used = 1;
+    for c in clean.chars().rev() {
+        let w = c.width().unwrap_or(0) as i32;
+        if used + w > max {
+            break;
+        }
+        kept.push(c);
+        used += w;
+    }
+    kept.push('…');
+    kept.iter().rev().collect()
+}
+
+/// Output that draws the one-row search box `width` cells wide: the query with a caret, and how
+/// many matches there are on the right.
+pub fn search_bar(width: i32, query: &str, status: &Status, colors: &SearchColors) -> Vec<u8> {
+    let width = width.max(1);
+    let status_label = status_text(status);
+    let right = if status_label.is_empty() {
+        0
+    } else {
+        cells(&status_label) + 2
+    };
+    let room = (width - cells(SEARCH_LABEL) - right - 1).max(0);
+    let shown = tail(query, room);
+    let mut out = String::from("\x1b[?25l\x1b[2J\x1b[0m");
+    out += &bg(colors.bar);
+    out += &format!("\x1b[1;1H{}", " ".repeat(width as usize));
+    out += &format!("\x1b[1;1H{}{SEARCH_LABEL}", fg(colors.label));
+    out += &format!("{}{shown}", fg(colors.text));
+    out += &format!("{} {}", bg(colors.caret), bg(colors.bar));
+    if right > 0 {
+        let warn = matches!(status, Status::NoMatch);
+        let color = if warn { colors.warning } else { colors.label };
+        out += &format!("\x1b[1;{}H{} {status_label} ", width - right + 1, fg(color));
+    }
+    out.into_bytes()
+}
+
 /// Which tab is under cell column `x`.
 pub fn tab_at(spans: &[Span], x: i32) -> Option<usize> {
     spans.iter().find(|s| x >= s.x0 && x < s.x1).map(|s| s.tab)
@@ -261,6 +332,7 @@ mod tests {
     use crate::layout::{Axis, Layout};
     use crate::term::{GridSize, Terminal};
     use crate::theme::Theme;
+    use alacritty_terminal::grid::Dimensions;
     use alacritty_terminal::index::{Column, Line, Point};
 
     const LINE: Rgb = Rgb {
@@ -487,5 +559,150 @@ mod tests {
         let t = screen(&bytes, 40, 1);
         assert!(!row(&t, 0, 40).contains('\x1b'));
         assert_eq!(spans[1].x1 - spans[1].x0, 10);
+    }
+
+    fn search_colors() -> SearchColors {
+        SearchColors {
+            bar: Rgb {
+                r: 10,
+                g: 10,
+                b: 10,
+            },
+            label: Rgb {
+                r: 100,
+                g: 100,
+                b: 100,
+            },
+            text: Rgb {
+                r: 250,
+                g: 250,
+                b: 250,
+            },
+            caret: Rgb {
+                r: 250,
+                g: 200,
+                b: 0,
+            },
+            warning: Rgb {
+                r: 255,
+                g: 60,
+                b: 60,
+            },
+        }
+    }
+
+    fn bar_row(width: usize, query: &str, status: Status) -> (Terminal, String) {
+        let bytes = search_bar(width as i32, query, &status, &search_colors());
+        let t = screen(&bytes, width, 1);
+        let text = row(&t, 0, width);
+        (t, text)
+    }
+
+    fn found(index: usize, total: usize, capped: bool) -> Status {
+        Status::Found {
+            index,
+            total,
+            capped,
+        }
+    }
+
+    #[test]
+    fn the_search_bar_shows_the_label_and_the_query() {
+        let (_, text) = bar_row(40, "hello", Status::Empty);
+        assert!(text.starts_with(" Find: hello"), "{text:?}");
+    }
+
+    #[test]
+    fn the_search_bar_has_the_width_it_was_asked_for() {
+        let (t, text) = bar_row(33, "x", found(1, 2, false));
+        assert_eq!(text.chars().count(), 33);
+        assert_eq!(t.term.grid().columns(), 33);
+    }
+
+    #[test]
+    fn the_match_count_is_on_the_right() {
+        let (_, text) = bar_row(40, "x", found(3, 17, false));
+        assert!(text.ends_with(" 3/17 "), "{text:?}");
+    }
+
+    #[test]
+    fn a_capped_count_has_a_plus() {
+        let (_, text) = bar_row(40, "x", found(1, 10000, true));
+        assert!(text.ends_with(" 1/10000+ "), "{text:?}");
+    }
+
+    #[test]
+    fn no_match_is_said_in_words_and_in_the_warning_color() {
+        let (t, text) = bar_row(40, "zzz", Status::NoMatch);
+        assert!(text.ends_with(" no match "), "{text:?}");
+        let at = text.find("no match").unwrap();
+        let cell = &t.term.grid()[Point::new(Line(0), Column(at))];
+        let theme = Theme::from_config(&Config::default().colors);
+        let colors = search_colors();
+        let (fg, _) = theme.cell_colors(cell.fg, cell.bg, cell.flags, t.term.colors());
+        assert_eq!(fg, colors.warning);
+    }
+
+    #[test]
+    fn an_empty_search_shows_no_count() {
+        let (_, text) = bar_row(40, "", Status::Empty);
+        assert_eq!(text.trim_end(), " Find:");
+    }
+
+    #[test]
+    fn the_caret_is_the_cell_after_the_query() {
+        let (t, _) = bar_row(40, "abc", Status::Empty);
+        let theme = Theme::from_config(&Config::default().colors);
+        let colors = search_colors();
+        let at = cells(SEARCH_LABEL) as usize + 3;
+        let cell = &t.term.grid()[Point::new(Line(0), Column(at))];
+        let (_, back) = theme.cell_colors(cell.fg, cell.bg, cell.flags, t.term.colors());
+        assert_eq!(back, colors.caret);
+        let next = &t.term.grid()[Point::new(Line(0), Column(at + 1))];
+        let (_, back) = theme.cell_colors(next.fg, next.bg, next.flags, t.term.colors());
+        assert_eq!(back, colors.bar);
+    }
+
+    #[test]
+    fn a_long_query_shows_its_end() {
+        let (_, text) = bar_row(24, "abcdefghijklmnopqrstuvwxyz", found(1, 2, false));
+        assert!(text.contains("…qrstuvwxyz"), "{text:?}");
+        assert!(!text.contains("abc"), "{text:?}");
+        assert!(text.ends_with(" 1/2 "), "{text:?}");
+    }
+
+    #[test]
+    fn a_wide_query_never_overflows_the_bar() {
+        let query = "漢字漢字漢字漢字漢字漢字漢字漢字";
+        let (_, text) = bar_row(20, query, found(1, 2, false));
+        assert_eq!(text.chars().count(), 20);
+        assert!(text.ends_with(" 1/2 "), "{text:?}");
+    }
+
+    #[test]
+    fn a_tiny_bar_still_draws() {
+        for width in 1..=12 {
+            let bytes = search_bar(width, "query", &found(1, 9, false), &search_colors());
+            let t = screen(&bytes, width as usize, 1);
+            assert_eq!(t.term.grid().columns(), width as usize);
+        }
+    }
+
+    #[test]
+    fn control_characters_in_the_query_cannot_move_the_cursor() {
+        let (_, text) = bar_row(40, "a\x1b[2Jb\r\nc", Status::Empty);
+        assert!(text.starts_with(" Find: a [2Jb  c"), "{text:?}");
+    }
+
+    #[test]
+    fn tail_keeps_a_short_text_whole() {
+        assert_eq!(tail("abc", 3), "abc");
+        assert_eq!(tail("", 0), "");
+    }
+
+    #[test]
+    fn tail_cuts_from_the_left_and_marks_it() {
+        assert_eq!(tail("abcdef", 4), "…def");
+        assert_eq!(tail("abcdef", 1), "…");
     }
 }

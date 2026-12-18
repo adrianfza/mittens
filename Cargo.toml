@@ -28,6 +28,8 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell", # ShellExecuteW, to open links
     "Win32_System_Diagnostics_Debug", # MessageBeep, for the bell
     "Win32_Storage_Xps", # PrintWindow, for --screenshot
+    "Win32_System_Threading", # OpenProcess, to read a shell's folder
+    "Wdk_System_Threading", # NtQueryInformationProcess, same
 ] }
 
 # COM APIs (Direct3D 11, DXGI) for the GPU renderer.

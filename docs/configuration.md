@@ -51,6 +51,7 @@ order of your lines.
 | `msys2_root` | `'C:\msys64'` | Where MSYS2 is installed. zsh, bash, fish and `pacman` come from there. |
 | `msystem` | `"UCRT64"` | The MSYS2 environment: `UCRT64` (recommended), `MINGW64`, `CLANG64` or `MSYS`. |
 | `default_profile` | `""` | The `name` of a profile (below) that new panes run. Empty: use `shell`. |
+| `git_branch` | `true` | Show the git branch of the folder a shell is in, in the title bar and on its tab ([how it works](git-branch.md)). `false` turns it off. |
 
 More in [Shells](shells.md), which also explains profiles.
 
@@ -139,7 +140,7 @@ See [Mouse and clipboard](mouse.md).
 |---|---|---|
 | `scrollback` | `10000` | Lines kept above the screen. |
 | `osc52` | `"write"` | Programs may put text on the clipboard with an escape code (OSC 52). `"write"` allows that, `"read-write"` lets them read it too, `"off"` neither. |
-| `bell` | `"flash"` | `"flash"` (the taskbar button, while mittens isn't in front), `"sound"`, `"both"`, `"none"`. |
+| `bell` | `"flash"` | `"flash"` (the taskbar button while mittens isn't in front, and a `!` in the tab of a pane in the background that rang it, until you go to that tab), `"sound"`, `"both"` (flash and sound), `"none"`. |
 | `kitty_keyboard` | `false` | Lets programs ask for the kitty keyboard protocol: Ctrl+I apart from Tab, Shift+Enter, key releases. See [The kitty keyboard protocol](kitty-keyboard.md). |
 
 ## Renderer

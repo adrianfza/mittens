@@ -26,6 +26,12 @@ would add a `cmd.exe` step) and sets what that script would: `MSYSTEM` (from
 `msystem`), `CHERE_INVOKING=1` (start in the current folder, not in `$HOME`) and
 `MSYS2_PATH_TYPE=inherit` (Windows tools such as git, code and cargo stay on `PATH`).
 
+### The git branch in the title bar
+
+mittens shows the branch of the folder a shell is in. For cmd and the MSYS2 shells
+that needs nothing; PowerShell and WSL need one line in their startup file, given in
+[The git branch](git-branch.md#powershell-and-wsl-need-one-line).
+
 ### `bash: __git_ps1: command not found`
 
 Git Bash shows the git branch in its prompt with a function called `__git_ps1`,

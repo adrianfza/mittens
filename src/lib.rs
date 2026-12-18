@@ -5,6 +5,8 @@ pub mod chrome;
 pub mod cli;
 pub mod cmap;
 pub mod config;
+pub mod cwd;
+pub mod git;
 pub mod keymap;
 pub mod keys;
 pub mod kitty_keys;

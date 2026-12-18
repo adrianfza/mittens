@@ -209,7 +209,22 @@ impl App {
                     }
                     titles = true;
                 }
-                Action::Bell => self.ring_bell(),
+                Action::Cwd(folder) => {
+                    if let Some(p) = find_pane(&mut self.session.tabs, id) {
+                        p.place.reported = Some(folder);
+                    }
+                    self.place_soon();
+                }
+                Action::Bell => {
+                    self.ring_bell();
+                    let visual = matches!(
+                        self.cfg.terminal.bell,
+                        crate::config::BellMode::Flash | crate::config::BellMode::Both
+                    );
+                    if visual && self.session.alert(id) {
+                        self.layers.dirty = true;
+                    }
+                }
                 Action::ClipboardStore(text) => {
                     set_clipboard_text(self.hwnd, &text);
                 }

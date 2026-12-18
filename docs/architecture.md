@@ -22,6 +22,8 @@ src/
   search.rs     searching the grid: the matches, the one you are on, the colors of a mark
   mouse.rs      click counting and mouse reports for programs
   shell.rs      finds installed shells, decides how to launch each one
+  git.rs        the branch of a folder, read from .git/HEAD (never starts git)
+  cwd.rs        the folder a shell reports (OSC 7, OSC 9;9), and path conversions
   theme.rs      the color palette and color resolution
   trail.rs      the cursor trail: the maths (the renderers draw rectangles)
   chrome.rs     the lines between panes and the tab bar, drawn as text
@@ -40,6 +42,7 @@ src/
   win/app/tabs.rs       creating, splitting, focusing and closing tabs and panes
   win/app/paint.rs      one frame: layers, the `Scene`, the GPU hand-over
   win/app/find.rs       the search box: opening, typing, keeping the matches up to date
+  win/app/place.rs      refreshing each pane's folder and git branch after output
   win/app/system.rs     window size and title, clipboard, screenshot
   win/app/pointer.rs    the mouse: selection, reports, divider drags, right click, wheel
   win/app/titlebar.rs   the frameless window, the bar, the pop-up menu
@@ -47,6 +50,7 @@ src/
   win/app/reload.rs     live config reload: look at the file, apply what changed
   win/tabs.rs           aliases that fix `session` to the real ConPTY type
   win/pty.rs            ConPTY (via portable-pty): runs the shell
+  win/procdir.rs        reads the current folder of a running shell from its process
   win/fonts.rs          picks and measures the font, finds fallbacks (both renderers)
   win/glyph.rs          draws one character: box drawing, text, fallback icon (both)
   win/render.rs         chooses GPU or GDI, recovers from a lost GPU; the Scene to draw

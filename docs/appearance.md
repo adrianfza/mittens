@@ -63,6 +63,21 @@ background = "#0f1419"
 color1 = "#f07178"
 ```
 
+**A kitty theme** can be brought in with one command. kitty has hundreds of them
+([kitty-themes](https://github.com/kovidgoyal/kitty-themes) on GitHub, one `.conf` file each):
+download the file you like, then run
+
+```text
+mittens --import-theme Downloads\Tokyo-Night.conf
+```
+
+It reads the `foreground`, `background`, `cursor` and `color0` to `color15` lines, writes
+`themes\tokyo-night.toml` next to the config file (the name comes from the file name),
+prints the line to put in the config (`theme = "tokyo-night"`) and exits. It never replaces a
+theme that is already there, and it never goes online: the file is one you downloaded.
+Selection and link colors in the file are not used. Colors written as names (`red`) are
+refused with the line number; use `#rrggbb`.
+
 A file of yours with the name of a bundled theme wins over it. `theme` can also
 be a path (relative paths start in the config folder). Themes are read when the
 config is, so saving the file or the theme applies it to the open window.
@@ -119,4 +134,6 @@ every pane runs its own shell. The lines between panes are one pixel thick and
 reach the edges of the window. The part next to the focused pane, and the
 active tab, use the theme's bright blue (`color12`, light blue by default); the
 other lines are gray. The tab bar shows with two or more tabs
-(`tab_bar`). Keys: [Shortcuts](shortcuts.md).
+(`tab_bar`). Each tab shows its git branch after the title when the
+tabs have room ([The git branch](git-branch.md)), and a `!` in a yellow color when a pane in
+it rang the bell (`bell`), until you go there. Keys: [Shortcuts](shortcuts.md).

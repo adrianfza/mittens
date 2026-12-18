@@ -43,13 +43,26 @@ a line like this). A scenario is a few lines in `run.sh`. Use `CONFIG=<file>`
 in front of `scenario` to use another config.
 
 Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
+`session-file` (`--session` must give the same window as the same `--commands`),
 `tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
 `titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one),
 `titlebar-slide` (the bar slides in and out over several frames; films the window,
 so it needs `ffmpeg` and is skipped without it), `titlebar-maximize` (the maximize
 button answers `HTMAXBUTTON` and its click becomes `SC_MAXIMIZE`; read from Wine's
 message trace), `search` (Ctrl+Shift+F, typing, next match, no match, closing) and `search-pane` (moving to another pane closes the box), `padding`
-(a program that paints every cell: the margin must match), `padding-split`, `trail`.
+(a program that paints every cell: the margin must match), `padding-split`, `trail`,
+`search-title` (the search box slides down under the title bar and back) and `git-branch`
+(a replayed `OSC 9;9` points at a folder with a `.git/HEAD`: the branch must show in the
+title bar and on the tab, a detached head shows a short hash, and `git_branch = false`
+shows nothing; it looks at the top 72 pixels only, with `shot_top`, so the small label
+can't hide in the tolerance of a whole-window comparison), and
+`import-theme` (`--import-theme` writes the theme next to the config, refuses to replace one,
+and writes nothing for a file with no colors; no window, like `init-config`).
+
+`src/win/procdir.rs` has tests of its own that need Windows (or Wine): they read the folder of
+the test program and of a child `cmd`. With the Windows target and Wine installed:
+`cargo test --target x86_64-pc-windows-gnu --no-run`, then run the `mittens-<hash>.exe` that
+contains `win::` with `wine64 <exe> procdir`.
 
 The references were made with Wine's fonts, so they only match on a similar
 setup. They catch accidental changes when you rebuild, not differences between

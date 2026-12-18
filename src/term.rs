@@ -2,6 +2,7 @@
 //! asked for) come out.
 
 use crate::config::{Config, CursorStyle as CfgCursor, Osc52Mode};
+use crate::cwd;
 use crate::theme::Theme;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -72,6 +73,7 @@ pub enum Action {
     Bell,
     ClipboardStore(String),
     ClipboardLoad(ClipboardReply),
+    Cwd(std::path::PathBuf),
 }
 
 pub struct Terminal {
@@ -80,6 +82,7 @@ pub struct Terminal {
     events: Listener,
     pub size: GridSize,
     serial: u64,
+    cwd_scan: cwd::Scanner,
 }
 
 impl Terminal {
@@ -119,6 +122,7 @@ impl Terminal {
             events,
             size,
             serial: 0,
+            cwd_scan: cwd::Scanner::new(),
         }
     }
 
@@ -131,8 +135,13 @@ impl Terminal {
     /// Feed shell output.
     pub fn feed(&mut self, bytes: &[u8], theme: &Theme, cell_px: (u16, u16)) -> Vec<Action> {
         self.serial += 1;
+        let folder = self.cwd_scan.scan(bytes);
         self.parser.advance(&mut self.term, bytes);
-        self.take_actions(theme, cell_px)
+        let mut actions = self.take_actions(theme, cell_px);
+        if let Some(folder) = folder {
+            actions.push(Action::Cwd(folder));
+        }
+        actions
     }
 
     /// When a program starts a synchronized update (mode 2026), output is held back until it ends

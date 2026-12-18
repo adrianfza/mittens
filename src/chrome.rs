@@ -156,6 +156,8 @@ pub struct TabColors {
     pub inactive_text: Rgb,
     pub active: Rgb,
     pub active_text: Rgb,
+    /// An inactive tab that wants attention.
+    pub alert: Rgb,
 }
 
 /// Where one tab sits in the bar (cells; `x1` is one past the end).
@@ -168,6 +170,10 @@ pub struct Span {
 
 const MAX_TITLE: i32 = 24;
 const MIN_TITLE: i32 = 3;
+const MAX_TAG: i32 = 16;
+const TAG_JOIN: &str = " · ";
+const TAGGED_TITLE_FLOOR: i32 = 6;
+const ALERT_MARK: &str = "! ";
 
 pub(crate) fn cells(s: &str) -> i32 {
     s.chars().map(|c| c.width().unwrap_or(0) as i32).sum()
@@ -200,18 +206,49 @@ pub(crate) fn clip(title: &str, max: i32) -> String {
 /// clicks).
 pub fn tab_bar(
     titles: &[String],
+    tags: &[String],
+    alerts: &[bool],
     active: usize,
     width: i32,
     colors: &TabColors,
 ) -> (Vec<u8>, Vec<Span>) {
     let n = titles.len();
-    let overhead = |i: usize| 3 + (i + 1).to_string().len() as i32 + 1;
+    let alerted = |i: usize| i != active && alerts.get(i).copied().unwrap_or(false);
+    let overhead = |i: usize| {
+        3 + (i + 1).to_string().len() as i32 + 1 + if alerted(i) { cells(ALERT_MARK) } else { 0 }
+    };
     let total_overhead: i32 = (0..n).map(overhead).sum();
-    let max_title = ((width - total_overhead) / n.max(1) as i32).clamp(MIN_TITLE, MAX_TITLE);
+    let tags: Vec<Option<String>> = (0..n)
+        .map(|i| {
+            tags.get(i)
+                .map(|t| clip(t, MAX_TAG))
+                .filter(|t| !t.is_empty())
+        })
+        .collect();
+    let tag_cells: i32 = tags
+        .iter()
+        .flatten()
+        .map(|t| cells(TAG_JOIN) + cells(t))
+        .sum();
+    let fits = |extra: i32| (width - total_overhead - extra) / n.max(1) as i32;
+    let extra = if tag_cells > 0 && fits(tag_cells) >= TAGGED_TITLE_FLOOR {
+        tag_cells
+    } else {
+        0
+    };
+    let max_title = fits(extra).clamp(MIN_TITLE, MAX_TITLE);
     let labels: Vec<String> = titles
         .iter()
         .enumerate()
-        .map(|(i, t)| format!(" {} {} ", i + 1, clip(t, max_title)))
+        .map(|(i, t)| {
+            let tag = tags[i]
+                .as_ref()
+                .filter(|_| extra > 0)
+                .map(|t| format!("{TAG_JOIN}{t}"))
+                .unwrap_or_default();
+            let mark = if alerted(i) { ALERT_MARK } else { "" };
+            format!(" {} {mark}{}{tag} ", i + 1, clip(t, max_title))
+        })
         .collect();
     let widths: Vec<i32> = labels.iter().map(|l| cells(l)).collect();
 
@@ -230,6 +267,8 @@ pub fn tab_bar(
         }
         let (back, text, bold) = if i == active {
             (colors.active, colors.active_text, "\x1b[1m")
+        } else if alerted(i) {
+            (colors.bar, colors.alert, "\x1b[1m")
         } else {
             (colors.bar, colors.inactive_text, "\x1b[22m")
         };
@@ -259,11 +298,13 @@ pub struct SearchColors {
 }
 
 const SEARCH_LABEL: &str = " Find: ";
+const REGEX_LABEL: &str = " Regex: ";
 
 fn status_text(status: &Status) -> String {
     match status {
         Status::Empty => String::new(),
         Status::NoMatch => "no match".into(),
+        Status::BadPattern => "bad pattern".into(),
         Status::Found {
             index,
             total,
@@ -296,7 +337,14 @@ fn tail(text: &str, max: i32) -> String {
 
 /// Output that draws the one-row search box `width` cells wide: the query with a caret, and how
 /// many matches there are on the right.
-pub fn search_bar(width: i32, query: &str, status: &Status, colors: &SearchColors) -> Vec<u8> {
+pub fn search_bar(
+    width: i32,
+    query: &str,
+    status: &Status,
+    regex: bool,
+    colors: &SearchColors,
+) -> Vec<u8> {
+    let label = if regex { REGEX_LABEL } else { SEARCH_LABEL };
     let width = width.max(1);
     let status_label = status_text(status);
     let right = if status_label.is_empty() {
@@ -304,16 +352,16 @@ pub fn search_bar(width: i32, query: &str, status: &Status, colors: &SearchColor
     } else {
         cells(&status_label) + 2
     };
-    let room = (width - cells(SEARCH_LABEL) - right - 1).max(0);
+    let room = (width - cells(label) - right - 1).max(0);
     let shown = tail(query, room);
     let mut out = String::from("\x1b[?25l\x1b[2J\x1b[0m");
     out += &bg(colors.bar);
     out += &format!("\x1b[1;1H{}", " ".repeat(width as usize));
-    out += &format!("\x1b[1;1H{}{SEARCH_LABEL}", fg(colors.label));
+    out += &format!("\x1b[1;1H{}{label}", fg(colors.label));
     out += &format!("{}{shown}", fg(colors.text));
     out += &format!("{} {}", bg(colors.caret), bg(colors.bar));
     if right > 0 {
-        let warn = matches!(status, Status::NoMatch);
+        let warn = matches!(status, Status::NoMatch | Status::BadPattern);
         let color = if warn { colors.warning } else { colors.label };
         out += &format!("\x1b[1;{}H{} {status_label} ", width - right + 1, fg(color));
     }
@@ -344,6 +392,11 @@ mod tests {
         r: 200,
         g: 100,
         b: 50,
+    };
+    const ALERT: Rgb = Rgb {
+        r: 230,
+        g: 190,
+        b: 60,
     };
 
     fn screen(bytes: &[u8], cols: usize, rows: usize) -> Terminal {
@@ -483,6 +536,7 @@ mod tests {
             inactive_text: LINE,
             active: ACCENT,
             active_text: Rgb { r: 0, g: 0, b: 0 },
+            alert: ALERT,
         }
     }
 
@@ -492,7 +546,7 @@ mod tests {
 
     #[test]
     fn tabs_are_numbered_and_clickable() {
-        let (bytes, spans) = tab_bar(&titles(&["zsh", "nvim"]), 1, 40, &colors());
+        let (bytes, spans) = tab_bar(&titles(&["zsh", "nvim"]), &[], &[], 1, 40, &colors());
         let t = screen(&bytes, 40, 1);
         assert!(
             row(&t, 0, 40).starts_with(" 1 zsh  "),
@@ -529,7 +583,7 @@ mod tests {
     #[test]
     fn long_titles_are_cut_with_an_ellipsis() {
         let long = "a".repeat(80);
-        let (bytes, spans) = tab_bar(&titles(&[&long]), 0, 100, &colors());
+        let (bytes, spans) = tab_bar(&titles(&[&long]), &[], &[], 0, 100, &colors());
         let t = screen(&bytes, 100, 1);
         assert!(row(&t, 0, 100).contains('…'));
         assert_eq!(spans[0].x1 - spans[0].x0, 3 + 1 + 24);
@@ -538,7 +592,7 @@ mod tests {
     #[test]
     fn many_tabs_shrink_to_fit() {
         let names: Vec<String> = (0..8).map(|i| format!("a long title number {i}")).collect();
-        let (_, spans) = tab_bar(&names, 7, 70, &colors());
+        let (_, spans) = tab_bar(&names, &[], &[], 7, 70, &colors());
         assert_eq!(spans.len(), 8);
         assert!(spans.last().unwrap().x1 <= 70);
         assert!(spans[0].x1 - spans[0].x0 <= 8);
@@ -547,7 +601,7 @@ mod tests {
     #[test]
     fn the_active_tab_stays_visible() {
         let names: Vec<String> = (0..30).map(|i| format!("t{i}")).collect();
-        let (_, spans) = tab_bar(&names, 29, 40, &colors());
+        let (_, spans) = tab_bar(&names, &[], &[], 29, 40, &colors());
         assert!(spans.iter().any(|s| s.tab == 29));
         assert!(spans.iter().all(|s| s.x1 <= 40));
         assert!(spans[0].tab > 0, "the first ones scrolled out");
@@ -555,10 +609,184 @@ mod tests {
 
     #[test]
     fn control_characters_and_wide_text_are_handled() {
-        let (bytes, spans) = tab_bar(&titles(&["a\x1b[31mb\u{7}", "日本語"]), 0, 40, &colors());
+        let (bytes, spans) = tab_bar(
+            &titles(&["a\x1b[31mb\u{7}", "日本語"]),
+            &[],
+            &[],
+            0,
+            40,
+            &colors(),
+        );
         let t = screen(&bytes, 40, 1);
         assert!(!row(&t, 0, 40).contains('\x1b'));
         assert_eq!(spans[1].x1 - spans[1].x0, 10);
+    }
+
+    #[test]
+    fn an_alerted_tab_gets_a_mark_and_the_alert_color() {
+        let (bytes, spans) = tab_bar(
+            &titles(&["zsh", "build"]),
+            &[],
+            &[false, true],
+            0,
+            40,
+            &colors(),
+        );
+        let t = screen(&bytes, 40, 1);
+        let text = row(&t, 0, 40);
+        assert!(text.contains(" 2 ! build "), "{text:?}");
+        let at = text.find('!').unwrap();
+        let cell = &t.term.grid()[Point::new(Line(0), Column(at))];
+        let theme = Theme::from_config(&Config::default().colors);
+        let (fg, _) = theme.cell_colors(cell.fg, cell.bg, cell.flags, t.term.colors());
+        assert_eq!(fg, ALERT);
+        assert_eq!(
+            spans[1].x1 - spans[1].x0,
+            " 2 ! build ".chars().count() as i32
+        );
+    }
+
+    #[test]
+    fn the_tab_you_are_on_never_shows_an_alert() {
+        let (with, a) = tab_bar(
+            &titles(&["zsh", "build"]),
+            &[],
+            &[true, true],
+            0,
+            40,
+            &colors(),
+        );
+        let (without, b) = tab_bar(
+            &titles(&["zsh", "build"]),
+            &[],
+            &[false, true],
+            0,
+            40,
+            &colors(),
+        );
+        assert_eq!(with, without);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn missing_alerts_are_fine() {
+        let (_, spans) = tab_bar(&titles(&["a", "b", "c"]), &[], &[false], 0, 60, &colors());
+        assert_eq!(spans.len(), 3);
+    }
+
+    #[test]
+    fn alerts_and_branches_together_stay_inside_the_bar() {
+        let tags = titles(&["main", "main", "main"]);
+        for width in 10..90 {
+            let (_, spans) = tab_bar(
+                &titles(&["one", "two", "three"]),
+                &tags,
+                &[false, true, true],
+                1,
+                width,
+                &colors(),
+            );
+            assert!(spans.iter().all(|s| s.x1 <= width), "{width}");
+            assert!(spans.iter().any(|s| s.tab == 1), "{width}");
+        }
+    }
+
+    #[test]
+    fn a_tab_shows_its_branch_after_the_title() {
+        let (bytes, spans) = tab_bar(&titles(&["zsh"]), &titles(&["main"]), &[], 0, 40, &colors());
+        let t = screen(&bytes, 40, 1);
+        assert!(
+            row(&t, 0, 40).starts_with(" 1 zsh · main "),
+            "{:?}",
+            row(&t, 0, 40)
+        );
+        assert_eq!(
+            spans[0].x1 - spans[0].x0,
+            " 1 zsh · main ".chars().count() as i32
+        );
+    }
+
+    #[test]
+    fn only_the_tabs_with_a_branch_show_one() {
+        let tags = titles(&["", "dev"]);
+        let (bytes, spans) = tab_bar(&titles(&["zsh", "nvim"]), &tags, &[], 0, 60, &colors());
+        let t = screen(&bytes, 60, 1);
+        let text = row(&t, 0, 60);
+        assert!(text.starts_with(" 1 zsh  "), "{text:?}");
+        assert!(text.contains(" 2 nvim · dev "), "{text:?}");
+        assert_eq!(spans[0].x1 - spans[0].x0, 7);
+    }
+
+    #[test]
+    fn a_long_branch_is_cut_to_sixteen_cells() {
+        let tag = "feature/".to_string() + &"x".repeat(40);
+        let (bytes, _) = tab_bar(&titles(&["zsh"]), &[tag], &[], 0, 80, &colors());
+        let t = screen(&bytes, 80, 1);
+        let text = row(&t, 0, 80);
+        assert!(text.contains("feature/xxxxxxx…"), "{text:?}");
+        assert!(!text.contains("xxxxxxxx…"), "{text:?}");
+    }
+
+    #[test]
+    fn a_branch_with_control_characters_is_cleaned() {
+        let (bytes, _) = tab_bar(
+            &titles(&["zsh"]),
+            &titles(&["a\x1b[31mb\u{7}"]),
+            &[],
+            0,
+            40,
+            &colors(),
+        );
+        let t = screen(&bytes, 40, 1);
+        assert!(!row(&t, 0, 40).contains('\x1b'));
+    }
+
+    #[test]
+    fn a_blank_branch_shows_nothing() {
+        let (bytes, spans) = tab_bar(&titles(&["zsh"]), &titles(&["  "]), &[], 0, 40, &colors());
+        let t = screen(&bytes, 40, 1);
+        assert!(row(&t, 0, 40).starts_with(" 1 zsh  "));
+        assert_eq!(spans[0].x1 - spans[0].x0, 7);
+    }
+
+    #[test]
+    fn crowded_tabs_drop_their_branches_to_keep_their_titles() {
+        let names: Vec<String> = (0..6).map(|i| format!("title{i}")).collect();
+        let tags: Vec<String> = (0..6).map(|_| "main".to_string()).collect();
+        let (with, a) = tab_bar(&names, &tags, &[], 0, 60, &colors());
+        let (without, b) = tab_bar(&names, &[], &[], 0, 60, &colors());
+        assert_eq!(with, without);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn missing_tags_are_fine() {
+        let (_, spans) = tab_bar(
+            &titles(&["a", "b", "c"]),
+            &titles(&["x"]),
+            &[],
+            0,
+            60,
+            &colors(),
+        );
+        assert_eq!(spans.len(), 3);
+    }
+
+    #[test]
+    fn a_branch_never_pushes_a_tab_past_the_edge() {
+        let tags = titles(&["main", "main", "main"]);
+        for width in 10..80 {
+            let (_, spans) = tab_bar(
+                &titles(&["one", "two", "three"]),
+                &tags,
+                &[],
+                1,
+                width,
+                &colors(),
+            );
+            assert!(spans.iter().all(|s| s.x1 <= width), "{width}");
+            assert!(spans.iter().any(|s| s.tab == 1), "{width}");
+        }
     }
 
     fn search_colors() -> SearchColors {
@@ -592,7 +820,7 @@ mod tests {
     }
 
     fn bar_row(width: usize, query: &str, status: Status) -> (Terminal, String) {
-        let bytes = search_bar(width as i32, query, &status, &search_colors());
+        let bytes = search_bar(width as i32, query, &status, false, &search_colors());
         let t = screen(&bytes, width, 1);
         let text = row(&t, 0, width);
         (t, text)
@@ -644,6 +872,28 @@ mod tests {
     }
 
     #[test]
+    fn the_regex_mode_says_so_in_its_label() {
+        let bytes = search_bar(40, "a.c", &Status::Empty, true, &search_colors());
+        let t = screen(&bytes, 40, 1);
+        assert!(
+            row(&t, 0, 40).starts_with(" Regex: a.c"),
+            "{:?}",
+            row(&t, 0, 40)
+        );
+    }
+
+    #[test]
+    fn a_bad_pattern_is_said_in_words_and_in_the_warning_color() {
+        let (t, text) = bar_row(40, "(", Status::BadPattern);
+        assert!(text.ends_with(" bad pattern "), "{text:?}");
+        let at = text.find("bad pattern").unwrap();
+        let cell = &t.term.grid()[Point::new(Line(0), Column(at))];
+        let theme = Theme::from_config(&Config::default().colors);
+        let (fg, _) = theme.cell_colors(cell.fg, cell.bg, cell.flags, t.term.colors());
+        assert_eq!(fg, search_colors().warning);
+    }
+
+    #[test]
     fn an_empty_search_shows_no_count() {
         let (_, text) = bar_row(40, "", Status::Empty);
         assert_eq!(text.trim_end(), " Find:");
@@ -682,7 +932,7 @@ mod tests {
     #[test]
     fn a_tiny_bar_still_draws() {
         for width in 1..=12 {
-            let bytes = search_bar(width, "query", &found(1, 9, false), &search_colors());
+            let bytes = search_bar(width, "query", &found(1, 9, false), false, &search_colors());
             let t = screen(&bytes, width as usize, 1);
             assert_eq!(t.term.grid().columns(), width as usize);
         }

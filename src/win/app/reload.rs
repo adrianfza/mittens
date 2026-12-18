@@ -137,6 +137,10 @@ impl App {
             self.keymap = keymap;
         }
 
+        if ch.shell {
+            self.place_soon();
+        }
+
         if ch.shell && self.replay.is_none() {
             let probe = Probe::from_system(&self.cfg);
             match probe.launch(

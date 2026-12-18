@@ -5,6 +5,7 @@ mod input;
 mod output;
 mod pacer;
 mod paint;
+mod place;
 mod pointer;
 mod proc;
 mod reload;
@@ -17,6 +18,7 @@ mod tabs;
 use self::find::SearchState;
 use self::input::current_mods;
 use self::pacer::Pacer;
+use self::place::reported_folder;
 use self::pointer::{Down, Pointer};
 use self::proc::wndproc;
 use self::reload::{RELOAD_TICK, Reload};
@@ -29,7 +31,7 @@ use super::fonts::Fonts;
 use super::gpu::Device;
 use super::pty::Pty;
 use super::render::{PaneView, Renderer, Scene, TrailShape};
-use super::tabs::{Pane, Session, Tab, find_pane};
+use super::tabs::{Pane, Place, Session, Tab, find_pane};
 use crate::chrome::{self, Fill, Metrics, SearchColors, Span, TabColors};
 use crate::cli::{self, Args};
 use crate::config::{self, Config, RendererChoice, TabBarMode};
@@ -91,6 +93,7 @@ const TRAIL_TICK: u32 = 8;
 const TIMER_SELECT: usize = 7;
 const TIMER_TITLE: usize = 8;
 const TIMER_RELOAD: usize = 9;
+const TIMER_PLACE: usize = 10;
 const BATCH_BYTES: usize = 2 * 1024 * 1024;
 const FRAME: Duration = Duration::from_millis(16);
 const INPUT_WINDOW: Duration = Duration::from_millis(50);
@@ -180,6 +183,7 @@ struct Geom {
     title: Option<i32>,
     title_top: i32,
     title_shift: i32,
+    title_bottom: i32,
     window: (i32, i32),
 }
 
@@ -202,6 +206,7 @@ struct App {
     trail_key: (usize, i32, i32, i32, i32),
     trail_timer: bool,
     last_bell: Option<Instant>,
+    place_armed: bool,
     screenshot: Option<std::path::PathBuf>,
     shared: Arc<Shared>,
     focused: bool,
@@ -306,15 +311,18 @@ impl App {
 
     fn geom(&self) -> Geom {
         let f = &self.renderer.fonts;
+        let shift = self.title_shift();
+        let drawn = self.title_drawn();
         Geom {
             pad: f.pad,
             cell_w: f.cell_w,
             cell_h: f.cell_h,
             area: self.area(),
             bar: self.bar_for(self.session.tabs.len()),
-            title: self.title_drawn().then(|| self.bar_cells().1),
+            title: drawn.then(|| self.bar_cells().1),
             title_top: self.bar_top(),
-            title_shift: self.title_shift(),
+            title_shift: shift,
+            title_bottom: if drawn { self.bar_px() + shift } else { 0 },
             window: client_size(self.hwnd),
         }
     }

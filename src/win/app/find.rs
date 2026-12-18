@@ -64,7 +64,13 @@ impl App {
             },
         };
         let cols = self.search_cells();
-        let bytes = chrome::search_bar(cols, state.search.query(), &state.search.status(), &colors);
+        let bytes = chrome::search_bar(
+            cols,
+            state.search.query(),
+            &state.search.status(),
+            state.search.is_regex(),
+            &colors,
+        );
         let mut cfg = self.cfg.clone();
         cfg.terminal.scrollback = 0;
         let size = GridSize {
@@ -151,7 +157,14 @@ impl App {
     }
 
     pub(super) fn search_key(&mut self, vk: VIRTUAL_KEY, mods: Mods) -> bool {
-        if self.search.is_none() || mods.alt || (mods.ctrl && mods.shift) {
+        if self.search.is_none() {
+            return false;
+        }
+        if vk == 0x52 && mods.alt && !mods.ctrl && !mods.shift {
+            self.edit_search(Search::toggle_regex);
+            return true;
+        }
+        if mods.alt || (mods.ctrl && mods.shift) {
             return false;
         }
         match vk {

@@ -15,6 +15,10 @@ and changes in the same pull request as the code it describes.
 | [Mouse and clipboard](mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
 | [Search](search.md) | Finding text on the screen and in the scrollback, and jumping to the oldest or newest line |
 | [The title bar](title-bar.md) | The hidden title bar and its right-click menu |
+| [What mittens has](features.md) | The list of things a good terminal has, which ones mittens has, and what is missing |
+| [Notes on tmux](tmux-notes.md) | What tmux does for search, panes and status, and what mittens still lacks |
+| [What you need](requirements.md) | Every program needed to run, build, test and release mittens |
+| [The git branch](git-branch.md) | The branch in the title bar and on tabs: what is read, how, and the PowerShell and WSL lines |
 | [Appearance](appearance.md) | Fonts, icons, line height and letter spacing, themes and colors, the cursor trail |
 | [The installer](installer.md) | The setup program: what it asks, what it downloads (nothing, unless you tick it), silent install |
 | [Shells](shells.md) | zsh, bash, fish, Git Bash, PowerShell, cmd, WSL; MSYS2 and `pacman` |

@@ -120,6 +120,41 @@ Your own themes are files in `themes\` next to the config file
 (`%APPDATA%\mittens\themes\mine.toml` is `theme = "mine"`). A theme file
 has the same entries as the `[colors]` table, with no table header.
 
+`src/config/import.rs` makes such a file from a kitty theme (`mittens
+--import-theme`): `from_kitty(text)` keeps `foreground`, `background`, `cursor`
+and `color0` to `color15` (the last line for a key wins, `#rgb` is widened, a
+color that is not `#rgb` or `#rrggbb` is an error with its line number) and
+`import_kitty(source, config_path)` writes `themes\<name>.toml`, refusing to
+replace one that exists. The name comes from the file name, reduced to letters,
+digits and `-`, so a file can't be written outside `themes\`.
+
+## `src/git.rs`
+
+The branch of a folder, found by reading files and nothing else.
+
+`branch(dir)` walks up from `dir` (at most 64 parents) to the first `.git`. A
+`.git` *file* (`gitdir: path`, used by worktrees and submodules) is followed,
+a relative path being relative to the file. `HEAD` is read up to 1 KiB; `ref:
+refs/heads/x` is the branch `x`, anything else is a detached head and shows
+as `@` and seven letters of the hash. Names lose control characters and are cut
+at 48 characters, because a repository is somebody else's data and ends up in
+the title bar. Git is never started: that would cost milliseconds per prompt
+and make mittens depend on it. [The git branch](git-branch.md) is the user's side.
+
+## `src/cwd.rs`
+
+Which folder a shell is in, when it says so.
+
+`Scanner` looks at the output of a pane once, in pieces of any size, and keeps
+only the payload of `OSC 7` (`file://host/path`) and `OSC 9;9` (`"C:\path"`).
+Everything else is skipped without being stored (an `OSC 52` clipboard
+message can be megabytes), and the plain text between escape sequences is
+skipped with a byte search, so the cost on `cat bigfile` is small. The
+paths are converted to Windows paths (`/c/Users/x`, `/mnt/c/x` become
+`C:\Users\x`); a Linux-only path gives nothing, because there is no Windows path
+to read a `.git` from. `from_process` and `from_utf16_le` clean up what the window
+side reads out of a process.
+
 ## `src/keymap.rs`
 
 Keyboard shortcuts: which key combination runs which command.
@@ -167,6 +202,7 @@ The library is the backend, the binary is the window:
 - [`theme`], [`trail`], [`chrome`], [`boxdraw`], [`cmap`]: how things look
 - [`titlebar`], [`menu`]: the hidden title bar and its right-click menu
 - [`shell`], [`cli`]: which shell to start, and the command line
+- [`git`], [`cwd`]: the branch of a folder, and the folder a shell reports
 
 ## `src/menu.rs`
 
@@ -228,9 +264,22 @@ panes is tested here, on any machine, without opening a window.
   starts shells (ConPTY)── Child ────▶  Pane.pty (a `Child`)
 ```
 
+Each pane also has a `Place`: the folder the shell reported (`reported`), the
+folder in use (`cwd`, the reported one or what `Child::cwd` reads from the
+process) and the git branch there. `Pane::refresh_place` updates it, and says
+whether anything changed; it keeps the place of the `.git` folder it found, so
+a prompt in the same folder costs one small file read.
+
+`Session::alert(pane)` marks a tab that is not shown when one of its panes rings the bell;
+`switch_tab` and the removal of the shown tab clear the mark, and `chrome::tab_bar` draws it.
+
 ## `src/shell.rs`
 
 Finds the shells installed on this machine and decides how to launch them.
+
+`process_folder_follows_cd` says whether the folder stored in a shell's process
+changes when the shell changes folder: yes for cmd and the MSYS2 shells, no for
+PowerShell (it keeps its own location) and for the WSL launchers.
 
 zsh, bash and fish come from MSYS2, which is also where `pacman` lives.
 They are started directly (not through `msys2_shell.cmd`), which skips a
@@ -297,6 +346,21 @@ the box when the active pane is no longer the one it was opened on and
 refreshes the matches when the terminal changed (a timer makes sure the last
 change is picked up when output stops). The box itself is a one-row terminal
 in `Layers::search`, drawn as an overlay at the top right of the active pane.
+
+## `src/win/app/place.rs`
+
+Keeps each pane's folder and branch current without a polling timer. After a
+batch of output `place_soon` arms a 150 ms one-shot timer (if it isn't armed);
+when it fires every pane asks `Pane::refresh_place` and, if something changed,
+the bar and tab labels are rebuilt. An idle window runs nothing.
+
+## `src/win/procdir.rs`
+
+Reads the current folder of another process: `NtQueryInformationProcess` gives
+the address of its PEB, the PEB points at the process parameters, and the
+parameters hold the folder as a `UNICODE_STRING`, read with `ReadProcessMemory`
+(read access to a process of the same user, nothing is written). 32-bit processes
+are left alone because their parameters sit in another PEB.
 
 ## `src/win/app/pointer.rs`
 

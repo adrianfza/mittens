@@ -1,13 +1,29 @@
 //! The terminal's backend: tabs, panes and what happens to them.
 
+use crate::git::{self, Branch};
 use crate::layout::{Axis, Dir, Layout, PaneId, Rect};
 use crate::term::Terminal;
+use std::path::PathBuf;
 use std::time::Instant;
 
 /// What a pane needs from whatever runs its program.
 pub trait Child {
     fn write(&mut self, bytes: &[u8]);
     fn kill(&mut self);
+    /// The folder the program is in, when it can be asked (not every program can).
+    fn cwd(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// Where a pane's shell is: its folder, and the git branch there.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Place {
+    /// What the shell said with `OSC 7` or `OSC 9;9`; it wins over asking the program.
+    pub reported: Option<PathBuf>,
+    pub cwd: Option<PathBuf>,
+    pub branch: Option<Branch>,
+    git_dir: Option<PathBuf>,
 }
 
 /// One shell (or replayed file) with its screen.
@@ -21,9 +37,39 @@ pub struct Pane<C> {
     /// Shown when the program hasn't set a title: the shell's name.
     pub label: String,
     pub started: Instant,
+    pub place: Place,
 }
 
 impl<C: Child> Pane<C> {
+    /// Looks again at the folder and branch; true when either changed. `git` false skips the
+    /// branch.
+    pub fn refresh_place(&mut self, git: bool) -> bool {
+        let cwd = self
+            .place
+            .reported
+            .clone()
+            .or_else(|| self.pty.as_ref().and_then(Child::cwd));
+        let mut changed = false;
+        if cwd != self.place.cwd {
+            self.place.git_dir = None;
+            self.place.cwd = cwd;
+            changed = true;
+        }
+        if git && self.place.git_dir.is_none() {
+            self.place.git_dir = self.place.cwd.as_deref().and_then(git::git_dir);
+        }
+        let branch = if git {
+            self.place.git_dir.as_deref().and_then(git::head)
+        } else {
+            None
+        };
+        if branch != self.place.branch {
+            self.place.branch = branch;
+            changed = true;
+        }
+        changed
+    }
+
     pub fn display_title(&self) -> &str {
         self.title
             .as_deref()
@@ -51,6 +97,8 @@ pub struct Tab<C> {
     pub active: PaneId,
     /// The pane shown alone, filling the tab.
     pub zoomed: Option<PaneId>,
+    /// A pane here rang the bell while the tab was not shown.
+    pub alert: bool,
 }
 
 impl<C: Child> Tab<C> {
@@ -59,6 +107,7 @@ impl<C: Child> Tab<C> {
             layout: Layout::new(pane.id),
             active: pane.id,
             zoomed: None,
+            alert: false,
             panes: vec![pane],
         }
     }
@@ -182,6 +231,23 @@ impl<C: Child> Session<C> {
         self.current = self.tabs.len() - 1;
     }
 
+    /// A pane wants attention (it rang the bell). Marks its tab unless that tab is the one shown;
+    /// true if the mark is new.
+    pub fn alert(&mut self, pane: PaneId) -> bool {
+        let shown = self.current;
+        let Some((i, tab)) = self
+            .tabs
+            .iter_mut()
+            .enumerate()
+            .find(|(_, t)| t.panes.iter().any(|p| p.id == pane))
+        else {
+            return false;
+        };
+        let new = i != shown && !tab.alert;
+        tab.alert |= i != shown;
+        new
+    }
+
     /// Shows tab `i`.
     pub fn switch_tab(&mut self, i: usize) -> Option<(PaneId, PaneId)> {
         if i >= self.tabs.len() || i == self.current {
@@ -189,6 +255,7 @@ impl<C: Child> Session<C> {
         }
         let before = self.tab().active;
         self.current = i;
+        self.tabs[i].alert = false;
         Some((before, self.tab().active))
     }
 
@@ -242,6 +309,7 @@ impl<C: Child> Session<C> {
             self.current -= 1;
         }
         self.current = self.current.min(self.tabs.len() - 1);
+        self.tabs[self.current].alert = false;
         Closed::Tab
     }
 
@@ -387,6 +455,7 @@ mod tests {
     #[derive(Default, Clone)]
     struct Fake {
         log: Rc<RefCell<Vec<String>>>,
+        dir: Option<PathBuf>,
     }
 
     impl Child for Fake {
@@ -397,6 +466,9 @@ mod tests {
         }
         fn kill(&mut self) {
             self.log.borrow_mut().push("kill".into());
+        }
+        fn cwd(&self) -> Option<PathBuf> {
+            self.dir.clone()
         }
     }
 
@@ -412,10 +484,14 @@ mod tests {
         Pane {
             id,
             terminal: Terminal::new(&Config::default(), GridSize { cols: 10, rows: 5 }),
-            pty: Some(Fake { log: log.clone() }),
+            pty: Some(Fake {
+                log: log.clone(),
+                dir: None,
+            }),
             title: None,
             label: format!("pane{id}"),
             started: Instant::now(),
+            place: Place::default(),
         }
     }
 
@@ -599,6 +675,86 @@ mod tests {
         assert_eq!(s.switch_tab(7), None);
     }
 
+    fn three_tabs() -> (Session<Fake>, [PaneId; 3]) {
+        let (mut s, log) = start();
+        for _ in 0..2 {
+            let p = pane(&mut s, &log);
+            s.push_tab(p);
+        }
+        let ids = [0, 1, 2].map(|i| s.tabs[i].active);
+        s.switch_tab(0);
+        (s, ids)
+    }
+
+    #[test]
+    fn a_bell_in_a_hidden_tab_marks_it() {
+        let (mut s, ids) = three_tabs();
+        assert!(s.alert(ids[1]));
+        assert!(s.tabs[1].alert);
+        assert!(!s.tabs[2].alert);
+    }
+
+    #[test]
+    fn marking_a_tab_again_is_not_news() {
+        let (mut s, ids) = three_tabs();
+        assert!(s.alert(ids[2]));
+        assert!(!s.alert(ids[2]));
+        assert!(s.tabs[2].alert);
+    }
+
+    #[test]
+    fn a_bell_in_the_shown_tab_marks_nothing() {
+        let (mut s, ids) = three_tabs();
+        assert!(!s.alert(ids[0]));
+        assert!(!s.tabs[0].alert);
+    }
+
+    #[test]
+    fn a_bell_from_a_pane_that_is_gone_marks_nothing() {
+        let (mut s, _) = three_tabs();
+        assert!(!s.alert(999));
+        assert!(s.tabs.iter().all(|t| !t.alert));
+    }
+
+    #[test]
+    fn going_to_a_marked_tab_clears_its_mark() {
+        let (mut s, ids) = three_tabs();
+        s.alert(ids[1]);
+        s.alert(ids[2]);
+        s.switch_tab(1);
+        assert!(!s.tabs[1].alert);
+        assert!(s.tabs[2].alert);
+    }
+
+    #[test]
+    fn a_split_pane_in_a_hidden_tab_marks_its_tab() {
+        let (mut s, log) = start();
+        let second = pane(&mut s, &log);
+        s.push_tab(second);
+        s.switch_tab(1);
+        let extra = split(&mut s, &log, Axis::Columns);
+        s.switch_tab(0);
+        assert!(s.alert(extra));
+        assert!(s.tabs[1].alert);
+    }
+
+    #[test]
+    fn closing_the_shown_tab_clears_the_mark_of_the_one_that_takes_its_place() {
+        let (mut s, ids) = three_tabs();
+        s.alert(ids[1]);
+        s.remove_tab(0);
+        assert_eq!(s.current, 0);
+        assert!(!s.tabs[0].alert);
+    }
+
+    #[test]
+    fn a_new_tab_starts_unmarked() {
+        let (mut s, log) = start();
+        let p = pane(&mut s, &log);
+        s.push_tab(p);
+        assert!(!s.tab().alert);
+    }
+
     #[test]
     fn tab_neighbors_wrap_and_nine_is_the_last() {
         let (mut s, log) = start();
@@ -671,5 +827,161 @@ mod tests {
         s.push_tab(p);
         s.kill_all();
         assert_eq!(log.borrow().iter().filter(|l| *l == "kill").count(), 3);
+    }
+
+    fn repo(name: &str, head: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("mittens-place-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join(".git").join("HEAD"), head).unwrap();
+        root
+    }
+
+    fn lone() -> Pane<Fake> {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let mut s = Session::new();
+        pane(&mut s, &log)
+    }
+
+    #[test]
+    fn a_pane_that_cannot_say_where_it_is_has_no_place() {
+        let mut p = lone();
+        assert!(!p.refresh_place(true));
+        assert_eq!(p.place, Place::default());
+    }
+
+    #[test]
+    fn the_program_s_folder_and_branch_are_found() {
+        let root = repo("program", "ref: refs/heads/topic\n");
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(root.clone());
+        assert!(p.refresh_place(true));
+        assert_eq!(p.place.cwd, Some(root.clone()));
+        assert_eq!(
+            p.place.branch.as_ref().map(|b| b.name.as_str()),
+            Some("topic")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nothing_changed_means_false() {
+        let root = repo("same", "ref: refs/heads/topic\n");
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(root.clone());
+        assert!(p.refresh_place(true));
+        assert!(!p.refresh_place(true));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_branch_switch_in_the_same_folder_is_noticed() {
+        let root = repo("switch", "ref: refs/heads/one\n");
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(root.clone());
+        p.refresh_place(true);
+        std::fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/two\n").unwrap();
+        assert!(p.refresh_place(true));
+        assert_eq!(
+            p.place.branch.as_ref().map(|b| b.name.as_str()),
+            Some("two")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_repository_made_later_in_the_same_folder_is_noticed() {
+        let root = std::env::temp_dir().join(format!("mittens-place-later-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(root.clone());
+        p.refresh_place(true);
+        let had = p.place.branch.clone();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/fresh\n").unwrap();
+        assert!(p.refresh_place(true));
+        assert_eq!(
+            p.place.branch.as_ref().map(|b| b.name.as_str()),
+            Some("fresh")
+        );
+        assert_ne!(had, p.place.branch);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn leaving_the_repository_drops_the_branch() {
+        let root = repo("leave", "ref: refs/heads/topic\n");
+        let outside =
+            std::env::temp_dir().join(format!("mittens-place-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&outside).unwrap();
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(root.clone());
+        p.refresh_place(true);
+        p.pty.as_mut().unwrap().dir = Some(outside.clone());
+        assert!(p.refresh_place(true));
+        assert_eq!(p.place.cwd, Some(outside.clone()));
+        assert_ne!(
+            p.place.branch.as_ref().map(|b| b.name.as_str()),
+            Some("topic")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn what_the_shell_reports_wins_over_asking_the_program() {
+        let said = repo("said", "ref: refs/heads/said\n");
+        let asked = repo("asked", "ref: refs/heads/asked\n");
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(asked.clone());
+        p.place.reported = Some(said.clone());
+        p.refresh_place(true);
+        assert_eq!(p.place.cwd, Some(said.clone()));
+        assert_eq!(
+            p.place.branch.as_ref().map(|b| b.name.as_str()),
+            Some("said")
+        );
+        let _ = std::fs::remove_dir_all(&said);
+        let _ = std::fs::remove_dir_all(&asked);
+    }
+
+    #[test]
+    fn with_git_off_the_folder_is_known_but_not_the_branch() {
+        let root = repo("off", "ref: refs/heads/topic\n");
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(root.clone());
+        assert!(p.refresh_place(false));
+        assert_eq!(p.place.cwd, Some(root.clone()));
+        assert_eq!(p.place.branch, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn turning_git_off_clears_a_branch_already_shown() {
+        let root = repo("clear", "ref: refs/heads/topic\n");
+        let mut p = lone();
+        p.pty.as_mut().unwrap().dir = Some(root.clone());
+        p.refresh_place(true);
+        assert!(p.refresh_place(false));
+        assert_eq!(p.place.branch, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_pane_without_a_program_uses_only_what_the_shell_reported() {
+        let root = repo("replay", "ref: refs/heads/topic\n");
+        let mut p = lone();
+        p.pty = None;
+        assert!(!p.refresh_place(true));
+        p.place.reported = Some(root.clone());
+        assert!(p.refresh_place(true));
+        assert_eq!(
+            p.place.branch.as_ref().map(|b| b.name.as_str()),
+            Some("topic")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

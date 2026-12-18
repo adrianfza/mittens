@@ -50,6 +50,9 @@ impl App {
         if reply_queued && self.shared.key_us.load(SeqCst) != 0 {
             self.reply_parsed = true;
         }
+        if parsed > 0 {
+            self.place_soon();
+        }
         self.invalidate();
         self.answering_input() || self.last_paint.elapsed() >= FRAME
     }

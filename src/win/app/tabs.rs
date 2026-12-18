@@ -93,8 +93,9 @@ impl App {
         let mut terminal = Terminal::new(&self.cfg, size);
         let mut pty = None;
         let mut label = String::from("replay");
+        let mut place = Place::default();
         if let Some(bytes) = &self.replay {
-            terminal.feed(bytes, &self.theme, cell);
+            place.reported = reported_folder(terminal.feed(bytes, &self.theme, cell));
         } else if let Some(spec) = spec {
             label = spec.label.clone();
             let shell_size = (size.cols as u16, size.rows as u16);
@@ -106,6 +107,7 @@ impl App {
                 }
             }
         }
+        self.place_soon();
         Pane {
             id,
             terminal,
@@ -113,6 +115,7 @@ impl App {
             title: None,
             label,
             started: Instant::now(),
+            place,
         }
     }
 

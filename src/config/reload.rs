@@ -100,6 +100,7 @@ mod tests {
         check("title_bar = \"native\"", |c| c.frame);
         check("[keys]\n\"ctrl+shift+n\" = \"new_tab\"", |c| c.keys);
         check("shell = \"cmd\"", |c| c.shell);
+        check("git_branch = false", |c| c.shell);
         check("[[profiles]]\nname = \"a\"\nshell = \"cmd\"", |c| c.shell);
         check("scrollback = 500", |c| c.terminal);
     }

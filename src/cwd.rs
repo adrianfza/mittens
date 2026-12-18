@@ -156,10 +156,8 @@ pub fn from_utf16_le(bytes: &[u8]) -> Option<PathBuf> {
     if !bytes.len().is_multiple_of(2) {
         return None;
     }
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let units: Vec<u16> = pairs.iter().map(|&c| u16::from_le_bytes(c)).collect();
     from_process(&String::from_utf16(&units).ok()?)
 }
 

@@ -238,6 +238,9 @@ pub enum Button {
 
 /// How wide a button is, in cells.
 pub const BUTTON_CELLS: i32 = 6;
+const MAX_TAG: i32 = 24;
+const TAG_GAP: i32 = 2;
+const MIN_TITLE_ROOM: i32 = 8;
 
 /// Where a button is in the bar (cells; `x1` is one past the end).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +253,8 @@ pub struct ButtonSpan {
 pub struct BarColors {
     pub bar: Rgb,
     pub text: Rgb,
+    /// The branch beside the buttons.
+    pub tag: Rgb,
     /// Behind a button under the pointer.
     pub hover: Rgb,
     /// Behind the close button under the pointer, and its glyph.
@@ -259,6 +264,7 @@ pub struct BarColors {
 
 pub fn bar(
     title: &str,
+    tag: &str,
     width: i32,
     hover: Option<Button>,
     colors: &BarColors,
@@ -295,7 +301,19 @@ pub fn bar(
         x += BUTTON_CELLS;
     }
 
-    let room = width - 2 - BUTTON_CELLS * shown as i32 - 1;
+    let mut room = width - 2 - BUTTON_CELLS * shown as i32 - 1;
+    let tag = clip(tag, MAX_TAG);
+    let tag_cells = cells(&tag);
+    if tag_cells > 0 && room - tag_cells - TAG_GAP >= MIN_TITLE_ROOM {
+        let at = width - BUTTON_CELLS * shown as i32 - 1 - tag_cells;
+        out += &format!(
+            "\x1b[{row};{}H{}{}{tag}",
+            at + 1,
+            bg(colors.bar),
+            fg(colors.tag)
+        );
+        room -= tag_cells + TAG_GAP;
+    }
     if room >= 3 {
         let text = clip(title, room);
         debug_assert!(cells(&text) <= room);
@@ -718,6 +736,11 @@ mod tests {
                 g: 200,
                 b: 200,
             },
+            tag: Rgb {
+                r: 90,
+                g: 160,
+                b: 250,
+            },
             hover: Rgb {
                 r: 50,
                 g: 50,
@@ -737,7 +760,16 @@ mod tests {
     }
 
     fn draw(title: &str, width: i32, hover: Option<Button>) -> (Terminal, Vec<ButtonSpan>) {
-        let (bytes, spans) = bar(title, width, hover, &colors());
+        draw_tagged(title, "", width, hover)
+    }
+
+    fn draw_tagged(
+        title: &str,
+        tag: &str,
+        width: i32,
+        hover: Option<Button>,
+    ) -> (Terminal, Vec<ButtonSpan>) {
+        let (bytes, spans) = bar(title, tag, width, hover, &colors());
         let cfg = Config::default();
         let size = GridSize {
             cols: width as usize,
@@ -773,6 +805,79 @@ mod tests {
         assert_eq!(spans[2].x1, 60);
         assert_eq!(spans[1].x1, spans[2].x0);
         assert_eq!(spans[0].x1, spans[1].x0);
+    }
+
+    fn fg_at(t: &Terminal, x: usize) -> alacritty_terminal::vte::ansi::Color {
+        t.term.grid()[Point::new(Line(0), Column(x))].fg
+    }
+
+    #[test]
+    fn the_branch_sits_just_left_of_the_buttons() {
+        let (t, _) = draw_tagged("mittens · zsh", "main", 80, None);
+        let text = row(&t);
+        let at = text
+            .chars()
+            .collect::<Vec<_>>()
+            .windows(4)
+            .position(|w| w == ['m', 'a', 'i', 'n'])
+            .expect("branch shown");
+        assert_eq!(at + 4 + 1 + BUTTON_CELLS as usize * 3, 80, "{text:?}");
+        assert!(text.starts_with("  mittens · zsh"), "{text:?}");
+        let blue = alacritty_terminal::vte::ansi::Color::Spec(colors().tag);
+        assert_eq!(fg_at(&t, at), blue);
+        assert_ne!(fg_at(&t, 3), blue);
+    }
+
+    #[test]
+    fn no_branch_leaves_the_bar_as_it_was() {
+        let (a, _) = draw_tagged("mittens · zsh", "", 80, None);
+        let (b, _) = draw("mittens · zsh", 80, None);
+        assert_eq!(row(&a), row(&b));
+    }
+
+    #[test]
+    fn a_long_title_is_cut_before_it_reaches_the_branch() {
+        let long = "t".repeat(200);
+        let (t, _) = draw_tagged(&long, "main", 80, None);
+        let text = row(&t);
+        let chars: Vec<char> = text.chars().collect();
+        let ellipsis = chars.iter().position(|&c| c == '…').expect("cut title");
+        let tag_at = chars
+            .windows(4)
+            .position(|w| w == ['m', 'a', 'i', 'n'])
+            .unwrap();
+        assert!(ellipsis + 1 + TAG_GAP as usize <= tag_at, "{text:?}");
+    }
+
+    #[test]
+    fn a_narrow_bar_drops_the_branch_and_keeps_the_title() {
+        let (t, _) = draw_tagged("mittens · zsh", "main", 34, None);
+        let text = row(&t);
+        assert!(!text.contains("main"), "{text:?}");
+        assert!(text.contains("mittens"), "{text:?}");
+    }
+
+    #[test]
+    fn a_long_branch_is_cut_and_control_characters_are_cleaned() {
+        let (t, _) = draw_tagged("zsh", &format!("feat/{}", "y".repeat(80)), 120, None);
+        let text = row(&t);
+        assert!(text.contains("feat/yyyy"), "{text:?}");
+        assert!(text.contains('…'), "{text:?}");
+        let (t, _) = draw_tagged("zsh", "a\x1b[31mb", 120, None);
+        assert!(!row(&t).contains('\x1b'));
+    }
+
+    #[test]
+    fn the_branch_never_reaches_the_buttons() {
+        for width in 1..140 {
+            let (t, spans) = draw_tagged("mittens · zsh", "release/very-long-branch", width, None);
+            let text = row(&t);
+            if let Some(first) = spans.first() {
+                let left: String = text.chars().take(first.x0 as usize).collect();
+                assert!(left.chars().count() <= width as usize, "{width}");
+            }
+            assert_eq!(text.chars().count(), width as usize, "{width}");
+        }
     }
 
     fn extent(fills: &[Fill]) -> [i32; 4] {

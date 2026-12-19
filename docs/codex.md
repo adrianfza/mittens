@@ -43,6 +43,30 @@ Do this before you merge anything it made:
 If it did something you did not ask for, throw the branch away (`git switch main`,
 `git branch -D <branch>`) and give it a narrower task.
 
+## Specialists
+
+For longer work the project has five specialists, written once for Codex
+(`.codex/agents/*.toml`) and once for Claude Code (`.claude/agents/*.md`):
+
+| Specialist | Use it to | Edits files |
+|---|---|---|
+| analyst | turn an idea into a small task: find what is unclear or missing, draft the issue | no |
+| designer | decide how something should work, with two or three options and what each costs | no |
+| builder | write one agreed task on its branch | yes, only the files the task names |
+| reviewer | review a change independently of whoever wrote it | no |
+| verifier | run fmt, test and clippy, and say what else would prove the change | no |
+
+You rarely call them by hand: the assistant hands a bounded question to one of them when that
+saves work, two at a time at most. Small questions it answers itself. The settings are in
+`.codex/config.toml` (no model is named, so your account's own default is used) and in
+`.claude/settings.json`, which also tells Claude Code never to read `mittens.log`.
+The rules they follow are the ones in [AGENTS.md](../AGENTS.md); a specialist that wrote code reports
+the branch name, the files changed, the checks and their results, and a commit message.
+
+The idea comes from a project of a colleague (Dorin), where the same five roles only advise
+and the person writes the code. Here the builder writes, because the work is split into small
+tasks you check yourself, as described above.
+
 ## Why the rules are like this
 
 - It works on **a branch** and does not commit: you decide what goes into the project.

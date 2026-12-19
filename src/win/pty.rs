@@ -1,6 +1,7 @@
 //! Runs the shell inside a ConPTY (the pseudo console built into Windows 10+).
 
-use crate::shell::{ShellSpec, common_env};
+use super::procdir;
+use crate::shell::{ShellSpec, common_env, process_folder_follows_cd};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -9,6 +10,7 @@ pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    pid: Option<u32>,
 }
 
 fn start_dir() -> Option<PathBuf> {
@@ -42,6 +44,9 @@ impl crate::session::Child for Pty {
     }
     fn kill(&mut self) {
         Pty::kill(self)
+    }
+    fn cwd(&self) -> Option<PathBuf> {
+        self.pid.and_then(procdir::current_dir)
     }
 }
 
@@ -80,6 +85,9 @@ impl Pty {
         drop(pair.slave);
 
         let killer = child.clone_killer();
+        let pid = child
+            .process_id()
+            .filter(|_| process_folder_follows_cd(&spec.program));
         let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
@@ -110,6 +118,7 @@ impl Pty {
             master: pair.master,
             writer,
             killer,
+            pid,
         })
     }
 

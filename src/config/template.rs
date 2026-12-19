@@ -30,6 +30,10 @@ msystem = "UCRT64"
 # starts one.
 # default_profile = "work"
 
+# Show the git branch of the folder a shell is in, in the title bar and on its
+# tab. mittens only reads the .git/HEAD file for it; it never starts git.
+git_branch = true
+
 # ---- Fonts -------------------------------------------------------------------
 
 font_family = "Cascadia Mono"
@@ -117,7 +121,8 @@ scrollback = 10000      # lines kept above the screen
 # "write" allows that, "read-write" lets them read it too, "off" neither.
 osc52 = "write"
 # When a program rings the bell: "flash" (flash the taskbar button while mittens
-# isn't the window in front), "sound", "both" or "none".
+# isn't the window in front, and mark the tab with a "!" when the bell rang in
+# a tab you are not looking at), "sound", "both" or "none".
 bell = "flash"
 # Lets programs ask for the kitty keyboard protocol (Ctrl+I apart from Tab,
 # Shift+Enter, key releases). Off until you try it: see docs/kitty-keyboard.md.

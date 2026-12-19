@@ -13,6 +13,8 @@ Usage: mittens [options]
   -p, --profile <name>     start the profile of that name from [[profiles]] in the config
   -c, --config <path>      use this config file instead of %APPDATA%\\mittens\\config.toml
   -r, --renderer <name>    gpu, gdi or auto (overrides the config)
+      --import-theme <file>  turn a kitty theme file (.conf) into a mittens theme, print
+                           its name and exit
       --list-shells        print the shells found on this PC and exit
       --init-config        write the config file (with --shell in it) if there is
                            none yet, print where it is and exit; never changes an
@@ -21,6 +23,8 @@ Usage: mittens [options]
       --log                record everything sent to/from the shell in %TEMP%\\mittens.log
       --replay <file>      show a file of raw terminal output instead of starting a
                            shell (for testing how things are drawn)
+      --session <file>     run the commands in this text file at startup, one per
+                           line, to open your usual tabs and splits
       --commands <list>    run these commands at startup, comma separated, like
                            split_right,split_down,new_tab (see [keys] in the config)
       --screenshot <file>  save a picture of the window (a .bmp file) just before
@@ -39,14 +43,34 @@ pub struct Args {
     pub renderer: Option<RendererChoice>,
     pub list_shells: bool,
     pub init_config: bool,
+    pub import_theme: Option<PathBuf>,
     pub bench: bool,
     pub log: bool,
     pub replay: Option<PathBuf>,
+    pub session: Option<PathBuf>,
     pub commands: Vec<String>,
     pub screenshot: Option<PathBuf>,
     pub exit_after: Option<u64>,
     pub help: bool,
     pub version: bool,
+}
+
+/// The commands of a session file: one per line (or several separated by commas), `#` starts a
+/// comment. A name that is not a command is an error that names the line.
+pub fn session_commands(text: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    for (i, line) in text.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or_default();
+        for name in line.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+            match crate::keymap::parse_command(name) {
+                Some(Some(_)) => out.push(name.to_string()),
+                Some(None) => {}
+                None => return Err(format!("line {}: {name:?} is not a command", i + 1)),
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
@@ -70,9 +94,11 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "-r" | "--renderer" => out.renderer = Some(value("--renderer")?.parse()?),
             "--list-shells" => out.list_shells = true,
             "--init-config" => out.init_config = true,
+            "--import-theme" => out.import_theme = Some(PathBuf::from(value("--import-theme")?)),
             "--bench" => out.bench = true,
             "--log" => out.log = true,
             "--replay" => out.replay = Some(PathBuf::from(value("--replay")?)),
+            "--session" => out.session = Some(PathBuf::from(value("--session")?)),
             "--commands" => {
                 out.commands = value("--commands")?
                     .split(',')
@@ -380,5 +406,71 @@ mod tests {
             p(&["--wat"]).unwrap_err(),
             "unknown option: --wat (try --help)"
         );
+    }
+
+    #[test]
+    fn a_session_file_is_a_list_of_commands() {
+        let text =
+            "# my usual layout\nsplit_right\n\n  new_tab  # a second tab\nsplit_down, focus_left\n";
+        assert_eq!(
+            session_commands(text).unwrap(),
+            ["split_right", "new_tab", "split_down", "focus_left"]
+        );
+    }
+
+    #[test]
+    fn a_session_file_may_be_empty_or_all_comments() {
+        assert!(session_commands("").unwrap().is_empty());
+        assert!(
+            session_commands("# nothing\n   \n#more")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_session_file_skips_none_and_accepts_windows_line_ends() {
+        assert_eq!(
+            session_commands("new_tab\r\nnone\r\nsplit_right\r\n").unwrap(),
+            ["new_tab", "split_right"]
+        );
+    }
+
+    #[test]
+    fn a_session_file_saved_with_a_byte_order_mark_still_reads() {
+        assert_eq!(session_commands("\u{feff}new_tab\n").unwrap(), ["new_tab"]);
+    }
+
+    #[test]
+    fn a_session_file_names_the_bad_line() {
+        let e = session_commands("new_tab\n\nsplit_sideways\n").unwrap_err();
+        assert!(e.contains("line 3"), "{e}");
+        assert!(e.contains("split_sideways"), "{e}");
+    }
+
+    #[test]
+    fn the_import_theme_flag_takes_a_path() {
+        assert_eq!(
+            p(&["--import-theme", "Nord.conf"]).unwrap().import_theme,
+            Some(PathBuf::from("Nord.conf"))
+        );
+        assert!(
+            p(&["--import-theme"])
+                .unwrap_err()
+                .contains("needs a value")
+        );
+    }
+
+    #[test]
+    fn the_session_flag_takes_a_path() {
+        assert_eq!(
+            p(&["--session", "work.txt"]).unwrap().session,
+            Some(PathBuf::from("work.txt"))
+        );
+        assert_eq!(
+            p(&["--session=a b.txt"]).unwrap().session,
+            Some(PathBuf::from("a b.txt"))
+        );
+        assert!(p(&["--session"]).unwrap_err().contains("needs a value"));
     }
 }

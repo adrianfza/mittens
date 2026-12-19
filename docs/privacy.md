@@ -15,6 +15,11 @@ type, passwords included, passes through it. These are the rules it follows.
 - **Config is data, not code.** `config.toml` is TOML: it can't run anything.
   A theme or a config someone sends you can change how mittens looks, not what
   it does to your PC. (This is on purpose: see [Architecture](architecture.md).)
+- **The git branch.** To show the branch of the folder you are in, mittens reads
+  the current folder of your shell from the shell's own process (read-only, a
+  program of yours, on your PC) and the first line of `.git/HEAD`. It starts
+  no program, keeps the names only in memory and sends them nowhere.
+  `git_branch = false` turns it off ([The git branch](git-branch.md)).
 - **Clipboard.** mittens copies when you ask (Ctrl+Shift+C, or copy on select if you
   turned it on) and pastes when you ask. A program inside the terminal can *put*
   text on the clipboard with OSC 52 (`osc52 = "write"`, the default), but reading

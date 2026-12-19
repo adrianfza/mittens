@@ -25,12 +25,13 @@ scenario() {
 
 finish() { shot "$1"; mittens_stop; check "$1"; }
 
+zdir() { printf 'Z:%s' "$1" | tr / '\\'; }
+
 # --init-config (what the installer runs): writes the config with the chosen
 # shell, never changes a file that exists, shows no window.
 if [[ -z $FILTER || init-config == *$FILTER* ]]; then
   ic=$OUT/init-config
   rm -rf "$ic"; mkdir -p "$ic"
-  zdir() { printf 'Z:%s' "$1" | tr / '\\'; }
   "$WINE" "$EXE" --init-config --shell zsh --config "$(zdir "$ic/new/config.toml")" >/dev/null 2>&1
   if grep -q '^shell = "zsh"' "$ic/new/config.toml" 2>/dev/null; then echo "ok       init-config creates the file with the shell"
   else echo "FAILED   init-config did not create the file with shell = \"zsh\""; FAILED=1; fi
@@ -38,6 +39,28 @@ if [[ -z $FILTER || init-config == *$FILTER* ]]; then
   "$WINE" "$EXE" --init-config --shell fish --config "$(zdir "$ic/mine.toml")" >/dev/null 2>&1
   if [ "$(cat "$ic/mine.toml")" = 'font_size = 19' ]; then echo "ok       init-config leaves an existing file alone"
   else echo "FAILED   init-config changed an existing config file"; FAILED=1; fi
+fi
+
+# --import-theme: a kitty theme file becomes a theme file next to the config, a second import of
+# the same name is refused and leaves the first alone, a file with no colors writes nothing.
+if [[ -z $FILTER || import-theme == *$FILTER* ]]; then
+  it=$OUT/import-theme
+  rm -rf "$it"; mkdir -p "$it"
+  printf '# demo\r\nforeground #c0caf5\r\nbackground #1a1b26\r\ncolor1 #F7768E\r\n' > "$it/Demo Night.conf"
+  printf 'font_size 12\r\n' > "$it/Not A Theme.conf"
+  "$WINE" "$EXE" --import-theme "$(zdir "$it/Demo Night.conf")" --config "$(zdir "$it/config.toml")" >/dev/null 2>&1
+  has_line "$it/themes/demo-night.toml" '^background = "#1a1b26"$' "import-theme writes the theme next to the config"
+  has_line "$it/themes/demo-night.toml" '^color1 = "#f7768e"$' "import-theme writes colors in lower case"
+  cp "$it/themes/demo-night.toml" "$it/first.toml"
+  printf 'background #000000\r\n' > "$it/Demo Night.conf"
+  if "$WINE" "$EXE" --import-theme "$(zdir "$it/Demo Night.conf")" --config "$(zdir "$it/config.toml")" >/dev/null 2>&1; then
+    echo "FAILED   import-theme replaced a theme that was there"; FAILED=1
+  elif cmp -s "$it/first.toml" "$it/themes/demo-night.toml"; then echo "ok       import-theme refuses to replace a theme"
+  else echo "FAILED   import-theme changed the first theme"; FAILED=1; fi
+  if "$WINE" "$EXE" --import-theme "$(zdir "$it/Not A Theme.conf")" --config "$(zdir "$it/config.toml")" >/dev/null 2>&1; then
+    echo "FAILED   import-theme accepted a file with no colors"; FAILED=1
+  elif [ ! -e "$it/themes/not-a-theme.toml" ]; then echo "ok       import-theme writes nothing for a file with no colors"
+  else echo "FAILED   import-theme wrote a file for a file with no colors"; FAILED=1; fi
 fi
 
 for renderer in gdi gpu; do
@@ -54,6 +77,18 @@ for renderer in gdi gpu; do
   if [[ -z $FILTER || $name == *$FILTER* ]]; then
     scenario "$name" $renderer shell_session.ans --commands split_right,split_down
     finish "$name"
+  fi
+
+  name=$(n session-file)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    sf=$OUT/$name.txt
+    printf '# two splits\r\nsplit_right\r\nsplit_down   # bottom right\r\n' > "$sf"
+    mittens_start "$name-commands" --renderer $renderer --replay "$FIXTURES/shell_session.ans" --commands split_right,split_down || FAILED=1
+    shot "$name-commands"; mittens_stop
+    mittens_start "$name-file" --renderer $renderer --replay "$FIXTURES/shell_session.ans" --session "$(zdir "$sf")" || FAILED=1
+    shot "$name-file"; mittens_stop
+    same "$name-commands" "$name-file"
+    check "$name-file"
   fi
 
   name=$(n padding)
@@ -149,6 +184,53 @@ for renderer in gdi gpu; do
       check "$name-open"; check "$name-moved"
       differ "$name-open" "$name-moved"
     fi
+  fi
+
+  # The box and the hidden title bar share the top edge: when the bar slides
+  # in, the box goes down under it, and comes back when the bar goes.
+  name=$(n search-title)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    CONFIG=$ROOT/tests/wine/titlebar.toml scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      xdotool mousemove --window "$WID" 400 300; sleep 0.5
+      key ctrl+shift+f c a r g o;                                  shot "$name-hidden"
+      xdotool mousemove --window "$WID" 700 2; sleep 1.0;          shot "$name-shown"
+      xdotool mousemove --window "$WID" 400 300; sleep 1.5;        shot "$name-gone"
+      mittens_stop
+      check "$name-hidden"; check "$name-shown"
+      same "$name-gone" "$name-hidden"
+      differ "$name-shown" "$name-hidden"
+    fi
+  fi
+
+  # The git branch: the shell says where it is (OSC 9;9) and mittens reads .git/HEAD there.
+  # It shows in the title bar and on the tab; a detached HEAD shows a short hash; the
+  # setting turns it off.
+  name=$(n git-branch)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    gd=$OUT/git-branch; rm -rf "$gd"; mkdir -p "$gd/repo/.git" "$gd/detached/.git"
+    echo 'ref: refs/heads/feat/branch-demo' > "$gd/repo/.git/HEAD"
+    echo '3fa9c1d5e8b2a7f0c4d6e1b9a8f7e6d5c4b3a291' > "$gd/detached/.git/HEAD"
+    for d in repo detached; do
+      win=$(printf 'Z:%s' "$gd/$d" | tr / '\\')
+      printf '\033]9;9;"%s"\033\\\033[32muser@host\033[0m %s $ git branch\r\n* main\r\n' "$win" "$d" > "$gd/$d.ans"
+    done
+    for variant in repo detached off; do
+      file=$gd/repo.ans; conf=$ROOT/tests/wine/git.toml
+      [ "$variant" = detached ] && file=$gd/detached.ans
+      [ "$variant" = off ] && conf=$ROOT/tests/wine/git-off.toml
+      CONFIG=$conf mittens_start "$name-$variant" --renderer $renderer --replay "$file" || { FAILED=1; continue; }
+      xdotool mousemove --window "$WID" 400 300; sleep 0.5
+      shot_top "$name-$variant-tabs"
+      xdotool mousemove --window "$WID" 700 2; sleep 1.2
+      shot_top "$name-$variant-bar"
+      mittens_stop
+      check "$name-$variant-tabs"; check "$name-$variant-bar"
+    done
+    for part in tabs bar; do
+      differ "$name-off-$part" "$name-repo-$part"
+      differ "$name-detached-$part" "$name-repo-$part"
+    done
   fi
 
   # The hidden title bar: it must stay away while the pointer only passes the

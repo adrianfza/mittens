@@ -7,6 +7,7 @@ mod colors;
 mod cursor;
 mod edit;
 mod font;
+pub mod import;
 mod mouse;
 pub mod profiles;
 pub mod reload;

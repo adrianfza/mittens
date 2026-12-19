@@ -125,9 +125,10 @@ fn build_scene<'a>(
         )
     {
         let cols = s.term.columns() as i32;
+        let (x, y) = at(r.x + r.w - cols, r.y);
         overlays.push(PaneView {
             term: &s.term,
-            origin: at(r.x + r.w - cols, r.y),
+            origin: (x, y.max(g.title_bottom)),
             bounds: None,
             focused: false,
             dim: 0.0,
@@ -311,14 +312,32 @@ impl App {
                 .iter()
                 .map(|t| t.title().to_string())
                 .collect();
+            let tags: Vec<String> = self
+                .session
+                .tabs
+                .iter()
+                .map(|t| self.branch_label(t.active_pane()))
+                .collect();
+            let alerts: Vec<bool> = self.session.tabs.iter().map(|t| t.alert).collect();
             let colors = TabColors {
                 bar: mix(theme.bg, theme.fg, 0.10),
                 inactive_text: mix(theme.fg, theme.bg, 0.40),
                 active: theme.accent,
                 active_text: theme.bg,
+                alert: Rgb {
+                    r: 0xe5,
+                    g: 0xc0,
+                    b: 0x7b,
+                },
             };
-            let (bytes, spans) =
-                chrome::tab_bar(&titles, self.session.current, self.cells.0, &colors);
+            let (bytes, spans) = chrome::tab_bar(
+                &titles,
+                &tags,
+                &alerts,
+                self.session.current,
+                self.cells.0,
+                &colors,
+            );
             let size = GridSize {
                 cols: self.cells.0.max(1) as usize,
                 rows: 1,

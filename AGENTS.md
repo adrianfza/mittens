@@ -56,6 +56,17 @@ cargo clippy --target x86_64-pc-windows-gnu --all-targets -- -D warnings   # els
 - Keep changes small. Say what you could not test (for example, anything that
   needs a real Windows PC).
 
+## Specialists
+
+`.codex/agents/` (Codex) and `.claude/agents/` (Claude Code) define the same five
+specialists: **analyst** (turns an idea into a small task), **designer** (how it should
+work), **builder** (writes one agreed task), **reviewer** (independent review) and
+**verifier** (runs the checks, proposes what else to test). Only the builder edits files.
+Answer small things yourself. Hand a bounded question to one specialist when it saves
+work, with the paths, the limits and the result that is needed, and never run more than
+two at a time. A specialist that wrote code reports four things: the branch name, the
+files changed, the checks run with their results, and a commit message.
+
 ## Active Workflow Conventions
 - Default to `mattpocock/skills` (`/tdd`, `/to-spec`) for incremental feature tickets.
 - Use `gstack` (`/plan-eng-review`, `/review`) only for major architectural changes or pre-merge audits.

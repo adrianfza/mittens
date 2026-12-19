@@ -46,6 +46,10 @@ So that it isn't annoying:
   check *Settings, System, Multitasking, Snap windows, Show snap layouts when I
   hover over a window's maximize button*. `Win+Z` opens the same layouts from
   the keyboard. Clicking the button still maximizes and restores.
+- **The git branch.** When the shell is in a git repository, its branch is shown
+  at the right of the bar, in the accent color, left of the buttons ([The git
+  branch](git-branch.md)). A long title is cut before it reaches it, and a
+  narrow window leaves it out.
 - The edges of the window resize it, as usual, even though there is no frame
   to see.
 - **Right click** the bar for the menu.

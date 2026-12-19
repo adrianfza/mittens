@@ -5,6 +5,7 @@ mod fonts;
 mod gdi;
 mod glyph;
 mod gpu;
+mod procdir;
 mod pty;
 mod render;
 mod tabs;

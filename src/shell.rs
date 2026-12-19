@@ -19,6 +19,22 @@ pub struct ShellSpec {
     pub cwd: Option<PathBuf>,
 }
 
+/// Whether the folder in a shell's own process follows its `cd`. PowerShell keeps its location
+/// apart from the process's, and a WSL launcher only starts a Linux shell.
+pub fn process_folder_follows_cd(program: &Path) -> bool {
+    let lower = program
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .replace('\\', "/");
+    let name = lower.rsplit('/').next().unwrap_or_default();
+    let stem = name.strip_suffix(".exe").unwrap_or(name);
+    match stem {
+        "pwsh" | "powershell" | "wsl" | "ubuntu" | "debian" | "kali" => false,
+        "bash" => !lower.contains("/system32/"),
+        _ => true,
+    }
+}
+
 /// Variables an MSYS2 / Git Bash shell must not inherit.
 pub const MSYS_SCRUB: [&str; 3] = ["PS1", "PWD", "OLDPWD"];
 
@@ -314,6 +330,42 @@ pub fn common_env() -> [(&'static str, &'static str); 4] {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    fn follows(program: &str) -> bool {
+        process_folder_follows_cd(Path::new(program))
+    }
+
+    #[test]
+    fn powershell_and_wsl_do_not_move_their_process_folder() {
+        assert!(!follows(r"C:\Program Files\PowerShell\7\pwsh.exe"));
+        assert!(!follows(
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+        ));
+        assert!(!follows(r"C:\Windows\System32\wsl.exe"));
+        assert!(!follows("PWSH"));
+        assert!(!follows("ubuntu.exe"));
+    }
+
+    #[test]
+    fn cmd_and_the_msys2_shells_do_move_it() {
+        assert!(follows(r"C:\Windows\System32\cmd.exe"));
+        assert!(follows(r"C:\msys64\usr\bin\zsh.exe"));
+        assert!(follows(r"C:\msys64\usr\bin\bash.exe"));
+        assert!(follows(r"C:\msys64\usr\bin\fish.exe"));
+        assert!(follows(r"C:\Program Files\Git\bin\bash.exe"));
+    }
+
+    #[test]
+    fn the_bash_that_starts_wsl_does_not() {
+        assert!(!follows(r"C:\Windows\System32\bash.exe"));
+        assert!(!follows(r"c:\windows\SYSTEM32\BASH.EXE"));
+    }
+
+    #[test]
+    fn a_program_nobody_knows_is_trusted() {
+        assert!(follows(r"D:\tools\nu.exe"));
+        assert!(follows(""));
+    }
 
     fn probe_with<'a>(exists: &'a dyn Fn(&Path) -> bool) -> Probe<'a> {
         Probe {

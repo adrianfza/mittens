@@ -1,0 +1,6 @@
+{
+  "model": "sonnet",
+  "permissions": {
+    "deny": ["Read(**/mittens.log)", "Read(**/mittens.log.*)"]
+  }
+}

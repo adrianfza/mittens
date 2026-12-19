@@ -63,6 +63,25 @@ fn init_config(args: &Args) -> (bool, String) {
     }
 }
 
+fn import_theme(args: &Args, source: &std::path::Path) -> (bool, String) {
+    let Some(path) = args.config.clone().or_else(config::default_path) else {
+        return (
+            false,
+            "mittens: can't tell where the config file goes".into(),
+        );
+    };
+    match config::import::import_kitty(source, &path) {
+        Ok((name, file)) => (
+            true,
+            format!(
+                "imported as {}\nuse it with: theme = \"{name}\"",
+                file.display()
+            ),
+        ),
+        Err(e) => (false, format!("mittens: {e}")),
+    }
+}
+
 pub fn run() {
     let start = Instant::now();
     let args: Args = match cli::parse(std::env::args().skip(1)) {
@@ -74,6 +93,16 @@ pub fn run() {
     }
     if args.version {
         return report(concat!("mittens ", env!("CARGO_PKG_VERSION")));
+    }
+
+    if let Some(source) = &args.import_theme {
+        let (done, text) = import_theme(&args, source);
+        if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 || cfg!(debug_assertions) {
+            println!("{text}");
+        } else {
+            report(&text);
+        }
+        std::process::exit(if done { 0 } else { 1 });
     }
 
     if args.init_config {
@@ -150,6 +179,17 @@ pub fn run() {
         },
         None => None,
     };
+    let mut startup_commands = match &args.session {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => match cli::session_commands(&text) {
+                Ok(list) => list,
+                Err(e) => return report(&format!("mittens: {}: {e}", path.display())),
+            },
+            Err(e) => return report(&format!("mittens: can't read {}: {e}", path.display())),
+        },
+        None => Vec::new(),
+    };
+    startup_commands.extend(args.commands.iter().cloned());
     let mut spec = None;
     let mut label = String::from("replay");
     let pty = if replay.is_some() {
@@ -283,8 +323,9 @@ pub fn run() {
     if !notes.is_empty() {
         terminal.feed(notes.as_bytes(), &theme, cell);
     }
+    let mut place = Place::default();
     if let Some(bytes) = &replay {
-        terminal.feed(bytes, &theme, cell);
+        place.reported = reported_folder(terminal.feed(bytes, &theme, cell));
     }
     session.push_tab(Pane {
         id: first_id,
@@ -293,6 +334,7 @@ pub fn run() {
         title: None,
         label,
         started: start,
+        place,
     });
     let app = App {
         hwnd,
@@ -322,6 +364,7 @@ pub fn run() {
         trail_key: (0, 0, 0, 0, 0),
         trail_timer: false,
         last_bell: None,
+        place_armed: false,
         screenshot: args.screenshot.clone(),
         shared: shared.clone(),
         focused: true,
@@ -351,8 +394,11 @@ pub fn run() {
         search: None,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
-    with_app(|a| a.on_resize());
-    for name in &args.commands {
+    with_app(|a| {
+        a.on_resize();
+        a.place_soon();
+    });
+    for name in &startup_commands {
         if let Some(Some(cmd)) = parse_command(name) {
             with_app(|a| a.run_command(cmd));
         }

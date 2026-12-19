@@ -27,6 +27,7 @@ pub enum Mark {
 pub enum Status {
     Empty,
     NoMatch,
+    BadPattern,
     Found {
         index: usize,
         total: usize,
@@ -41,6 +42,8 @@ pub struct Search {
     matches: Vec<Match>,
     current: Option<usize>,
     stamp: Option<u64>,
+    regex: bool,
+    invalid: bool,
 }
 
 fn escape(text: &str) -> String {
@@ -88,6 +91,17 @@ impl Search {
 
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    /// Whether the text is a regular expression (otherwise it is looked for as typed).
+    pub fn is_regex(&self) -> bool {
+        self.regex
+    }
+
+    /// Switch between plain text and a regular expression. Always a change: the matches differ.
+    pub fn toggle_regex(&mut self) -> bool {
+        self.regex = !self.regex;
+        true
     }
 
     /// Add a typed character. False if it was not taken (a control character, or the query is
@@ -150,10 +164,17 @@ impl Search {
         self.stamp = Some(stamp);
         self.matches.clear();
         self.current = None;
+        self.invalid = false;
         if self.query.is_empty() {
             return;
         }
-        let Ok(mut regex) = RegexSearch::new(&escape(&self.query)) else {
+        let pattern = if self.regex {
+            self.query.clone()
+        } else {
+            escape(&self.query)
+        };
+        let Ok(mut regex) = RegexSearch::new(&pattern) else {
+            self.invalid = true;
             return;
         };
         self.matches = collect(term, &mut regex, cap);
@@ -188,6 +209,9 @@ impl Search {
     pub fn status(&self) -> Status {
         if self.query.is_empty() {
             return Status::Empty;
+        }
+        if self.invalid {
+            return Status::BadPattern;
         }
         match self.current {
             None => Status::NoMatch,
@@ -252,6 +276,110 @@ mod tests {
 
     fn starts(s: &Search) -> Vec<Point> {
         s.matches.iter().map(|m| *m.start()).collect()
+    }
+
+    fn regex_found(query: &str, t: &Terminal) -> Search {
+        let mut s = Search::new();
+        s.toggle_regex();
+        s.insert(query);
+        s.refresh(&t.term, t.serial());
+        s
+    }
+
+    #[test]
+    fn a_plain_search_takes_dots_literally_and_a_regex_does_not() {
+        let t = filled("abc a.c\r\n", 20, 5);
+        assert_eq!(starts(&found("a.c", &t)), vec![at(0, 4)]);
+        assert_eq!(starts(&regex_found("a.c", &t)), vec![at(0, 0), at(0, 4)]);
+    }
+
+    #[test]
+    fn a_regex_can_use_classes_and_repeats() {
+        let t = filled("v1 v22 vx v333\r\n", 30, 5);
+        assert_eq!(
+            starts(&regex_found("v[0-9]+", &t)),
+            vec![at(0, 0), at(0, 3), at(0, 10)]
+        );
+    }
+
+    #[test]
+    fn a_regex_anchors_the_start_of_a_line_only_with_the_m_flag() {
+        let t = filled("ab\r\nxab\r\nab\r\n", 20, 6);
+        assert_eq!(
+            starts(&regex_found("(?m)^ab", &t)),
+            vec![at(0, 0), at(2, 0)]
+        );
+        assert_eq!(starts(&regex_found("^ab", &t)), vec![at(0, 0)]);
+    }
+
+    #[test]
+    fn a_pattern_that_does_not_parse_is_called_bad_and_finds_nothing() {
+        let t = filled("(a\r\n", 20, 5);
+        let s = regex_found("(", &t);
+        assert_eq!(s.status(), Status::BadPattern);
+        assert!(s.current_match().is_none());
+        assert_eq!(
+            found("(", &t).status(),
+            Status::Found {
+                index: 1,
+                total: 1,
+                capped: false
+            }
+        );
+    }
+
+    #[test]
+    fn a_bad_pattern_goes_away_when_the_text_is_fixed() {
+        let t = filled("(a)\r\n", 20, 5);
+        let mut s = regex_found("(", &t);
+        assert_eq!(s.status(), Status::BadPattern);
+        s.push('a');
+        s.push(')');
+        s.refresh(&t.term, t.serial());
+        assert_eq!(
+            s.status(),
+            Status::Found {
+                index: 1,
+                total: 1,
+                capped: false
+            }
+        );
+    }
+
+    #[test]
+    fn switching_the_mode_back_makes_the_text_literal_again() {
+        let t = filled("abc\r\n", 20, 5);
+        let mut s = regex_found("a.c", &t);
+        assert_eq!(
+            s.status(),
+            Status::Found {
+                index: 1,
+                total: 1,
+                capped: false
+            }
+        );
+        assert!(s.toggle_regex());
+        s.refresh(&t.term, t.serial());
+        assert_eq!(s.status(), Status::NoMatch);
+        assert!(!s.is_regex());
+    }
+
+    #[test]
+    fn a_pattern_that_can_match_nothing_does_not_flood_the_matches() {
+        let t = filled("aaa b\r\n", 20, 5);
+        let s = regex_found("x*", &t);
+        assert!(s.matches.len() <= 20, "{}", s.matches.len());
+        let s = regex_found("^", &t);
+        assert!(s.matches.len() <= 20, "{}", s.matches.len());
+    }
+
+    #[test]
+    fn a_huge_repeat_is_refused_instead_of_eating_memory() {
+        let t = filled("hello\r\n", 20, 5);
+        let started = std::time::Instant::now();
+        let s = regex_found(r"(\w{500}){500}", &t);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(matches!(s.status(), Status::BadPattern | Status::NoMatch));
     }
 
     #[test]

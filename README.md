@@ -45,6 +45,10 @@ Everything is in [docs/](docs/index.md), one page for one thing:
 | [Shortcuts](docs/shortcuts.md) | Every key and command, and how to change them |
 | [Mouse and clipboard](docs/mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
 | [The title bar](docs/title-bar.md) | The hidden title bar and its right-click menu |
+| [What mittens has](docs/features.md) | The list of things a good terminal has, which ones mittens has, and what is missing |
+| [Notes on tmux](docs/tmux-notes.md) | What tmux does for search, panes and status, and what mittens still lacks |
+| [What you need](docs/requirements.md) | Every program needed to run, build, test and release mittens |
+| [The git branch](docs/git-branch.md) | The branch in the title bar and on tabs, and how it is found without starting git |
 | [Appearance](docs/appearance.md) | Fonts, icons, typography, themes, colors, the cursor trail |
 | [Shells](docs/shells.md) | zsh, bash, fish, Git Bash, PowerShell, cmd, WSL; MSYS2 |
 | [The installer](docs/installer.md) | The setup program (written, not yet tried on a real PC) |
@@ -108,6 +112,8 @@ src/
                  into your file
   session.rs     the backend: panes, tabs, shells, apart from the window
   shell.rs       finds installed shells, decides how to launch each one
+  git.rs         the branch of a folder, read from .git/HEAD
+  cwd.rs         the folder a shell reports (OSC 7, OSC 9;9)
   term.rs        terminal state (alacritty_terminal does the VT parsing)
   theme.rs       color palette and color resolution
   keys.rs        keyboard → escape sequences

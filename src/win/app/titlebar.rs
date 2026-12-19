@@ -157,7 +157,7 @@ impl App {
         self.renderer.fonts.scale(EDGE).max(2)
     }
 
-    fn bar_px(&self) -> i32 {
+    pub(super) fn bar_px(&self) -> i32 {
         let f = &self.renderer.fonts;
         (f.pad + f.cell_h).max(f.scale(BAR_HEIGHT))
     }
@@ -432,10 +432,13 @@ impl App {
                 g: 0xff,
                 b: 0xff,
             },
+            tag: theme.accent,
         };
         let (cols, left) = self.bar_cells();
         let maximized = unsafe { IsZoomed(self.hwnd) } != 0;
-        let (bytes, spans) = titlebar::bar(&self.title_text(), cols, self.title.hover, &colors);
+        let tag = self.branch_label(self.active());
+        let (bytes, spans) =
+            titlebar::bar(&self.title_text(), &tag, cols, self.title.hover, &colors);
         let (w, _) = client_size(self.hwnd);
         let height = self.bar_px();
         let cw = self.renderer.fonts.cell_w;

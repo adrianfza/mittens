@@ -5,6 +5,7 @@
 You need Windows 10 (1809 or newer) or Windows 11, and Rust (https://rustup.rs;
 let it install the Visual Studio C++ build tools, or run
 `rustup default stable-x86_64-pc-windows-gnu` for a lighter setup).
+Everything else, including what is needed for tests and releases, is in [What you need](requirements.md).
 
 ```sh
 cargo run --release                 # starts with shell = "auto"
@@ -40,6 +41,7 @@ are saved into the file. See [Configuration](configuration.md).
 ```
 mittens --shell <name|path>   zsh, bash, fish, gitbash, pwsh, powershell, cmd, wsl, auto
 mittens --list-shells         show which shells were found
+mittens --import-theme <f>   turn a kitty theme file (.conf) into a mittens theme and exit
 mittens --init-config         write the config file if there is none (the installer uses this)
 mittens --bench               show startup timings in the title bar
 mittens --log                 record all shell input/output to %TEMP%\mittens.log (for debugging)
@@ -47,6 +49,7 @@ mittens --profile <name>      start the profile of that name from [[profiles]] i
 mittens --config <file>       use a different config file
 mittens --renderer <name>     gpu, gdi or auto
 mittens --replay <file>       show a file of raw terminal output instead of a shell (testing)
+mittens --session <file>      run the commands in a text file at startup (your usual layout)
 mittens --commands <list>     run commands at startup, e.g. split_right,split_down,new_tab
 mittens --screenshot <f.bmp>  save a picture of the window when closing (with --exit-after <ms>)
 mittens --exit-after <ms>     close the window after that many milliseconds (testing)
@@ -54,6 +57,26 @@ mittens --help, --version     the flags, and the version
 ```
 
 `--replay`, `--commands` and `--screenshot` exist for the tests ([Testing](testing.md)).
+
+## Your usual layout: a session file
+
+`--session` reads a plain text file and runs each line as a command, the same names
+as in [Shortcuts](shortcuts.md), right after the window opens. Write it once, then start
+mittens with a shortcut whose target ends in `--session C:\Users\you\work.txt`.
+
+```text
+# work.txt: two tabs, the first one split in three
+split_right
+split_down        # bottom right
+new_tab
+```
+
+A line may hold several commands separated by commas, `#` starts a comment, and empty
+lines don't matter. A name that is not a command stops mittens before the window opens
+and says which line it is. The file is read once, only when you pass `--session`, so it
+costs nothing otherwise, and it can only run the commands in the shortcuts list: it can't
+start programs. To open a tab with a program in it, use a [profile](configuration.md)
+and the command `new_tab_profile_1` (up to 9).
 
 ## Renderer
 

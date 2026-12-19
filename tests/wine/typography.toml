@@ -1,5 +1,0 @@
-# Config for the typography test: more room between lines and letters.
-cursor_trail = 0
-title_bar = "native"
-line_height = 1.5
-letter_spacing = 3

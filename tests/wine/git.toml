@@ -1,7 +1,0 @@
-# Config for the git branch test: the hidden title bar with short waits, and
-# the tab bar always shown, so both places that show the branch are on screen.
-cursor_trail = 0
-title_bar = "hover"
-title_bar_delay = 200
-title_bar_hide_delay = 300
-tab_bar = "always"

@@ -1,1 +1,0 @@
-[?25l[48;2;30;30;46m[2J[1;1H[48;2;49;50;68m[K[38;2;205;214;244m painted background[48;2;30;30;46m[3;3H[38;2;205;214;244mevery cell has its own background,[4;3Hthe program never changes the default one[6;3H[38;2;137;180;250mthe margin must look the same[999;1H[48;2;69;71;90m[K[38;2;205;214;244m status line[0m

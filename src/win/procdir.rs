@@ -110,13 +110,14 @@ mod tests {
     use std::process::{Command, Stdio};
 
     fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
-        let strip = |p: &std::path::Path| {
-            p.to_string_lossy()
+        let spelled = |p: &std::path::Path| {
+            let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            real.to_string_lossy()
                 .trim_start_matches(r"\\?\")
                 .trim_end_matches('\\')
                 .to_ascii_lowercase()
         };
-        strip(a) == strip(b)
+        spelled(a) == spelled(b)
     }
 
     #[test]
@@ -147,7 +148,7 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         let read = read.expect("child folder");
-        assert!(same_folder(&read, &std::fs::canonicalize(&dir).unwrap()));
+        assert!(same_folder(&read, &dir), "{read:?} vs {dir:?}");
     }
 
     #[test]

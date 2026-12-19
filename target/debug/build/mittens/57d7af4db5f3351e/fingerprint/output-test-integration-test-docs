@@ -1,0 +1,1 @@
+{"$message_type":"unused_extern","lint_level":"force-warn","unused_extern_names":["alacritty_terminal","portable_pty","serde","unicode_width","windows","windows_sys"]}

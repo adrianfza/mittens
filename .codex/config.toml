@@ -1,5 +1,0 @@
-# Project defaults for Codex. No model is named here: your own account's default is used.
-# Specialists live in .codex/agents/; at most two run at the same time.
-[agents]
-enabled = true
-max_concurrent_threads_per_session = 2

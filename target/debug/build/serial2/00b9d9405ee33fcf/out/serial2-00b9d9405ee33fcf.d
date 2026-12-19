@@ -1,0 +1,11 @@
+C:\Users\rovij\OneDrive\Desktop\mittens\mittens\target\debug\build\serial2/00b9d9405ee33fcf\out\serial2-00b9d9405ee33fcf.d: C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\lib.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\sys\mod.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\sys\windows\mod.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\into_settings.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\serial_port.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\settings.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\os.rs
+
+C:\Users\rovij\OneDrive\Desktop\mittens\mittens\target\debug\build\serial2/00b9d9405ee33fcf\out\libserial2-00b9d9405ee33fcf.rmeta: C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\lib.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\sys\mod.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\sys\windows\mod.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\into_settings.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\serial_port.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\settings.rs C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\os.rs
+
+C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\lib.rs:
+C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\sys\mod.rs:
+C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\sys\windows\mod.rs:
+C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\into_settings.rs:
+C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\serial_port.rs:
+C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\settings.rs:
+C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serial2-0.2.39\src\os.rs:

@@ -1,6 +1,0 @@
-[2J[H[1;32madrian@victus[0m:[1;34m~/mittens[0m$ ls
-[1;34msrc[0m  [1;34massets[0m  Cargo.toml  README.md
-[1;32madrian@victus[0m:[1;34m~/mittens[0m$ cargo build
-[1;32m   Compiling[0m mittens v0.1.0
-[1;32m    Finished[0m dev profile in 4.2s
-[1;32madrian@victus[0m:[1;34m~/mittens[0m$ [7m [0m

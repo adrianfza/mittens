@@ -1,0 +1,4 @@
+# Link the C runtime statically so mittens.exe runs on any Windows PC
+# without needing the Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

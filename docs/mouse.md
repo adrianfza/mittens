@@ -1,0 +1,71 @@
+# Mouse and clipboard
+
+## Selecting and copying
+
+| Action | What happens |
+|---|---|
+| Drag with the left button | Select text (reverse colors). Dragging past the top or bottom edge scrolls. |
+| Double click | Select a word |
+| Triple click | Select the line |
+| Ctrl+Alt + drag | Select a rectangle |
+| Shift + click | Extend the selection to the pointer |
+| Click | Clears the selection |
+| Typing | Clears the selection |
+| Ctrl+Shift+C or Ctrl+Insert | Copy the selection |
+| Ctrl+Shift+A | Select all, scrollback included |
+
+With `copy_on_select = true` the selection is copied as soon as you let go of
+the button.
+
+## Pasting
+
+Ctrl+Shift+V, Shift+Insert and the middle button paste. Programs that asked for
+bracketed paste get it (so an editor doesn't auto-indent pasted text).
+
+A **right click** follows the Windows Terminal habit: with a selection it
+copies it (and clears the selection); without one it pastes. Set
+`right_click = "none"` to turn that off.
+
+## Links
+
+Hold **Ctrl** and the pointer turns into a hand over a web address
+(`http://`, `https://`, `ftp://`). Ctrl+click opens it in your browser. Other
+kinds of address are never opened.
+
+## Programs that use the mouse
+
+nvim, tmux, htop, less and others ask the terminal for mouse events. While a
+program has asked, clicks, drags and the wheel go to the program (as the
+terminal's mouse reports: normal, button-drag and any-motion modes, in the
+old X10 format, UTF-8 or SGR) and not to the selection. Hold **Shift** to select
+text anyway.
+
+Clicking a pane that doesn't have focus only focuses it; the click is not
+sent to its program. Focus changes are reported to programs that asked for
+them (nvim's `FocusGained`).
+
+## Splits and tabs
+
+Click a pane to focus it, drag a line between panes to resize, click a tab to
+switch to it, middle-click a tab to close it. The wheel scrolls the pane under
+the pointer, focused or not.
+
+## Programs and the clipboard (OSC 52)
+
+A program can put text on your clipboard with an escape code, which is how
+copying works over ssh and inside tmux. `osc52 = "write"` allows that (the
+default), `"read-write"` also lets programs read the clipboard, `"off"` allows
+neither.
+
+## For developers
+
+- `src/mouse.rs` has the click counter (`Clicks`) and the encoding of mouse
+  reports for the program.
+- `src/select.rs` has the selection: finding the word or line under a cell,
+  starting and extending, the text of a selection, links under a cell.
+- `src/win/app/pointer.rs` is the window side: which button does what, the
+  capture of the pointer during a drag, the timer that scrolls while you hold
+  a selection past the edge, the right click and the cursor shape.
+
+The first two are platform-independent and unit-tested. The window side is
+covered by the `mouse-*` and `select-*` screenshot scenarios.

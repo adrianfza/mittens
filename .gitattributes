@@ -1,0 +1,17 @@
+# Line endings
+#
+# Text files are stored with LF and checked out with LF on every system, so a
+# Windows checkout doesn't turn them into CRLF (which breaks the shell scripts
+# and the golden files).
+* text=auto eol=lf
+
+# The terminal fixtures are raw terminal output. Their carriage returns
+# (CR LF) are part of the test, so Git must never touch them. Before this rule,
+# `core.autocrlf` on Windows removed every CR and the screen tests failed.
+tests/fixtures/** -text
+
+# Pictures and fonts are binary.
+*.png binary
+*.bmp binary
+*.ttf binary
+*.ico binary

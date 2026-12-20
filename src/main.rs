@@ -1,0 +1,21 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+#[cfg(windows)]
+use mittens::{
+    boxdraw, chrome, cli, cmap, config, cwd, keymap, keys, kitty_keys, layout, menu, mouse,
+    padding, search, select, session, shell, term, theme, titlebar, trail,
+};
+
+#[cfg(windows)]
+mod win;
+
+fn main() {
+    #[cfg(windows)]
+    win::run();
+
+    #[cfg(not(windows))]
+    {
+        eprintln!("mittens is a Windows terminal. Build and run it on Windows (see README.md).");
+        std::process::exit(1);
+    }
+}

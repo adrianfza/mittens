@@ -1,0 +1,109 @@
+# Testing
+
+Four kinds of test, from fast to slow. `cargo test` runs the first three on any
+OS; the Wine one needs Linux with Wine.
+
+| Kind | Where | What it catches |
+|---|---|---|
+| Unit tests | `#[cfg(test)]` in `src/**` | Logic: config parsing and errors, shortcuts, layout, sessions, selections, mouse reports, the title bar timing, the menu, shell launch specs |
+| Golden screens | `tests/screen.rs`, `tests/golden/` | The terminal emulation: a recorded shell session or nvim-like screen is fed in and the resulting text/colors are compared with a file |
+| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs`, `tests/installer.rs`, `tests/workflows.rs`, `tests/kitty_keyboard.rs`, `tests/unicode_marks.rs` | The pieces working together, that these docs mention every setting and command, that the installer script agrees with the program (it can't be built here, so this is all that is checked off Windows), that the release workflow keeps its safety rules, the kitty keyboard protocol as a program uses it, and how accents and emoji sequences are stored |
+| Screenshots under Wine | `tests/wine/` | What the window looks like and does: both renderers, tabs, splits, mouse, selection, typography, the cursor trail, the title bar |
+
+Run them:
+
+```sh
+cargo test                          # the first three kinds
+cargo clippy --all-targets          # lints (CI uses -D warnings on the Windows build)
+cargo fmt --all --check             # formatting
+
+tests/wine/run.sh                   # all the screenshot scenarios
+tests/wine/run.sh titlebar          # only scenarios with "titlebar" in the name
+UPDATE=1 tests/wine/run.sh select   # accept the current pictures as the new references
+```
+
+## Golden files
+
+`UPDATE_GOLDEN=1 cargo test` rewrites the golden files; look at `git diff` to
+see that the change is the one you meant.
+
+## Screenshot scenarios
+
+`tests/wine/run.sh` starts the Windows exe under Wine, in a virtual X screen,
+with known terminal output (`--replay tests/fixtures/*.ans`) and
+`--config tests/wine/config.toml`, so your own config can't change a picture. It
+uses `xdotool` for real mouse and keys, `import` for screenshots and
+`compare.py` to compare with `tests/wine/reference/*.png`. Each scenario runs
+for the GDI renderer and the GPU renderer.
+
+Helpers in `tests/wine/lib.sh`: `shot`, `shot_screen` (the whole screen, for
+pop-up menus), `key`, `click`, `drag`, `check` (compare with the reference),
+`same` (two pictures of this run must match) and `has_line` (a file must have
+a line like this). A scenario is a few lines in `run.sh`. Use `CONFIG=<file>`
+in front of `scenario` to use another config.
+
+Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
+`session-file` (`--session` must give the same window as the same `--commands`),
+`tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
+`titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one),
+`titlebar-slide` (the bar slides in and out over several frames; films the window,
+so it needs `ffmpeg` and is skipped without it), `titlebar-maximize` (the maximize
+button answers `HTMAXBUTTON` and its click becomes `SC_MAXIMIZE`; read from Wine's
+message trace), `search` (Ctrl+Shift+F, typing, next match, no match, closing) and `search-pane` (moving to another pane closes the box), `padding`
+(a program that paints every cell: the margin must match), `padding-split`, `trail`,
+`search-title` (the search box slides down under the title bar and back) and `git-branch`
+(a replayed `OSC 9;9` points at a folder with a `.git/HEAD`: the branch must show in the
+title bar and on the tab, a detached head shows a short hash, and `git_branch = false`
+shows nothing; it looks at the top 72 pixels only, with `shot_top`, so the small label
+can't hide in the tolerance of a whole-window comparison), and
+`import-theme` (`--import-theme` writes the theme next to the config, refuses to replace one,
+and writes nothing for a file with no colors; no window, like `init-config`).
+
+`src/win/procdir.rs` has tests of its own that need Windows (or Wine): they read the folder of
+the test program and of a child `cmd`. With the Windows target and Wine installed:
+`cargo test --target x86_64-pc-windows-gnu --no-run`, then run the `mittens-<hash>.exe` that
+contains `win::` with `wine64 <exe> procdir`.
+
+The references were made with Wine's fonts, so they only match on a similar
+setup. They catch accidental changes when you rebuild, not differences between
+Wine and real Windows. Wine has no window manager, so things that depend on one
+(snapping, maximizing the X window) are not covered; the Win32 messages are.
+
+Things to know when scripting the suite:
+
+- Never put the program's exe name in a shell command line of a script that
+  kills processes by name; keep it inside the script files.
+- Before a run, stop old Wine processes by exact name (`pkill -x wineserver`,
+  ...), never `pkill -f wine`.
+- Start Xvfb first if the first scenario can't find a window.
+
+## On a real Windows PC
+
+`tests/windows/` has a smoke test to run by hand on Windows. See
+`tests/README.md`.
+
+## Line endings
+
+The files in `tests/fixtures/` are raw terminal output, and their lines end in
+CR LF on purpose. Git must not change them. On Windows, `core.autocrlf` used
+to remove every CR when the files were committed, and the screen tests then
+failed on GitHub while they passed on the PC. `.gitattributes` fixes that
+(`tests/fixtures/** -text`, and LF for every other text file on every system),
+and `tests/common/mod.rs` stops with an explanation if a fixture has lost its
+CRs anyway.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request: **Format and tests**
+(Ubuntu: `cargo fmt --all --check`, `cargo test --locked`) and **Windows build**
+(clippy with `-D warnings`, tests, a release build, and the exe as an artifact).
+Both must pass before a pull request can be merged ([Workflow](workflow.md)).
+They use a pinned Rust version (`RUST_VERSION` in the file), so a new lint in a
+new compiler cannot break `main` by itself.
+
+Two more jobs: **Dependencies** runs `cargo deny` with `deny.toml`, which fails
+if a network or telemetry crate (`reqwest`, `hyper`, `openssl`, `sentry`...) or
+a crate with a known security advisory enters the dependency tree; it is how
+the privacy rule is enforced. **Newest Rust** runs every Monday and by hand, on
+`stable` and `beta`, and is allowed to fail: it shows new lints before they
+reach the pinned version. When it does, fix them and raise `RUST_VERSION`.

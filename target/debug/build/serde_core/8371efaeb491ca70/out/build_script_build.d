@@ -1,5 +1,0 @@
-C:\Users\rovij\OneDrive\Desktop\mittens\mittens\target\debug\build\serde_core/8371efaeb491ca70\out\build_script_build.d: C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_core-1.0.230\build.rs
-
-C:\Users\rovij\OneDrive\Desktop\mittens\mittens\target\debug\build\serde_core/8371efaeb491ca70\out\build_script_build.exe: C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_core-1.0.230\build.rs
-
-C:\Users\rovij\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_core-1.0.230\build.rs:

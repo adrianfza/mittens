@@ -1,0 +1,13 @@
+ascii | 日本語 | wid
+e
+é ä combining
+emoji 😀 and 🚀 done
+        Tab at start
+a       b       c
+┌──┬──┐
+│日│本│
+└──┴──┘
+01234567890123456789
+01234567890123456789
+full wide 日本語日本
+語日本語日本語

@@ -1,0 +1,5 @@
+red bold green dim italic
+under curly double dotted dashed
+strike reverse hidden red curl
+orange blue bg truecolor colon
+bright red bright green bg

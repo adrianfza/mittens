@@ -1,0 +1,6 @@
+adrian@victus:~/mittens$ ls
+src  assets  Cargo.toml  README.md
+adrian@victus:~/mittens$ cargo build
+   Compiling mittens v0.1.0
+    Finished dev profile in 4.2s
+adrian@victus:~/mittens$

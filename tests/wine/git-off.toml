@@ -1,0 +1,7 @@
+# Same as git.toml, with the branch turned off.
+cursor_trail = 0
+title_bar = "hover"
+title_bar_delay = 200
+title_bar_hide_delay = 300
+tab_bar = "always"
+git_branch = false

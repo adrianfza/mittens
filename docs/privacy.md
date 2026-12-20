@@ -19,7 +19,13 @@ type, passwords included, passes through it. These are the rules it follows.
   the current folder of your shell from the shell's own process (read-only, a
   program of yours, on your PC) and the first line of `.git/HEAD`. It starts
   no program, keeps the names only in memory and sends them nowhere.
-  `git_branch = false` turns it off ([The git branch](git-branch.md)).
+  `git_branch = false` turns it off ([The git branch](git-branch.md)). The icons that
+  `git_prompt` puts in a bash prompt are made by a small function that reads the same
+  file in plain bash; it is handed to bash in its environment, never written to your
+  files, and `git_prompt = false` removes it.
+- **Notifications.** A program can send `OSC 9;text` or `OSC 777;notify;...` when it is
+  done. mittens only marks the tab like a bell does and throws the text away: it is
+  never shown, stored or sent anywhere.
 - **Clipboard.** mittens copies when you ask (Ctrl+Shift+C, or copy on select if you
   turned it on) and pastes when you ask. A program inside the terminal can *put*
   text on the clipboard with OSC 52 (`osc52 = "write"`, the default), but reading

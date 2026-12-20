@@ -54,7 +54,7 @@ What tmux does that mittens does not (yet): the last search survives leaving the
 
 | tmux | mittens |
 |---|---|
-| `monitor-bell`: the window with a bell is marked in the status line | Yes since batch 15: a `!` in the tab, until you go there |
+| `monitor-bell`: the window with a bell is marked in the status line | Yes since batch 15: a `!` in the tab, until you go there; since batch 16 a notification (`OSC 9`, `OSC 777;notify`) marks it too |
 | `monitor-activity`, `monitor-silence` | Missing. Activity marks are noisy for tabs that print all the time (a build log, a spinner), so they would have to be opt-in |
 | Current folder of the pane (`#{pane_current_path}`) in the status line | The git branch of that folder, in the title bar and tab ([The git branch](git-branch.md)); the folder itself is not shown |
 | A configurable format language for the status line | No, deliberately: no language to run in the title bar |

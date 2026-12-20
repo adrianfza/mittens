@@ -56,8 +56,17 @@ message trace), `search` (Ctrl+Shift+F, typing, next match, no match, closing) a
 title bar and on the tab, a detached head shows a short hash, and `git_branch = false`
 shows nothing; it looks at the top 72 pixels only, with `shot_top`, so the small label
 can't hide in the tolerance of a whole-window comparison), and
-`import-theme` (`--import-theme` writes the theme next to the config, refuses to replace one,
-and writes nothing for a file with no colors; no window, like `init-config`).
+`underlines` (the top lines of `colors.ans`: single, double, curly, dotted and dashed underlines
+and a red one from `SGR 58`, in both renderers; only the top 72 pixels, because thin lines
+are a tiny share of a whole window), `import-theme` (`--import-theme` writes the theme next to the config, refuses to replace one,
+and writes nothing for a file with no colors; no window, like `init-config`) and `git-prompt`
+(the prompt line bash prints with the branch icons: the octocat head, the branch glyph and the
+powerline branch must all be drawn, in both renderers; Wine has no emoji font, so emoji are
+not part of it).
+
+`tests/prompt.rs` is the other half of the prompt icons: it runs the real `bash` (Linux
+and macOS only) with the environment mittens hands over, in a folder with a made-up
+`.git/HEAD`, and checks what the prompt prints, including an interactive shell.
 
 `src/win/procdir.rs` has tests of its own that need Windows (or Wine): they read the folder of
 the test program and of a child `cmd`. With the Windows target and Wine installed:

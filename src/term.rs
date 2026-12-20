@@ -136,8 +136,12 @@ impl Terminal {
     pub fn feed(&mut self, bytes: &[u8], theme: &Theme, cell_px: (u16, u16)) -> Vec<Action> {
         self.serial += 1;
         let folder = self.cwd_scan.scan(bytes);
+        let notified = self.cwd_scan.take_notified();
         self.parser.advance(&mut self.term, bytes);
         let mut actions = self.take_actions(theme, cell_px);
+        if notified {
+            actions.push(Action::Bell);
+        }
         if let Some(folder) = folder {
             actions.push(Action::Cwd(folder));
         }
@@ -242,6 +246,44 @@ mod tests {
         assert_eq!(cell(&t, 0, 1).c, 'i');
         assert_eq!(cell(&t, 1, 0).c, 'r');
         assert_eq!(cell(&t, 1, 0).fg, Color::Named(NamedColor::Red));
+    }
+
+    #[test]
+    fn a_notification_from_a_program_counts_as_a_bell() {
+        let (mut t, theme) = setup();
+        for sent in [
+            &b"\x1b]9;build finished\x07"[..],
+            b"\x1b]777;notify;Build;done\x1b\\",
+        ] {
+            let actions = t.feed(sent, &theme, (8, 16));
+            assert_eq!(actions, vec![Action::Bell]);
+        }
+    }
+
+    #[test]
+    fn progress_and_the_folder_do_not_ring() {
+        let (mut t, theme) = setup();
+        let actions = t.feed(b"\x1b]9;4;1;50\x07\x1b]9;9;\"C:\\x\"\x07", &theme, (8, 16));
+        assert!(
+            actions.iter().all(|a| !matches!(a, Action::Bell)),
+            "{actions:?}"
+        );
+    }
+
+    #[test]
+    fn a_bell_and_a_notification_in_one_piece_each_ring() {
+        let (mut t, theme) = setup();
+        let actions = t.feed(b"\x07\x1b]9;x\x07", &theme, (8, 16));
+        let rings = actions.iter().filter(|a| matches!(a, Action::Bell)).count();
+        assert_eq!(rings, 2);
+    }
+
+    #[test]
+    fn a_notification_leaves_no_text_on_the_screen() {
+        let (mut t, theme) = setup();
+        t.feed(b"a\x1b]9;secret text\x07b", &theme, (8, 16));
+        assert_eq!(cell(&t, 0, 0).c, 'a');
+        assert_eq!(cell(&t, 0, 1).c, 'b');
     }
 
     #[test]

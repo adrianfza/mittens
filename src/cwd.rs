@@ -1,5 +1,7 @@
 //! Finds the folder a shell says it is in. Shells report it with `OSC 7` (`file://host/path`) or
-//! `OSC 9;9;path`; this reads those out of the output stream without touching the stream.
+//! `OSC 9;9;path`; this reads those out of the output stream without touching the stream. It also
+//! notices that a program sent a notification (`OSC 9;text`, `OSC 777;notify;...`) and keeps only
+//! the fact, never the text.
 
 use std::path::PathBuf;
 
@@ -9,7 +11,8 @@ const ESC: u8 = 0x1b;
 const CAN: u8 = 0x18;
 const SUB: u8 = 0x1a;
 const OSC7: &[u8] = b"7;";
-const OSC99: &[u8] = b"9;9;";
+const OSC9: &[u8] = b"9;";
+const OSC777_NOTIFY: &[u8] = b"777;notify;";
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -26,17 +29,31 @@ enum State {
 pub struct Scanner {
     state: State,
     buf: Vec<u8>,
+    notified: bool,
 }
 
 fn wanted(start: &[u8]) -> bool {
-    [OSC7, OSC99]
+    [OSC7, OSC9, OSC777_NOTIFY]
         .iter()
         .any(|p| p.starts_with(start) || start.starts_with(p))
+}
+
+/// `OSC 9` carries a message unless it is one of ConEmu's numbered commands (`9;4;...` progress,
+/// `9;9;...` folder, ...).
+fn is_message(text: &[u8]) -> bool {
+    let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+    let numbered_command = digits > 0 && matches!(text.get(digits), None | Some(b';'));
+    !text.is_empty() && !numbered_command
 }
 
 impl Scanner {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether a notification was sent since the last call.
+    pub fn take_notified(&mut self) -> bool {
+        std::mem::take(&mut self.notified)
     }
 
     /// Looks through a piece of output (which may end in the middle of a sequence) and returns the
@@ -82,7 +99,7 @@ impl Scanner {
                 CAN | SUB => self.state = State::Ground,
                 _ => {
                     self.buf.push(b);
-                    let start = &self.buf[..self.buf.len().min(OSC99.len())];
+                    let start = &self.buf[..self.buf.len().min(OSC777_NOTIFY.len())];
                     if self.buf.len() > MAX_REPORT || !wanted(start) {
                         self.state = State::Skip;
                     }
@@ -117,6 +134,16 @@ impl Scanner {
 
     fn finish(&mut self) -> Option<PathBuf> {
         self.state = State::Ground;
+        let notification = match self.buf.strip_prefix(OSC777_NOTIFY) {
+            Some(text) => Some(!text.is_empty()),
+            None => self.buf.strip_prefix(OSC9).map(is_message),
+        };
+        if let Some(message) = notification {
+            self.notified |= message;
+            if message {
+                return None;
+            }
+        }
         let text = std::str::from_utf8(&self.buf).ok()?;
         if let Some(url) = text.strip_prefix("7;") {
             return from_url(url);
@@ -375,6 +402,101 @@ mod tests {
     fn other_osc_9_messages_are_not_folders() {
         assert_eq!(scan(b"\x1b]9;4;1;50\x07"), None);
         assert_eq!(scan(b"\x1b]9;hello\x07"), None);
+    }
+
+    fn notified(bytes: &[u8]) -> bool {
+        let mut scanner = Scanner::new();
+        scanner.scan(bytes);
+        scanner.take_notified()
+    }
+
+    #[test]
+    fn osc_9_with_text_is_a_notification() {
+        assert!(notified(b"\x1b]9;build finished\x07"));
+        assert!(notified(b"\x1b]9;build finished\x1b\\"));
+        assert!(notified(b"\x1b]9;10 files done\x07"));
+        assert!(notified(b"\x1b]9;4 warnings\x07"));
+    }
+
+    #[test]
+    fn osc_777_notify_is_a_notification() {
+        assert!(notified(b"\x1b]777;notify;Build;all green\x07"));
+        assert!(notified(b"\x1b]777;notify;Build\x1b\\"));
+    }
+
+    #[test]
+    fn progress_the_folder_and_the_other_numbered_commands_are_not() {
+        for text in [
+            &b"\x1b]9;4;1;50\x07"[..],
+            b"\x1b]9;4\x07",
+            b"\x1b]9;9;\"C:\\x\"\x07",
+            b"\x1b]9;3;a tab title\x07",
+            b"\x1b]9;12\x07",
+            b"\x1b]9;\x07",
+            b"\x1b]9\x07",
+        ] {
+            assert!(!notified(text), "{}", String::from_utf8_lossy(text));
+        }
+    }
+
+    #[test]
+    fn other_777_commands_and_other_sequences_are_not() {
+        assert!(!notified(b"\x1b]777;precmd\x07"));
+        assert!(!notified(b"\x1b]777;notify;\x07"));
+        assert!(!notified(b"\x1b]777;notifyx;a;b\x07"));
+        assert!(!notified(b"\x1b]0;9;not a title notification\x07"));
+        assert!(!notified(b"\x1b]52;c;aGVsbG8=\x07"));
+        assert!(!notified(b"plain 9;text"));
+    }
+
+    #[test]
+    fn a_notification_is_reported_once_and_then_forgotten() {
+        let mut scanner = Scanner::new();
+        scanner.scan(b"\x1b]9;done\x07");
+        assert!(scanner.take_notified());
+        assert!(!scanner.take_notified());
+    }
+
+    #[test]
+    fn two_notifications_in_one_piece_are_one_report() {
+        let mut scanner = Scanner::new();
+        scanner.scan(b"\x1b]9;a\x07text\x1b]777;notify;b;c\x07");
+        assert!(scanner.take_notified());
+        assert!(!scanner.take_notified());
+    }
+
+    #[test]
+    fn a_notification_cut_between_two_pieces_is_still_found() {
+        let data = b"\x1b]9;build finished\x07";
+        for cut in 1..data.len() {
+            let mut scanner = Scanner::new();
+            scanner.scan(&data[..cut]);
+            scanner.scan(&data[cut..]);
+            assert!(scanner.take_notified(), "cut at {cut}");
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_notification_is_not_kept_and_a_folder_beside_it_still_works() {
+        let mut data = b"\x1b]9;".to_vec();
+        data.extend(std::iter::repeat_n(b'x', 100_000));
+        data.push(BEL);
+        let mut scanner = Scanner::new();
+        scanner.scan(&data);
+        assert!(!scanner.take_notified(), "too long to be a message");
+        assert!(scanner.buf.len() <= MAX_REPORT + 1);
+        scanner.scan(b"\x1b]9;ok\x07");
+        assert!(scanner.take_notified());
+        assert_eq!(scanner.scan(&osc7("file://PC/c/after")), path(r"C:\after"));
+    }
+
+    #[test]
+    fn a_notification_does_not_hide_a_folder_report() {
+        let mut scanner = Scanner::new();
+        let mut data = b"\x1b]9;done\x07".to_vec();
+        data.extend(osc7("file://PC/c/work"));
+        assert_eq!(scanner.scan(&data), path(r"C:\work"));
+        assert!(scanner.take_notified());
     }
 
     #[test]

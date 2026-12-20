@@ -72,6 +72,12 @@ for renderer in gdi gpu; do
   name=$(n colors);    [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer colors.ans; finish "$name"; }
   name=$(n unicode);   [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer unicode_wide.ans; finish "$name"; }
   name=$(n marks);     [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer unicode_marks.ans; finish "$name"; }
+  name=$(n underlines)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer colors.ans
+    shot_top "$name"; mittens_stop; check "$name"
+  fi
+  name=$(n git-prompt); [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer git_prompt.ans; finish "$name"; }
 
   name=$(n splits)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then

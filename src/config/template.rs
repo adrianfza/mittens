@@ -34,6 +34,13 @@ msystem = "UCRT64"
 # tab. mittens only reads the .git/HEAD file for it; it never starts git.
 git_branch = true
 
+# bash and Git Bash only: put icons in front of the branch name in the prompt,
+# in the color your prompt already uses. The icons come from the icon font
+# mittens carries; an emoji works too ("\U0001F419 \U0001F33F"), though it is not
+# drawn in color yet. "" shows just the name. false leaves your prompt alone.
+git_prompt = true
+git_prompt_icons = "\uf113 \ue725"
+
 # ---- Fonts -------------------------------------------------------------------
 
 font_family = "Cascadia Mono"

@@ -141,6 +141,43 @@ at 48 characters, because a repository is somebody else's data and ends up in
 the title bar. Git is never started: that would cost milliseconds per prompt
 and make mittens depend on it. [The git branch](git-branch.md) is the user's side.
 
+## `src/prompt.rs`
+
+The icons before the branch name in a bash prompt.
+
+bash takes functions from its environment: a variable called
+`BASH_FUNC_name%%` whose value is `() { ... }` becomes the function `name`. So
+`bash_env(icons)` returns five variables (three functions, the icons in
+`MITTENS_GIT_ICONS`, and `PROMPT_COMMAND=__mittens_prompt_hook`) and
+`Probe::launch` puts them in front of the other variables of a bash that is not
+the WSL launcher (`wants_icons`). Profile variables come later and win. The
+hook runs before the first prompt and defines `__git_ps1` over the one from
+`git-prompt.sh`, which is loaded by the login files, after the shell has already
+inherited the environment. The replacement finds `.git/HEAD` the way `src/git.rs`
+does but in plain bash, so a prompt starts no process. The name is somebody
+else's data: `\`, backtick, `$` and control characters become `?`, because
+bash expands the prompt again, and the name is cut at 48 characters.
+The icons are a variable and not part of the script so that nothing the user
+types can end up inside shell code. `tests/prompt.rs` runs the real bash.
+[The git branch](git-branch.md#in-the-prompt) is the user's side.
+
+## `src/ime.rs`
+
+Where the input method opens its windows. `spot` turns the cursor cell of the active pane
+into the pixel the composition starts at, the pixel the candidate list starts at, and
+the cell the list has to stay clear of, always inside the client area.
+`src/win/app/ime.rs` hands that to `ImmSetCompositionWindow` and `ImmSetCandidateWindow`
+when a composition starts and each time it changes, and leaves the messages to the default
+window procedure, which is what turns the finished text into `WM_CHAR`.
+
+## `src/underline.rs`
+
+The underline styles as rectangles, for the GDI renderer, which has no shaders. `bars`
+gives the rectangles for a style over a span of pixels; the rows match the GPU renderer, and
+the dotted, dashed and curly patterns follow the pixel column in the window and not the
+start of the run, so a line that is cut into runs by a color change still looks like one line.
+`Style::of` picks the style from a cell's flags.
+
 ## `src/cwd.rs`
 
 Which folder a shell is in, when it says so.
@@ -154,6 +191,11 @@ paths are converted to Windows paths (`/c/Users/x`, `/mnt/c/x` become
 `C:\Users\x`); a Linux-only path gives nothing, because there is no Windows path
 to read a `.git` from. `from_process` and `from_utf16_le` clean up what the window
 side reads out of a process.
+
+The same pass notices a notification (`OSC 9;text`, `OSC 777;notify;...`) and keeps one
+flag, `take_notified`, never the text: `Terminal::feed` turns it into an `Action::Bell`.
+`OSC 9` followed by a number is a ConEmu command (`9;4` progress, `9;9` folder, ...)
+and is not a message.
 
 ## `src/keymap.rs`
 

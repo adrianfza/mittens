@@ -12,8 +12,45 @@ When the shell in a pane is inside a git repository, mittens shows the branch:
 A detached HEAD shows `@` and the first seven letters of the commit (`@3fa9c1d`).
 A branch name longer than 16 cells (24 in the title bar) is cut with `…`.
 
-`git_branch = false` in `config.toml` turns all of this off (see
+`git_branch = false` in `config.toml` turns the title bar and tab part off (see
 [Configuration](configuration.md#shell)). The open window follows when you save.
+
+## In the prompt
+
+In bash (Git Bash, and the MSYS2 bash), mittens also puts icons in front of the
+branch name in the shell prompt itself, in the color your prompt already uses:
+
+```text
+~/projects/mittens  main
+```
+
+(An octocat head and a branch glyph, then the name; the default is
+`"\uf113 \ue725"`.) The icons come from the icon font mittens carries, so they
+work with any `font_family`. Change them with `git_prompt_icons`, for example
+`"\U0001F419 \U0001F33F"` for emoji (these are not drawn in color yet) or `""`
+for the name alone. `git_prompt = false` leaves your prompt exactly as it is.
+
+How it works: your prompt calls `__git_ps1` (the Git Bash and MSYS2 prompts do).
+mittens starts bash with a replacement for that function, handed over in the
+environment variables of the new process, which is how bash passes functions to
+programs it starts. The replacement reads `.git/HEAD` in plain bash, without
+starting git, so it costs no process per prompt. Nothing is written to your
+`.bashrc` or anywhere else, and it only exists in shells that mittens starts.
+
+What to know:
+
+- It replaces the real `__git_ps1` while you are in mittens, so the extras of
+  that one (`*` and `+` for changes, `GIT_PS1_SHOWDIRTYSTATE`, upstream markers)
+  are not shown. `git_prompt = false` brings them back.
+- The first prompt installs it. If your `~/.bashrc` sets `PROMPT_COMMAND` with `=`
+  it throws mittens' entry away and you keep the normal prompt; write
+  `PROMPT_COMMAND="$PROMPT_COMMAND; your command"` (or put
+  `__mittens_prompt_hook` first) to keep both.
+- A prompt that does not call `__git_ps1` (Starship, oh-my-posh, your own
+  function) is left alone. A custom `PS1` can use `$(__git_ps1)` or
+  `__git_ps1 "before" "after"`.
+- zsh, fish and PowerShell prompts are not changed yet. The title bar and the
+  tab show the branch for every shell either way.
 
 ## What mittens reads
 
@@ -93,3 +130,5 @@ the next time the shell writes.
 - `src/win/procdir.rs`: reading a process's folder (`NtQueryInformationProcess`,
   then `ReadProcessMemory` of the process parameters).
 - `src/win/app/place.rs`: the one-shot timer that refreshes after output.
+- `src/prompt.rs`: the bash functions for the prompt icons and the environment that
+  carries them; `Probe::launch` in `src/shell.rs` adds it for bash.

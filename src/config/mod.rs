@@ -89,6 +89,7 @@ impl Config {
     /// Checks the values that have limits.
     pub fn validate(&self) -> Result<(), String> {
         profiles::validate(&self.profiles, &self.shell.default_profile)?;
+        self.shell.validate()?;
         self.font.validate()?;
         self.typography.validate()?;
         self.window.validate()?;

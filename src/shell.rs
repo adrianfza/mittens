@@ -1,6 +1,7 @@
 //! Finds the shells installed on this machine and decides how to launch them.
 
 use crate::config::{Config, profiles};
+use crate::prompt;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -261,6 +262,20 @@ impl Probe<'_> {
 
     /// What to run for a new pane.
     pub fn launch(
+        &self,
+        cfg: &Config,
+        profile: Option<&str>,
+        shell: Option<&str>,
+    ) -> Result<(ShellSpec, Option<String>), String> {
+        let (mut spec, note) = self.launch_plain(cfg, profile, shell)?;
+        if cfg.shell.git_prompt && prompt::wants_icons(&spec.program) {
+            spec.env
+                .splice(0..0, prompt::bash_env(&cfg.shell.git_prompt_icons));
+        }
+        Ok((spec, note))
+    }
+
+    fn launch_plain(
         &self,
         cfg: &Config,
         profile: Option<&str>,
@@ -546,6 +561,69 @@ shell = "fish"
         assert!(note.unwrap().contains("fish is not installed"));
         let e = probe.launch(&cfg, Some("nope"), None).unwrap_err();
         assert!(e.contains("work, z, ghost"), "{e}");
+    }
+
+    fn has_prompt_env(spec: &ShellSpec) -> bool {
+        spec.env.iter().any(|(k, _)| k == prompt::HOOK)
+    }
+
+    #[test]
+    fn bash_gets_the_prompt_icons_and_other_shells_do_not() {
+        let set = fake(&["bash", "zsh", "pwsh", "cmd", "gitbash"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let cfg = config_with_profiles();
+        for (shell, expected) in [
+            ("bash", true),
+            ("gitbash", true),
+            ("zsh", false),
+            ("pwsh", false),
+            ("cmd", false),
+        ] {
+            let (spec, _) = probe.launch(&cfg, None, Some(shell)).unwrap();
+            assert_eq!(has_prompt_env(&spec), expected, "{shell}");
+        }
+    }
+
+    #[test]
+    fn the_icons_setting_reaches_the_shell() {
+        let set = fake(&["bash"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let mut cfg = config_with_profiles();
+        cfg.shell.git_prompt_icons = "<>".into();
+        let (spec, _) = probe.launch(&cfg, None, None).unwrap();
+        assert!(spec.env.contains(&(prompt::ICONS.into(), "<>".into())));
+    }
+
+    #[test]
+    fn git_prompt_false_leaves_the_shell_alone() {
+        let set = fake(&["bash"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let mut cfg = config_with_profiles();
+        cfg.shell.git_prompt = false;
+        let (spec, _) = probe.launch(&cfg, None, None).unwrap();
+        assert!(!has_prompt_env(&spec));
+        assert!(spec.env.iter().all(|(k, _)| k != prompt::PROMPT_COMMAND));
+    }
+
+    #[test]
+    fn a_profile_can_take_the_prompt_command_back() {
+        let set = fake(&["bash"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let cfg = crate::config::parse(
+            "[[profiles]]\nname = \"mine\"\nshell = \"bash\"\nenv = { PROMPT_COMMAND = \"true\" }\n",
+        )
+        .unwrap();
+        let (spec, _) = probe.launch(&cfg, Some("mine"), None).unwrap();
+        let last = spec
+            .env
+            .iter()
+            .rfind(|(k, _)| k == prompt::PROMPT_COMMAND)
+            .unwrap();
+        assert_eq!(last.1, "true");
     }
 
     #[test]

@@ -52,6 +52,8 @@ order of your lines.
 | `msystem` | `"UCRT64"` | The MSYS2 environment: `UCRT64` (recommended), `MINGW64`, `CLANG64` or `MSYS`. |
 | `default_profile` | `""` | The `name` of a profile (below) that new panes run. Empty: use `shell`. |
 | `git_branch` | `true` | Show the git branch of the folder a shell is in, in the title bar and on its tab ([how it works](git-branch.md)). `false` turns it off. |
+| `git_prompt` | `true` | bash and Git Bash: put icons in front of the branch name in the shell prompt ([how](git-branch.md#in-the-prompt)). `false` leaves your prompt alone. |
+| `git_prompt_icons` | `"\uf113 \ue725"` | The icons for `git_prompt`: up to 16 characters, no control characters. `""` shows just the branch name. |
 
 More in [Shells](shells.md), which also explains profiles.
 
@@ -140,7 +142,7 @@ See [Mouse and clipboard](mouse.md).
 |---|---|---|
 | `scrollback` | `10000` | Lines kept above the screen. |
 | `osc52` | `"write"` | Programs may put text on the clipboard with an escape code (OSC 52). `"write"` allows that, `"read-write"` lets them read it too, `"off"` neither. |
-| `bell` | `"flash"` | `"flash"` (the taskbar button while mittens isn't in front, and a `!` in the tab of a pane in the background that rang it, until you go to that tab), `"sound"`, `"both"` (flash and sound), `"none"`. |
+| `bell` | `"flash"` | `"flash"` (the taskbar button while mittens isn't in front, and a `!` in the tab of a pane in the background that rang it or sent a notification such as `OSC 9;done`, until you go to that tab), `"sound"`, `"both"` (flash and sound), `"none"`. |
 | `kitty_keyboard` | `false` | Lets programs ask for the kitty keyboard protocol: Ctrl+I apart from Tab, Shift+Enter, key releases. See [The kitty keyboard protocol](kitty-keyboard.md). |
 
 ## Renderer

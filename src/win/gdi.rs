@@ -6,6 +6,7 @@ use super::glyph::{Rasterizer, cells_for};
 use super::render::{PaneView, Scene, fade};
 use crate::padding;
 use crate::theme::Theme;
+use crate::underline::{self, Metrics, Style};
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::cell::Flags;
@@ -36,7 +37,7 @@ struct Run {
     fg: Rgb,
     bg: Rgb,
     font: usize,
-    underline: bool,
+    underline: Option<(Style, Rgb)>,
     strike: bool,
     blank: bool,
 }
@@ -157,7 +158,7 @@ impl Gdi {
     }
 
     fn flush(&mut self, fonts: &Fonts, run: &Run, default_bg: Rgb) {
-        if run.blank && run.bg == default_bg && !run.underline && !run.strike {
+        if run.blank && run.bg == default_bg && run.underline.is_none() && !run.strike {
             self.text.clear();
             self.dx.clear();
             return;
@@ -183,14 +184,23 @@ impl Gdi {
             );
         }
         let thick = fonts.line_thickness();
-        if run.underline {
-            let y = (rect.top + fonts.ascent + 1).min(rect.bottom - thick);
-            let line = RECT {
-                top: y,
-                bottom: y + thick,
-                ..rect
+        if let Some((style, color)) = run.underline {
+            let metrics = Metrics {
+                cell_w: fonts.cell_w,
+                cell_h: fonts.cell_h,
+                ascent: fonts.ascent,
+                thick,
             };
-            self.fill(&line, run.fg);
+            let width = rect.right - rect.left;
+            for bar in underline::bars(style, rect.left, rect.top, width, metrics) {
+                let line = RECT {
+                    left: bar.x,
+                    top: bar.y,
+                    right: bar.x + bar.w,
+                    bottom: bar.y + bar.h,
+                };
+                self.fill(&line, color);
+            }
         }
         if run.strike {
             let y = rect.top + fonts.ascent * 5 / 8;
@@ -330,7 +340,13 @@ impl Gdi {
             let (fg, bg) = view.marked(theme, indexed.point, fg, bg);
             let fg = fade(fg, bg, view.dim);
             let font = style_of(flags);
-            let underline = flags.intersects(Flags::ALL_UNDERLINES);
+            let underline = Style::of(flags).map(|style| {
+                let color = cell
+                    .underline_color()
+                    .map(|c| fade(theme.resolve(c, colors), bg, view.dim))
+                    .unwrap_or(fg);
+                (style, color)
+            });
             let strike = flags.contains(Flags::STRIKEOUT);
             let special = cell.c > ' ' && cell.zerowidth().is_none() && fonts.is_special(cell.c);
             if special {

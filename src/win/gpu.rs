@@ -439,7 +439,7 @@ impl Gpu {
             if flags.intersects(Flags::ALL_UNDERLINES) {
                 let color = cell
                     .underline_color()
-                    .map(|c| theme.resolve(c, colors))
+                    .map(|c| fade(theme.resolve(c, colors), bg, view.dim))
                     .unwrap_or(fg);
                 let uy = y + underline_y.min(ch - thick);
                 if flags.contains(Flags::DOUBLE_UNDERLINE) {

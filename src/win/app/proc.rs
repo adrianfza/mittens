@@ -99,6 +99,9 @@ pub(super) unsafe extern "system" fn wndproc(
                 });
                 return 0;
             }
+            WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION => {
+                with_app(|a| a.place_ime());
+            }
             WM_CHAR | WM_SYSCHAR => {
                 with_app(|a| a.on_char(wp as u16, msg == WM_SYSCHAR));
                 return 0;

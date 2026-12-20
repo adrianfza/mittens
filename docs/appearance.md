@@ -136,4 +136,4 @@ active tab, use the theme's bright blue (`color12`, light blue by default); the
 other lines are gray. The tab bar shows with two or more tabs
 (`tab_bar`). Each tab shows its git branch after the title when the
 tabs have room ([The git branch](git-branch.md)), and a `!` in a yellow color when a pane in
-it rang the bell (`bell`), until you go there. Keys: [Shortcuts](shortcuts.md).
+it rang the bell or sent a notification (`bell`; `OSC 9;text` and `OSC 777;notify;...`, whose text is never shown), until you go there. Keys: [Shortcuts](shortcuts.md).

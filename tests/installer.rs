@@ -107,6 +107,25 @@ fn every_file_the_installer_packs_exists() {
 }
 
 #[test]
+fn the_installer_wears_the_program_icon() {
+    let text = script();
+    let setup = section(&text, "Setup");
+    let value = setup
+        .iter()
+        .find_map(|line| line.strip_prefix("SetupIconFile="))
+        .expect("the [Setup] section has no SetupIconFile");
+    assert_eq!(value, "..\\assets\\icon\\mittens.ico");
+    let icon = root().join("installer").join(value.replace('\\', "/"));
+    assert!(icon.exists(), "{} doesn't exist", icon.display());
+    assert!(
+        setup
+            .iter()
+            .any(|line| line.strip_prefix("UninstallDisplayIcon=") == Some("{app}\\mittens.exe")),
+        "the uninstall entry should show the program's icon"
+    );
+}
+
+#[test]
 fn every_task_that_is_used_is_declared() {
     let text = script();
     let declared: BTreeSet<&str> = section(&text, "Tasks")

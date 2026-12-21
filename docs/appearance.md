@@ -137,3 +137,24 @@ other lines are gray. The tab bar shows with two or more tabs
 (`tab_bar`). Each tab shows its git branch after the title when the
 tabs have room ([The git branch](git-branch.md)), and a `!` in a yellow color when a pane in
 it rang the bell or sent a notification (`bell`; `OSC 9;text` and `OSC 777;notify;...`, whose text is never shown), until you go there. Keys: [Shortcuts](shortcuts.md).
+
+## The program icon
+
+mittens has an icon: a white mitten with a glowing `>_` prompt on a dark rounded
+square. `mittens.exe` carries it, so Explorer, the taskbar, Alt+Tab, the corner of
+the window and the installer's shortcuts all show it. It holds 16, 24, 32, 48, 64,
+128 and 256 pixel pictures, so it is sharp at every Windows scale from 100% to
+300%. The window asks for the size that fits its monitor and asks again when you
+drag it to a monitor with another scale.
+
+To use your own, replace `assets/icon/mittens.ico` (an `.ico` file whose pictures
+are PNG or bitmaps) and build again. Nothing but Cargo is needed. How it gets into
+the exe: [Internals](internals.md).
+
+The files in `assets/icon/`:
+
+| File | What it is |
+|---|---|
+| `mittens.ico` | The icon the build puts in the exe and the installer wears |
+| `mittens.png` | The same picture at 256 pixels, for the README |
+| `social-preview.png` | 1280 by 640 pixels, the picture GitHub shows when the repository link is shared. GitHub has no way to set it from a script: upload it by hand under *Settings, Social preview* |

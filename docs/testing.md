@@ -7,7 +7,7 @@ OS; the Wine one needs Linux with Wine.
 |---|---|---|
 | Unit tests | `#[cfg(test)]` in `src/**` | Logic: config parsing and errors, shortcuts, layout, sessions, selections, mouse reports, the title bar timing, the menu, shell launch specs |
 | Golden screens | `tests/screen.rs`, `tests/golden/` | The terminal emulation: a recorded shell session or nvim-like screen is fed in and the resulting text/colors are compared with a file |
-| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs`, `tests/installer.rs`, `tests/workflows.rs`, `tests/kitty_keyboard.rs`, `tests/unicode_marks.rs` | The pieces working together, that these docs mention every setting and command, that the installer script agrees with the program (it can't be built here, so this is all that is checked off Windows), that the release workflow keeps its safety rules, the kitty keyboard protocol as a program uses it, and how accents and emoji sequences are stored |
+| Integration | `tests/keymap_config.rs`, `tests/layout.rs`, `tests/docs.rs`, `tests/installer.rs`, `tests/workflows.rs`, `tests/kitty_keyboard.rs`, `tests/unicode_marks.rs`, `tests/assets.rs` | The pieces working together, that these docs mention every setting and command, that the installer script agrees with the program (it can't be built here, so this is all that is checked off Windows), that the release workflow keeps its safety rules, the kitty keyboard protocol as a program uses it, how accents and emoji sequences are stored, and that the icon files are the right size |
 | Screenshots under Wine | `tests/wine/` | What the window looks like and does: both renderers, tabs, splits, mouse, selection, typography, the cursor trail, the title bar |
 
 Run them:
@@ -67,6 +67,11 @@ not part of it).
 `tests/prompt.rs` is the other half of the prompt icons: it runs the real `bash` (Linux
 and macOS only) with the environment mittens hands over, in a folder with a made-up
 `.git/HEAD`, and checks what the prompt prints, including an interactive shell.
+
+`tests/exe_icon.rs` needs Windows (or Wine) too: it asks the shell for the icons of the built
+`mittens.exe` and checks that there is exactly one and that it can be read at both sizes. Under
+Wine: `cargo test --target x86_64-pc-windows-gnu --test exe_icon --no-run`, then run the
+`exe_icon-<hash>.exe` it names with `wine64`. The Windows build of the CI runs it.
 
 `src/win/procdir.rs` has tests of its own that need Windows (or Wine): they read the folder of
 the test program and of a child `cmd`. With the Windows target and Wine installed:

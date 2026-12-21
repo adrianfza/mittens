@@ -16,6 +16,7 @@ pub mod menu;
 pub mod mouse;
 pub mod padding;
 pub mod prompt;
+pub mod resource;
 pub mod search;
 pub mod select;
 pub mod session;

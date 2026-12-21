@@ -229,6 +229,7 @@ pub(super) unsafe extern "system" fn wndproc(
             WM_DPICHANGED => {
                 let dpi = (wp & 0xffff) as u32;
                 with_app(|a| a.renderer.fonts.set_dpi(dpi));
+                icon::apply(hwnd, dpi);
                 let r = *(lp as *const RECT);
                 SetWindowPos(
                     hwnd,

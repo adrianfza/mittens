@@ -65,6 +65,61 @@ fn a_repository_shows_its_branch_with_the_icons() {
 }
 
 #[test]
+fn awkward_characters_in_the_icons_come_out_unchanged() {
+    let scratch = Scratch::new("awkward");
+    let root = scratch.repo("repo", "ref: refs/heads/main\n");
+    for icons in [
+        r"\n %s \x41 \\",
+        "100% \"q\" 'a' $HOME `x`",
+        "<>",
+        "\u{e9}\u{4e2d}",
+    ] {
+        let text = branch_text(icons, &root);
+        assert_eq!(text, format!(" {icons} main"), "{icons:?}");
+    }
+}
+
+#[test]
+fn an_emoji_followed_by_a_hex_digit_stays_whole() {
+    let scratch = Scratch::new("emoji");
+    let root = scratch.repo("repo", "ref: refs/heads/main\n");
+    let icons = "\u{1F419}a \u{1F33F}9";
+    let text = branch_text(icons, &root);
+    assert_eq!(text, format!(" {icons} main"));
+}
+
+#[test]
+fn the_icons_do_not_depend_on_the_locale() {
+    let scratch = Scratch::new("locale");
+    let root = scratch.repo("repo", "ref: refs/heads/main\n");
+    for locale in ["C", "POSIX", "C.UTF-8"] {
+        let mut command = Command::new("bash");
+        command
+            .args([
+                "--noprofile",
+                "--norc",
+                "-c",
+                "__mittens_prompt_hook; __git_ps1",
+            ])
+            .current_dir(&root)
+            .env("LC_ALL", locale);
+        for (key, value) in prompt::bash_env(ICONS) {
+            command.env(key, value);
+        }
+        let out = command.output().expect("bash is needed for this test");
+        assert!(out.status.success());
+        assert_eq!(out.stdout, " \u{f113} \u{e725} main".as_bytes(), "{locale}");
+    }
+}
+
+#[test]
+fn the_environment_value_is_ascii_even_when_the_icons_are_not() {
+    let env = prompt::bash_env(ICONS);
+    let (_, value) = env.iter().find(|(k, _)| k == prompt::ICONS).unwrap();
+    assert!(value.is_ascii(), "{value}");
+}
+
+#[test]
 fn a_folder_inside_the_repository_finds_it() {
     let scratch = Scratch::new("deeper");
     let root = scratch.repo("repo", "ref: refs/heads/main\n");

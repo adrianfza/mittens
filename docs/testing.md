@@ -104,15 +104,16 @@ CRs anyway.
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request: **Format and tests**
-(Ubuntu: `cargo fmt --all --check`, `cargo test --locked`) and **Windows build**
+(Ubuntu: `scripts/check-tracked.sh`, `cargo fmt --all --check`, `cargo test --locked`)
+and **Windows build**
 (clippy with `-D warnings`, tests, a release build, and the exe as an artifact).
-Both must pass before a pull request can be merged ([Workflow](workflow.md)).
+Both must pass, and so must **Dependencies** (below), before a pull request can be merged ([Workflow](workflow.md)).
 They use a pinned Rust version (`RUST_VERSION` in the file), so a new lint in a
 new compiler cannot break `main` by itself.
 
-Two more jobs: **Dependencies** runs `cargo deny` with `deny.toml`, which fails
+Two more jobs: **Dependencies** (required too) runs `cargo deny` with `deny.toml`, which fails
 if a network or telemetry crate (`reqwest`, `hyper`, `openssl`, `sentry`...) or
 a crate with a known security advisory enters the dependency tree; it is how
-the privacy rule is enforced. **Newest Rust** runs every Monday and by hand, on
+the privacy rule is enforced. **Newest Rust** (not required) runs every Monday and by hand, on
 `stable` and `beta`, and is allowed to fail: it shows new lints before they
 reach the pinned version. When it does, fix them and raise `RUST_VERSION`.

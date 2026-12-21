@@ -40,6 +40,17 @@ HARD RULES
 - A change to a setting or a command also changes src/config/template.rs, docs/configuration.md or
   docs/shortcuts.md (tests/docs.rs fails if you forget). New behavior gets a test.
 
+GIT SAFETY (a bad commit already happened once: a folder went missing and a build folder was committed)
+- Start clean: `git switch main`, `git pull origin main`, then `git status` must say "working tree
+  clean" before you create the branch. If it does not, stop and tell the owner.
+- Never run `git add .`, `git add -A`, `git commit -a`, `git reset --hard`, `git clean`,
+  `git push --force` or anything that rewrites history. Add files by name.
+- Turn on the commit check once: `git config core.hooksPath scripts/hooks`. If it refuses a commit,
+  read why; never bypass it with `--no-verify`.
+- Before the owner commits (and before you say you are done) run `git status` and
+  `git diff --stat`: only the files the task names may be listed, nothing is deleted, nothing
+  under `target/`.
+
 HOW TO WORK
 1. Write the test first when you can, and see it fail for the right reason.
 2. Make the smallest change that does the task. Match the style of the code around it.

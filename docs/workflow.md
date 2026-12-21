@@ -16,7 +16,8 @@ root; this page is the reasoning and the setup.
    tested, and `Closes #n`). CI must be green. The PR is **squash merged**, and the
    branch is deleted.
 5. **`main` is protected.** No direct pushes, no force pushes, linear history,
-   required checks `Format and tests` and `Windows build`, conversations resolved.
+   required checks `Format and tests`, `Windows build` and `Dependencies`,
+   conversations resolved.
 6. **Milestones** group issues by roadmap step (M2b, M3.5, M4, M5, M6); see the
    [roadmap](roadmap.md). A milestone is done when its issues are closed.
 
@@ -39,6 +40,24 @@ It creates the labels, the milestones and the starter issues, sets the
 repository to squash-merge only with branches deleted after the merge, and turns
 on the branch protection above. The script is idempotent: what exists is left
 alone.
+
+## Keeping the repository clean
+
+`scripts/check-tracked.sh` refuses what never belongs in the repository: build
+output (a `target/` folder of a Cargo project), programs (`.exe`, `.pdb`),
+archives (`.zip`, `.7z`), log files (`mittens.log` can hold what you typed),
+`.env` files and any file over 2 MB (`MITTENS_MAX_FILE_KB` changes the limit).
+With `--staged` it looks only at what the next commit adds, and it also refuses a
+commit that deletes more than 25 files (`MITTENS_MAX_DELETED` changes that;
+`MITTENS_ALLOW_DELETE=1` allows it once). A commit like that is what a missing
+folder looks like to git.
+
+Two places run it: the pre-commit hook in `scripts/hooks/` (turn it on once in
+every clone with `git config core.hooksPath scripts/hooks`) and the first CI job.
+`git commit --no-verify` skips the hook, but CI cannot be skipped, and the
+required checks on `main` mean that a commit that broke the project cannot be
+merged at all. `tests/hygiene.rs` tests the script and the hook against real
+repositories.
 
 ## Documenting
 

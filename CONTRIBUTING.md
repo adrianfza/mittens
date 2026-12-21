@@ -81,11 +81,25 @@ hand. See [Releasing](docs/releasing.md).
 These are set by `scripts/github-setup.sh` and apply to everyone, the owner too:
 
 - changes only through a pull request
-- the checks **Format and tests** and **Windows build** must pass
+- the checks **Format and tests**, **Windows build** and **Dependencies** must pass
 - no force pushes, no deleting the branch
 - linear history (squash merges only)
 
-## 5. Before you push
+## 5. Before you commit and push
+
+Turn on the commit check once in every clone:
+
+```sh
+git config core.hooksPath scripts/hooks
+```
+
+It refuses a commit that adds build output (`target/`), programs, archives, logs,
+`.env` files or files over 2 MB, or that deletes more than 25 files. Always read
+`git status` before you commit: a long list of `deleted:` lines means a folder is
+missing, and that is the moment to stop. See [Keeping the repository
+clean](docs/workflow.md#keeping-the-repository-clean).
+
+Before you push:
 
 ```sh
 cargo fmt --all

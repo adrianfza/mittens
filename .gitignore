@@ -1,3 +1,8 @@
-/target
+target/
 *.exe
 *.pdb
+*.log
+*.zip
+*.7z
+.env
+.env.*

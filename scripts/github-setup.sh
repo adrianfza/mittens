@@ -186,7 +186,7 @@ issue "feat: kitty graphics protocol" "M6 · Kitty protocols" "type: feature,are
 echo "Protecting main"
 gh api -X PUT "repos/$REPO/branches/main/protection" --input - >/dev/null <<JSON
 {
-  "required_status_checks": { "strict": false, "contexts": ["Format and tests", "Windows build"] },
+  "required_status_checks": { "strict": false, "contexts": ["Format and tests", "Windows build", "Dependencies"] },
   "enforce_admins": $ENFORCE_ADMINS,
   "required_pull_request_reviews": { "required_approving_review_count": 0, "dismiss_stale_reviews": true },
   "restrictions": null,

@@ -1,9 +1,9 @@
-[2J[H[32mrovij@AdrianPC [35mUCRT64 [33m~/projects/mittens[36m   main[0m
+[2J[H[32mstudent@devbox [35mUCRT64 [33m~/projects/mittens[36m   main[0m
 $ git switch -c feat/prompt
 Switched to a new branch 'feat/prompt'
-[32mrovij@AdrianPC [35mUCRT64 [33m~/projects/mittens[36m   feat/prompt[0m
+[32mstudent@devbox [35mUCRT64 [33m~/projects/mittens[36m   feat/prompt[0m
 $ cd ~ && ls
 Desktop  Documents  Downloads
-[32mrovij@AdrianPC [35mUCRT64 [33m~[36m[0m
+[32mstudent@devbox [35mUCRT64 [33m~[36m[0m
 $ [0m
 [36m   main[0m  [36m  @3fa9c1d[0m

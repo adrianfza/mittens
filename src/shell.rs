@@ -597,6 +597,22 @@ shell = "fish"
     }
 
     #[test]
+    fn the_icons_reach_the_shell_as_plain_ascii() {
+        let set = fake(&["bash"]);
+        let ex = |p: &Path| set.contains(p);
+        let probe = probe_with(&ex);
+        let mut cfg = config_with_profiles();
+        cfg.shell.git_prompt_icons = "\u{f113} \u{e725}".into();
+        let (spec, _) = probe.launch(&cfg, None, None).unwrap();
+        let sent = spec
+            .env
+            .iter()
+            .find(|(k, _)| k == prompt::ICONS)
+            .map(|(_, v)| v.as_str());
+        assert_eq!(sent, Some(r"\xef\x84\x93 \xee\x9c\xa5"));
+    }
+
+    #[test]
     fn git_prompt_false_leaves_the_shell_alone() {
         let set = fake(&["bash"]);
         let ex = |p: &Path| set.contains(p);

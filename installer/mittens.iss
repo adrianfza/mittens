@@ -46,6 +46,7 @@ OutputBaseFilename=mittens-setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\assets\icon\mittens.ico
 UninstallDisplayIcon={app}\mittens.exe
 ChangesEnvironment=yes
 

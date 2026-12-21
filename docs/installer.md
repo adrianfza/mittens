@@ -30,7 +30,7 @@ for **your user only**: no administrator rights, no UAC prompt, everything in
    the installer never changes it.
 
 Then it installs the program, `get-conpty.ps1`, the manual (`docs\`) and a Start
-menu shortcut, writes the config file with `mittens --init-config`, and offers to
+menu shortcut (all of them, and the installer itself, wear the mittens icon), writes the config file with `mittens --init-config`, and offers to
 start mittens.
 
 ## Privacy
@@ -86,6 +86,5 @@ internet tasks are off by default, and it writes only to your own registry hive.
 ## What is not done yet
 
 - It has not been built or run on a real PC (see the note at the top).
-- No icon: `mittens.exe` doesn't have one yet.
 - It doesn't sign the installer, so SmartScreen may warn about an unknown publisher.
 - It doesn't set the Windows default terminal, and doesn't add an "Open mittens here" menu entry.

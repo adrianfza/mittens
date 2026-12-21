@@ -3,7 +3,7 @@
 #[cfg(windows)]
 use mittens::{
     boxdraw, chrome, cli, cmap, config, cwd, ime, keymap, keys, kitty_keys, layout, menu, mouse,
-    padding, search, select, session, shell, term, theme, titlebar, trail, underline,
+    padding, resource, search, select, session, shell, term, theme, titlebar, trail, underline,
 };
 
 #[cfg(windows)]

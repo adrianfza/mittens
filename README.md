@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon/mittens.png" alt="The mittens logo: a white mitten with a glowing prompt" width="128"></p>
+
 # mittens
 
 A light, instant terminal for Windows. Kitty-style (hence the name), works with zsh, bash, fish,

@@ -50,7 +50,8 @@ const BRANCH_BODY: &str = r#"() {
 }"#;
 
 const GIT_PS1_BODY: &str = r#"() {
-  local name icons=$MITTENS_GIT_ICONS
+  local name icons
+  printf -v icons %b "$MITTENS_GIT_ICONS"
   __mittens_git_branch
   name=
   if [ -n "$__mittens_branch" ]; then
@@ -74,13 +75,27 @@ pub fn wants_icons(program: &Path) -> bool {
     stem == "bash" && !lower.contains("/system32/")
 }
 
+/// `icons` as plain ASCII that bash's `printf %b` turns back into the same bytes, so the text
+/// survives any conversion the environment goes through on the way into the shell.
+pub fn escape_icons(icons: &str) -> String {
+    let mut out = String::with_capacity(icons.len() * 2);
+    for byte in icons.bytes() {
+        match byte {
+            b'\\' => out.push_str("\\\\"),
+            0x20..=0x7e => out.push(char::from(byte)),
+            _ => out.push_str(&format!("\\x{byte:02x}")),
+        }
+    }
+    out
+}
+
 /// The environment that puts `icons` in front of the branch name in the prompt.
 pub fn bash_env(icons: &str) -> Vec<(String, String)> {
     vec![
         (HOOK.into(), HOOK_BODY.into()),
         (BRANCH.into(), BRANCH_BODY.into()),
         (GIT_PS1.into(), GIT_PS1_BODY.into()),
-        (ICONS.into(), icons.into()),
+        (ICONS.into(), escape_icons(icons)),
         (PROMPT_COMMAND.into(), "__mittens_prompt_hook".into()),
     ]
 }
@@ -138,6 +153,86 @@ mod tests {
         for key in [HOOK, BRANCH, GIT_PS1] {
             assert!(!value(&env, key).unwrap().contains("a b c"));
         }
+    }
+
+    fn unescape(text: &str) -> Vec<u8> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] != b'\\' {
+                out.push(bytes[i]);
+                i += 1;
+            } else if bytes[i + 1] == b'\\' {
+                out.push(b'\\');
+                i += 2;
+            } else {
+                assert_eq!(bytes[i + 1], b'x', "{text}");
+                let hex = std::str::from_utf8(&bytes[i + 2..i + 4]).unwrap();
+                out.push(u8::from_str_radix(hex, 16).unwrap());
+                i += 4;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn plain_ascii_icons_are_left_alone() {
+        assert_eq!(escape_icons("<> [x] (y) 100%"), "<> [x] (y) 100%");
+        assert_eq!(escape_icons(""), "");
+    }
+
+    #[test]
+    fn a_backslash_is_doubled() {
+        assert_eq!(escape_icons(r"a\b"), r"a\\b");
+        assert_eq!(escape_icons(r"\x41"), r"\\x41");
+    }
+
+    #[test]
+    fn every_byte_of_a_wide_character_becomes_a_two_digit_escape() {
+        assert_eq!(escape_icons("\u{f113}"), r"\xef\x84\x93");
+        assert_eq!(escape_icons("\u{e725}"), r"\xee\x9c\xa5");
+        assert_eq!(escape_icons("\u{1F419}"), r"\xf0\x9f\x90\x99");
+        assert_eq!(escape_icons("\u{e9}a"), r"\xc3\xa9a");
+    }
+
+    #[test]
+    fn what_goes_into_the_environment_is_printable_ascii_only() {
+        for icons in [
+            "\u{f113} \u{e725}",
+            "\u{1F419}\\\u{1F33F}",
+            "\u{e9}\u{4e2d}\u{6587}",
+            "a\\b",
+        ] {
+            let escaped = escape_icons(icons);
+            assert!(
+                escaped.bytes().all(|b| (0x20..=0x7e).contains(&b)),
+                "{escaped}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_escape_can_be_undone_exactly() {
+        for icons in [
+            "",
+            " ",
+            "\u{f113} \u{e725}",
+            "\u{1F419} \u{1F33F}",
+            r"\x41 \n \\ \0",
+            "100% \"q\" 'a' `b` $c",
+            "\u{7f}",
+        ] {
+            let escaped = escape_icons(icons);
+            assert_eq!(unescape(&escaped), icons.as_bytes(), "{icons:?}");
+        }
+    }
+
+    #[test]
+    fn the_prompt_function_expands_the_icons_once_per_call_without_a_process() {
+        assert!(GIT_PS1_BODY.contains("printf -v icons %b \"$MITTENS_GIT_ICONS\""));
+        assert!(!GIT_PS1_BODY.contains("$("));
+        assert!(!GIT_PS1_BODY.contains('`'));
     }
 
     #[test]

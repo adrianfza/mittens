@@ -158,8 +158,29 @@ does but in plain bash, so a prompt starts no process. The name is somebody
 else's data: `\`, backtick, `$` and control characters become `?`, because
 bash expands the prompt again, and the name is cut at 48 characters.
 The icons are a variable and not part of the script so that nothing the user
-types can end up inside shell code. `tests/prompt.rs` runs the real bash.
+types can end up inside shell code. The variable holds plain ASCII (`\xHH`
+escapes, decoded by `printf %b`), so a locale or a code page between Windows and
+the shell cannot damage the glyphs. `tests/prompt.rs` runs the real bash.
 [The git branch](git-branch.md#in-the-prompt) is the user's side.
+
+## `src/resource.rs`
+
+The program icon as a Windows resource, with no resource compiler and no crate.
+`parse_ico` reads `assets/icon/mittens.ico` (and refuses a file Windows would
+not accept: wrong header, pictures outside the file, pictures that are neither
+PNG nor bitmap). `coff_object` writes the object file the linker takes: two
+`.rsrc` sections, one with the resource directory (a picture type and a group
+type, three levels deep: type, id, language) and one with the pictures and the
+group that lists them, and one relocation per data entry so the linker can put
+in the address. The layout is the one `cvtres` writes, byte for byte (checked
+against `llvm-cvtres` for x86, x64 and ARM64 when it was written).
+
+`build.rs` is the only user at build time: on a Windows target it writes the
+object to `OUT_DIR` and passes it to the linker for the binary
+(`cargo:rustc-link-arg-bins`). It includes `src/resource.rs` with `#[path]`
+instead of depending on the library, because a build script is built before
+the library. The tests of `resource.rs` read the object back with a second,
+independent reader, so a mistake in the writer cannot hide in the reader.
 
 ## `src/ime.rs`
 
@@ -244,6 +265,7 @@ The library is the backend, the binary is the window:
 - [`theme`], [`trail`], [`chrome`], [`boxdraw`], [`cmap`]: how things look
 - [`titlebar`], [`menu`]: the hidden title bar and its right-click menu
 - [`shell`], [`cli`]: which shell to start, and the command line
+- [`resource`]: the program icon as a Windows resource (`build.rs` uses it too)
 - [`git`], [`cwd`]: the branch of a folder, and the folder a shell reports
 
 ## `src/menu.rs`
@@ -388,6 +410,15 @@ the box when the active pane is no longer the one it was opened on and
 refreshes the matches when the terminal changed (a timer makes sure the last
 change is picked up when output stops). The box itself is a one-row terminal
 in `Layers::search`, drawn as an overlay at the top right of the active pane.
+
+## `src/win/app/icon.rs`
+
+Puts the icon on the window: the large one (`SM_CXICON`) and the small one
+(`SM_CXSMICON`) at the size the window's monitor needs, loaded from the
+resource with `LR_SHARED` (so nothing is freed). `startup.rs` sets it on the
+window class, so the first frame already has it, and on the window; `proc.rs`
+sets it again on `WM_DPICHANGED`. An exe without the resource gets Windows'
+default icon and nothing else changes.
 
 ## `src/win/app/place.rs`
 

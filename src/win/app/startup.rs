@@ -244,6 +244,7 @@ pub fn run() {
     let hwnd = unsafe {
         let hinst = GetModuleHandleW(null());
         let class = wide("mittens-terminal");
+        let (big_icon, small_icon) = icon::pair(GetDpiForSystem());
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: 0,
@@ -251,12 +252,12 @@ pub fn run() {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: hinst,
-            hIcon: null_mut(),
+            hIcon: big_icon,
             hCursor: LoadCursorW(null_mut(), IDC_IBEAM),
             hbrBackground: null_mut(),
             lpszMenuName: null(),
             lpszClassName: class.as_ptr(),
-            hIconSm: null_mut(),
+            hIconSm: small_icon,
         };
         RegisterClassExW(&wc);
         let wtitle = wide(&title);
@@ -281,6 +282,7 @@ pub fn run() {
         titlebar::add_system_menu(hwnd);
 
         fonts.set_dpi(GetDpiForWindow(hwnd));
+        icon::apply(hwnd, fonts.dpi);
         let (cw, ch) = fonts.pixels_for(cols, rows);
         let mut r = RECT {
             left: 0,

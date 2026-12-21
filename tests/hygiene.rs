@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -370,7 +371,8 @@ fn with_hook(repo: &Repo) {
     for rel in ["scripts/check-tracked.sh", "scripts/hooks/pre-commit"] {
         let to = repo.path().join(rel);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::copy(manifest().join(rel), to).unwrap();
+        std::fs::copy(manifest().join(rel), &to).unwrap();
+        std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     repo.git(&["config", "core.hooksPath", "scripts/hooks"]);
 }
@@ -463,6 +465,31 @@ fn the_files_of_this_repository_pass_their_own_check() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", stderr(&out));
+}
+
+#[test]
+fn the_script_and_the_hook_are_executable_in_git() {
+    if !manifest().join(".git").exists() {
+        return;
+    }
+    let out = Command::new("git")
+        .args([
+            "ls-files",
+            "-s",
+            "scripts/check-tracked.sh",
+            "scripts/hooks/pre-commit",
+        ])
+        .current_dir(manifest())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(text.lines().count(), 2, "{text}");
+    for line in text.lines() {
+        assert!(
+            line.starts_with("100755"),
+            "not executable in git: {line}\nfix: git update-index --chmod=+x scripts/check-tracked.sh scripts/hooks/pre-commit"
+        );
+    }
 }
 
 #[test]

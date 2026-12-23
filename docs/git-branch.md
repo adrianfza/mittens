@@ -69,6 +69,16 @@ and both on your own computer:
    else in the repository is opened: not the index, not the config, not a
    remote.
 
+**Network folders that are only printed are never opened.** Anything on screen
+can contain those two sequences: a file you `cat`, a web page you `curl`, a
+server you `ssh` into. Looking inside `\\someserver\share` would make Windows sign
+in to that server with your account, so a network folder that arrives this way
+gets no branch. PowerShell can only tell its folder this way, so it shows no
+branch on a share. A `.git` file that points to another server is not followed
+either, also by the bash prompt. WSL's `\\wsl$` and `\\wsl.localhost` stay on
+your PC and work, and so does a share that mittens reads from the shell's own
+process.
+
 Nothing is written, nothing is sent anywhere, and the folder names are only kept
 in memory while the window is open.
 

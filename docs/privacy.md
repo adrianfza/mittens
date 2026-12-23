@@ -7,7 +7,9 @@ type, passwords included, passes through it. These are the rules it follows.
 
 - **No network.** mittens never connects to the internet: no update check, no
   crash reports, no analytics, no telemetry. (The only thing that may be fetched
-  is what *you* ask your shell for, like `git pull`.)
+  is what *you* ask your shell for, like `git pull`.) Text printed in the terminal
+  can't make mittens contact a server either: see
+  [what the git branch reads](git-branch.md#what-mittens-reads).
 - **No accounts, no cloud.** Nothing is synced. Your config is one file on your PC.
 - **Your files stay yours.** mittens reads the config file, your `themes` folder,
   and the fonts Windows has installed. It writes only the config file (when you

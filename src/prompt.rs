@@ -18,7 +18,7 @@ const HOOK_BODY: &str = r#"() {
 }"#;
 
 const BRANCH_BODY: &str = r#"() {
-  local d=$PWD g line name
+  local d=$PWD g line name server
   __mittens_branch=
   while [ -n "$d" ]; do
     [ -e "$d/.git" ] && break
@@ -31,7 +31,14 @@ const BRANCH_BODY: &str = r#"() {
     case $line in
       "gitdir: "*)
         g=${line#gitdir: }
-        case $g in /*|[A-Za-z]:*) ;; *) g=$d/$g ;; esac ;;
+        g=${g//\\//}
+        case $g in
+          //*)
+            server=${g#//}
+            case $d/ in "//${server%%/*}/"*) ;; *) return 0 ;; esac ;;
+          /*|[A-Za-z]:*) ;;
+          *) g=$d/$g ;;
+        esac ;;
       *) return 0 ;;
     esac
   fi

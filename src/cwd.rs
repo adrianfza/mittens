@@ -152,6 +152,17 @@ impl Scanner {
     }
 }
 
+/// The server named by a network path such as `\\server\share`. WSL's two names are this PC.
+pub fn network_server(path: &str) -> Option<&str> {
+    let separator = |c: char| c == '\\' || c == '/';
+    let rest = path.strip_prefix(separator)?.strip_prefix(separator)?;
+    let server = rest.split(separator).next().unwrap_or_default();
+    let local = ["wsl$", "wsl.localhost"]
+        .iter()
+        .any(|name| server.eq_ignore_ascii_case(name));
+    (!local).then_some(server)
+}
+
 /// A folder as Windows keeps it in a process (`C:\Users\me\`, with a closing backslash that only a
 /// drive's root should have).
 pub fn from_process(raw: &str) -> Option<PathBuf> {
@@ -388,6 +399,46 @@ mod tests {
             scan(b"\x1b]9;9;\\\\server\\share\\x\x07"),
             path(r"\\server\share\x")
         );
+    }
+
+    #[test]
+    fn network_paths_name_their_server() {
+        for path in [
+            r"\\server\share\x",
+            "//server/share",
+            r"\/server\share",
+            r"/\server\share",
+        ] {
+            assert_eq!(network_server(path), Some("server"), "{path}");
+        }
+        assert_eq!(network_server(r"\\?\UNC\server\share"), Some("?"));
+        assert_eq!(network_server(r"\\.\pipe\x"), Some("."));
+    }
+
+    #[test]
+    fn drives_and_wsl_are_on_this_pc() {
+        for path in [
+            r"C:\work",
+            "/home/adrian",
+            r"\work",
+            "relative",
+            "",
+            r"\\wsl$\Ubuntu\home",
+            r"\\WSL.localhost\Ubuntu",
+        ] {
+            assert_eq!(network_server(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn osc_7_cannot_name_a_network_folder() {
+        for url in [
+            "file:////server/share",
+            "file://server/share",
+            "file://pc//server/share",
+        ] {
+            assert_eq!(scan(&osc7(url)), None, "{url}");
+        }
     }
 
     #[test]

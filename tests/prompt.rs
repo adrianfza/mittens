@@ -193,6 +193,22 @@ fn a_relative_gitdir_is_taken_from_the_folder_that_holds_the_file() {
 }
 
 #[test]
+fn the_prompt_does_not_follow_a_gitdir_to_another_server() {
+    let scratch = Scratch::new("far");
+    let real = scratch.repo("real", "ref: refs/heads/far\n");
+    let work = scratch.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let pointer = format!("gitdir: /{}\n", real.join(".git").display());
+    std::fs::write(work.join(".git"), pointer).unwrap();
+    assert_eq!(branch_text("", &work), "");
+    let script = format!(
+        "cd '/{}' && __mittens_prompt_hook; __git_ps1",
+        work.display()
+    );
+    assert_eq!(bash("", &work, &script), " far", "the same server is fine");
+}
+
+#[test]
 fn a_git_file_that_is_not_a_pointer_shows_nothing() {
     let scratch = Scratch::new("badfile");
     std::fs::create_dir_all(scratch.path().join("w")).unwrap();

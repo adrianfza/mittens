@@ -1,6 +1,7 @@
 //! Which git branch a folder is on, read from the repository's `HEAD` file. No program is started
 //! and nothing but that one small file is read.
 
+use crate::cwd::network_server;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -52,7 +53,7 @@ pub fn git_dir(dir: &Path) -> Option<PathBuf> {
 fn pointed_at(file: &Path, folder: &Path) -> Option<PathBuf> {
     let text = read_small(file)?;
     let target = text.lines().next()?.strip_prefix("gitdir:")?.trim();
-    if target.is_empty() {
+    if target.is_empty() || leaves_for_another_server(target, folder) {
         return None;
     }
     let target = Path::new(target);
@@ -62,6 +63,13 @@ fn pointed_at(file: &Path, folder: &Path) -> Option<PathBuf> {
         folder.join(target)
     };
     full.is_dir().then_some(full)
+}
+
+fn leaves_for_another_server(target: &str, folder: &Path) -> bool {
+    let own = folder.to_string_lossy();
+    network_server(target).is_some_and(|server| {
+        !network_server(&own).is_some_and(|own| own.eq_ignore_ascii_case(server))
+    })
 }
 
 /// The branch a `.git` folder says is checked out.
@@ -282,6 +290,22 @@ mod tests {
         fs::create_dir_all(&work).unwrap();
         fs::write(work.join(".git"), "gitdir: ../store\n").unwrap();
         assert_eq!(branch(&work), Some(named("rel")));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_gitdir_on_another_server_is_not_followed() {
+        let root = scratch("far-gitdir");
+        let real = root.join("real");
+        fs::create_dir_all(&real).unwrap();
+        fs::write(real.join("HEAD"), "ref: refs/heads/far\n").unwrap();
+        let work = root.join("work");
+        fs::create_dir_all(&work).unwrap();
+        fs::write(work.join(".git"), format!("gitdir: /{}\n", real.display())).unwrap();
+        assert_eq!(git_dir(&work), None);
+        let shared = PathBuf::from(format!("/{}", work.display()));
+        assert!(git_dir(&shared).is_some(), "the same server is fine");
         let _ = fs::remove_dir_all(&root);
     }
 

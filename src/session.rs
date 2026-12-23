@@ -1,5 +1,6 @@
 //! The terminal's backend: tabs, panes and what happens to them.
 
+use crate::cwd::network_server;
 use crate::git::{self, Branch};
 use crate::layout::{Axis, Dir, Layout, PaneId, Rect};
 use crate::term::Terminal;
@@ -55,10 +56,16 @@ impl<C: Child> Pane<C> {
             self.place.cwd = cwd;
             changed = true;
         }
-        if git && self.place.git_dir.is_none() {
+        let printed_server = self
+            .place
+            .reported
+            .as_deref()
+            .is_some_and(|p| network_server(&p.to_string_lossy()).is_some());
+        let look = git && !printed_server;
+        if look && self.place.git_dir.is_none() {
             self.place.git_dir = self.place.cwd.as_deref().and_then(git::git_dir);
         }
-        let branch = if git {
+        let branch = if look {
             self.place.git_dir.as_deref().and_then(git::head)
         } else {
             None
@@ -946,6 +953,23 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&said);
         let _ = std::fs::remove_dir_all(&asked);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_network_folder_that_was_only_printed_is_never_read() {
+        let root = repo("printed", "ref: refs/heads/topic\n");
+        let far = PathBuf::from(format!("/{}", root.display()));
+        let mut p = lone();
+        p.place.reported = Some(far.clone());
+        p.refresh_place(true);
+        assert_eq!(p.place.cwd, Some(far.clone()));
+        assert_eq!(p.place.branch, None);
+        p.place.reported = None;
+        p.pty.as_mut().unwrap().dir = Some(far);
+        p.refresh_place(true);
+        assert!(p.place.branch.is_some(), "the shell really is there");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

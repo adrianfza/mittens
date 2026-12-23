@@ -29,7 +29,8 @@ copies it (and clears the selection); without one it pastes. Set
 ## Links
 
 Hold **Ctrl** and the pointer turns into a hand over a web address
-(`http://`, `https://`, `ftp://`). Ctrl+click opens it in your browser. Other
+(`http://`, `https://`, `ftp://`). Ctrl+click opens it in your browser (or use
+[Hints](hints.md) and leave the mouse alone). Other
 kinds of address are never opened.
 
 ## Programs that use the mouse

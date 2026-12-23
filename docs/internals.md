@@ -182,6 +182,24 @@ instead of depending on the library, because a build script is built before
 the library. The tests of `resource.rs` read the object back with a second,
 independent reader, so a mistake in the writer cannot hide in the reader.
 
+## `src/hints.rs`
+
+Picking something off the screen with the keyboard ([Hints](hints.md) is the user's side).
+`Hints::scan` reads the visible rows: each wrapped line is joined first (`select::logical_line`),
+so a path that runs over two rows, or began above the screen, is whole. It keeps a copy of the
+cells with their colors already resolved, so output that arrives afterwards cannot move a label
+under your finger. `view` turns that copy into an ordinary `Terminal` with the labels written
+into its cells and the rest faded; the window draws it in the pane's place, so neither renderer
+knows that hints exist. Labels go from the bottom of the screen up and all have the same length,
+so that no label is the start of another.
+
+## `src/hints/matching.rs`
+
+Finds what can be picked in one line of text, by hand and with no regular expressions of your
+own, so it can be tested on any system. Links are claimed first, then quoted paths, then paths,
+IP addresses and hashes, and nothing overlaps. What is and is not a path is a judgment from the
+text alone: the disk is never looked at.
+
 ## `src/ime.rs`
 
 Where the input method opens its windows. `spot` turns the cursor cell of the active pane
@@ -410,6 +428,15 @@ the box when the active pane is no longer the one it was opened on and
 refreshes the matches when the terminal changed (a timer makes sure the last
 change is picked up when output stops). The box itself is a one-row terminal
 in `Layers::search`, drawn as an overlay at the top right of the active pane.
+
+## `src/win/app/hints.rs`
+
+Hints on the window side. `App::hints` is `Some` while they are up, with the pane they belong to
+and the view from `Hints::view`. `hints_key` is asked first by `on_keydown`: plain letters, and
+letters with Shift or Ctrl, type a label; any other key that has a shortcut closes the hints and
+runs it; the rest is swallowed so nothing reaches the program. Letters are taken from the virtual
+key code, not from the typed character, which is why a non-Latin layout works. A click, the
+wheel, losing the focus, a config reload, or a new pane size closes them.
 
 ## `src/win/app/icon.rs`
 

@@ -49,7 +49,9 @@ Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
 `titlebar-slide` (the bar slides in and out over several frames; films the window,
 so it needs `ffmpeg` and is skipped without it), `titlebar-maximize` (the maximize
 button answers `HTMAXBUTTON` and its click becomes `SC_MAXIMIZE`; read from Wine's
-message trace), `search` (Ctrl+Shift+F, typing, next match, no match, closing) and `search-pane` (moving to another pane closes the box), `padding`
+message trace), `search` (Ctrl+Shift+F, typing, next match, no match, closing) and `search-pane` (moving to another pane closes the box),
+`hints` (Ctrl+Shift+H: every label shows, a picked one is copied or typed and nothing else reaches the program,
+which is read from the `--log` file; Escape and a click leave the screen as it was), `padding`
 (a program that paints every cell: the margin must match), `padding-split`, `trail`,
 `search-title` (the search box slides down under the title bar and back) and `git-branch`
 (a replayed `OSC 9;9` points at a folder with a `.git/HEAD`: the branch must show in the

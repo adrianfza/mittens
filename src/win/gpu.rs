@@ -359,7 +359,7 @@ impl Gpu {
             self.under.push(solid(x, y, w, h, default_bg));
         }
         if let Some(bounds) = view.bounds {
-            let edges = padding::edges(term, theme);
+            let edges = padding::edges(view.margin.unwrap_or(term), theme);
             for f in padding::strips(bounds, view.origin, (cw, ch), &edges, default_bg) {
                 self.under
                     .push(solid(f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.color));

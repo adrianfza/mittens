@@ -95,6 +95,7 @@ impl App {
 
     fn apply_changes(&mut self, ch: &Changes) {
         let mut notes = String::new();
+        self.close_hints();
 
         if ch.colors {
             self.theme = Theme::from_config(&self.cfg.colors);

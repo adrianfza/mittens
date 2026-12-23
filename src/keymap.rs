@@ -158,6 +158,7 @@ pub enum Command {
     ScrollTop,
     ScrollBottom,
     Search,
+    Hints,
     ToggleTabBar,
     ToggleTitleBar,
     Menu,
@@ -202,6 +203,7 @@ impl Command {
             Command::ScrollTop => "scroll_top".into(),
             Command::ScrollBottom => "scroll_bottom".into(),
             Command::Search => "search".into(),
+            Command::Hints => "hints".into(),
             Command::ToggleTabBar => "toggle_tab_bar".into(),
             Command::ToggleTitleBar => "toggle_title_bar".into(),
             Command::Menu => "menu".into(),
@@ -261,6 +263,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "scroll_top",
     "scroll_bottom",
     "search",
+    "hints",
     "toggle_tab_bar",
     "toggle_title_bar",
     "menu",
@@ -322,6 +325,7 @@ pub fn parse_command(name: &str) -> Option<Option<Command>> {
         "scroll_top" => Command::ScrollTop,
         "scroll_bottom" => Command::ScrollBottom,
         "search" | "find" => Command::Search,
+        "hints" | "open_url_with_hints" => Command::Hints,
         "toggle_tab_bar" => Command::ToggleTabBar,
         "toggle_title_bar" => Command::ToggleTitleBar,
         "menu" | "show_menu" => Command::Menu,
@@ -390,6 +394,7 @@ impl Keymap {
         bind("ctrl+shift+home", Command::ScrollTop);
         bind("ctrl+shift+end", Command::ScrollBottom);
         bind("ctrl+shift+f", Command::Search);
+        bind("ctrl+shift+h", Command::Hints);
         bind("ctrl+shift+b", Command::ToggleTitleBar);
         bind("ctrl+shift+m", Command::Menu);
         Keymap { map }

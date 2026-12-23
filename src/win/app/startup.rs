@@ -394,6 +394,7 @@ pub fn run() {
         reply_parsed: false,
         typing: Default::default(),
         search: None,
+        hints: None,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|a| {

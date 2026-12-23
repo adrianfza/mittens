@@ -7,6 +7,7 @@ pub mod cmap;
 pub mod config;
 pub mod cwd;
 pub mod git;
+pub mod hints;
 pub mod ime;
 pub mod keymap;
 pub mod keys;

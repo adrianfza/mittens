@@ -97,7 +97,7 @@ fn kitty_bytes(
     kitty_keys::encode(enh, &event)
 }
 
-fn combo_for(vk: VIRTUAL_KEY, mods: Mods) -> Option<Combo> {
+pub(super) fn combo_for(vk: VIRTUAL_KEY, mods: Mods) -> Option<Combo> {
     let ch = |c: char| KeyId::Char(c);
     let key = match vk {
         0x30..=0x39 | 0x41..=0x5A => ch((vk as u8 as char).to_ascii_lowercase()),
@@ -167,7 +167,7 @@ impl App {
         }
     }
 
-    fn send_input(&mut self, bytes: &[u8]) {
+    pub(super) fn send_input(&mut self, bytes: &[u8]) {
         let tab = &mut self.session.tabs[self.session.current];
         let pane = tab.active_pane_mut();
         let scrolled = pane.terminal.term.grid().display_offset() != 0;
@@ -314,6 +314,7 @@ impl App {
                 self.redraw_now();
             }
             Command::Search => self.toggle_search(),
+            Command::Hints => self.toggle_hints(),
             Command::ToggleTabBar => {
                 self.bar_override = Some(!self.bar_for(self.session.tabs.len()));
                 self.relayout();
@@ -357,6 +358,9 @@ impl App {
     pub(super) fn on_keydown(&mut self, vk: VIRTUAL_KEY, lparam: isize) -> bool {
         let mods = current_mods();
         let alt_gr = mods.ctrl && mods.alt && key_down(VK_RMENU);
+        if self.hints_key(vk, mods, (lparam >> 30) & 1 != 0) {
+            return true;
+        }
         if self.search_key(vk, mods) {
             return true;
         }
@@ -415,6 +419,9 @@ impl App {
 
     pub(super) fn on_char(&mut self, unit: u16, alt: bool) {
         if let Some(c) = self.joiner.push(unit) {
+            if self.hints.is_some() {
+                return;
+            }
             if self.search.is_some() {
                 if !alt {
                     self.search_char(c);

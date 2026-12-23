@@ -8,7 +8,7 @@ Git Bash, PowerShell, cmd and WSL, and `pacman` works inside it through MSYS2.
 **Status:** a complete terminal you can live in, still before its first installer.
 Direct3D 11 renderer with a GDI fallback, real VT emulation (nvim, htop, less,
 tmux), splits and tabs like kitty, the cursor trail, Nerd Font icons built in,
-mouse selection, copy and paste, links, mouse support for programs, a title bar
+mouse selection, copy and paste, links, keyboard hints for links and paths, mouse support for programs, a title bar
 that stays hidden until you point at the top edge, 13 color themes, shell
 profiles, and a config file with every option explained that **applies the
 moment you save it**. See the [roadmap](docs/roadmap.md).
@@ -46,6 +46,7 @@ Everything is in [docs/](docs/index.md), one page for one thing:
 | [Configuration](docs/configuration.md) | Every setting, group by group |
 | [Shortcuts](docs/shortcuts.md) | Every key and command, and how to change them |
 | [Mouse and clipboard](docs/mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
+| [Hints](docs/hints.md) | Picking a link, path, commit hash or IP address from the screen with the keyboard |
 | [The title bar](docs/title-bar.md) | The hidden title bar and its right-click menu |
 | [What mittens has](docs/features.md) | The list of things a good terminal has, which ones mittens has, and what is missing |
 | [Notes on tmux](docs/tmux-notes.md) | What tmux does for search, panes and status, and what mittens still lacks |

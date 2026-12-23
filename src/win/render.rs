@@ -27,6 +27,8 @@ pub struct PaneView<'a> {
     /// panes).
     pub trail: bool,
     pub marks: Option<&'a Search>,
+    /// The cells whose colors spill into the margin, when they are not the ones drawn.
+    pub margin: Option<&'a Term<Listener>>,
 }
 
 impl PaneView<'_> {

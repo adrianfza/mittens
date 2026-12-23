@@ -1,6 +1,7 @@
 //! The window and its message loop.
 
 mod find;
+mod hints;
 mod icon;
 mod ime;
 mod input;
@@ -18,6 +19,7 @@ mod system;
 mod tabs;
 
 use self::find::SearchState;
+use self::hints::HintState;
 use self::input::current_mods;
 use self::pacer::Pacer;
 use self::place::reported_folder;
@@ -237,6 +239,7 @@ struct App {
     reply_parsed: bool,
     typing: std::collections::VecDeque<(f64, f64)>,
     search: Option<SearchState>,
+    hints: Option<HintState>,
 }
 
 thread_local! {

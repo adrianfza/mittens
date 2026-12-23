@@ -209,6 +209,43 @@ for renderer in gdi gpu; do
     fi
   fi
 
+  # Hints: every link, path, hash and address gets a label. Typing one copies it
+  # (pasting shows what), Ctrl types it, other keys go nowhere, and Escape or a
+  # click leaves nothing behind. --log records what reached the program; the
+  # fixture is made up, so there is nothing private in it.
+  name=$(n hints)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    find "$WINEPREFIX/drive_c/users" -name mittens.log -delete
+    scenario "$name" $renderer hints.ans --log
+    if [ -n "$WID" ]; then
+      shot "$name-before"
+      key ctrl+shift+h;                                           shot "$name-open"
+      key q Return;                                               shot "$name-unknown"
+      key Escape;                                                 shot "$name-closed"
+      key ctrl+shift+h j ctrl+shift+v
+      key ctrl+shift+h ctrl+f
+      key ctrl+shift+h shift+d ctrl+shift+v
+      key ctrl+shift+h;                                           click 500 300; shot "$name-clicked"
+      mittens_stop
+      log=$(find "$WINEPREFIX/drive_c/users" -name mittens.log)
+      cp "$log" "$OUT/$name-input.log"
+      sent=$(sed -n 's/^.*s key  -> //p' "$log")
+      expected=$(cat <<'SENT'
+src\\main.rs:42:7
+\"C:\\Program Files\\mittens\\notes.txt\"
+https://github.com/adrianfza/mittens/blob/main/docs/hints.md
+SENT
+)
+      if [ "$sent" = "$expected" ]; then echo "ok       $name: only the picked text reached the program"
+      else echo "FAILED   $name: the program got:"; printf '%s\n' "$sent"; FAILED=1; fi
+      check "$name-open"
+      differ "$name-before" "$name-open"
+      same "$name-open" "$name-unknown"
+      same "$name-before" "$name-closed"
+      same "$name-before" "$name-clicked"
+    fi
+  fi
+
   # The git branch: the shell says where it is (OSC 9;9) and mittens reads .git/HEAD there.
   # It shows in the title bar and on the tab; a detached HEAD shows a short hash; the
   # setting turns it off.

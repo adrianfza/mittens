@@ -220,6 +220,9 @@ pub(super) unsafe extern "system" fn wndproc(
             WM_SETFOCUS | WM_KILLFOCUS => {
                 with_app(|a| {
                     a.focused = msg == WM_SETFOCUS;
+                    if !a.focused {
+                        a.close_hints();
+                    }
                     let id = a.tab().active;
                     a.report_focus(id, a.focused);
                     a.redraw_now();

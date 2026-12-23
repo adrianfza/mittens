@@ -1,0 +1,10 @@
+[2J[H$ git log --oneline -2
+[33m050ced8[m Feat/app icon (#34)
+[33m739d633[m Chore/safety net (#33)
+$ cargo build
+[1;31merror[m: unused variable
+  --> src\main.rs:42:7
+see "C:\Program Files\mittens\notes.txt"
+docs: https://github.com/adrianfza/mittens/blob/main/docs/hints.md
+server on 127.0.0.1:8080 and \\nas\share\setup.ps1
+$ 

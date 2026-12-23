@@ -284,7 +284,7 @@ impl Gdi {
             self.fill(&rect_of([x, y, w, h]), default_bg);
         }
         if let Some(bounds) = view.bounds {
-            let edges = padding::edges(term, theme);
+            let edges = padding::edges(view.margin.unwrap_or(term), theme);
             let cell = (fonts.cell_w, fonts.cell_h);
             for f in padding::strips(bounds, view.origin, cell, &edges, default_bg) {
                 self.fill(&rect_of(f.rect), f.color);

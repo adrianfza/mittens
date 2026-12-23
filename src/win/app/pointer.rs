@@ -110,6 +110,7 @@ impl App {
     }
 
     pub(super) fn on_button_down(&mut self, button: Button, x: i32, y: i32) -> Down {
+        self.close_hints();
         self.pointer.pos = (x, y);
         self.title_forget_press();
         let (cx, cy) = self.cell_at(x, y);
@@ -426,6 +427,7 @@ impl App {
         if lines == 0 {
             return;
         }
+        self.close_hints();
         let id = self.pane_at(x, y).unwrap_or(self.tab().active);
         let mods = current_mods();
         let mode = match self.tab().pane(id) {
@@ -533,7 +535,7 @@ impl App {
     }
 }
 
-fn open_url(hwnd: HWND, url: &str) {
+pub(super) fn open_url(hwnd: HWND, url: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let verb = wide("open");
     let target = wide(url);

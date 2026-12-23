@@ -1,6 +1,8 @@
 //! Drawing a frame: layers, the scene, and the GPU hand-over.
 
 use super::*;
+use crate::term::Listener;
+use alacritty_terminal::term::Term;
 use std::borrow::Cow;
 
 fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
@@ -63,6 +65,7 @@ struct Look<'a> {
     focused: bool,
     dim: f32,
     marks: Option<(PaneId, &'a Search)>,
+    hints: Option<(PaneId, &'a Term<Listener>)>,
 }
 
 fn build_scene<'a>(
@@ -89,13 +92,18 @@ fn build_scene<'a>(
     for (id, r) in &visible {
         let Some(p) = tab.pane(*id) else { continue };
         let active = *id == tab.active;
+        let frozen = look
+            .hints
+            .filter(|(hinted, _)| hinted == id)
+            .map(|(_, view)| view);
         panes.push(PaneView {
-            term: &p.terminal.term,
+            term: frozen.unwrap_or(&p.terminal.term),
             origin: at(r.x, r.y),
             bounds: Some(padding::bounds(*r, g.area, &metrics)),
             focused: look.focused && active,
             dim: if several && !active { look.dim } else { 0.0 },
-            trail: true,
+            trail: frozen.is_none(),
+            margin: frozen.is_some().then_some(&p.terminal.term),
             marks: look
                 .marks
                 .filter(|(marked, _)| marked == id)
@@ -114,6 +122,7 @@ fn build_scene<'a>(
             focused: false,
             dim: 0.0,
             trail: false,
+            margin: None,
             marks: None,
         });
     }
@@ -133,6 +142,7 @@ fn build_scene<'a>(
             focused: false,
             dim: 0.0,
             trail: false,
+            margin: None,
             marks: None,
         });
     }
@@ -146,6 +156,7 @@ fn build_scene<'a>(
             focused: false,
             dim: 0.0,
             trail: false,
+            margin: None,
             marks: None,
         });
     }
@@ -188,6 +199,7 @@ impl App {
         }
         self.urgent = false;
         self.search_tick();
+        self.hints_tick();
         if self.layers.dirty {
             self.rebuild_layers();
         }
@@ -197,6 +209,7 @@ impl App {
             focused: self.focused,
             dim: self.cfg.window.inactive_pane_dim,
             marks: self.search.as_ref().map(|s| (s.pane, &s.search)),
+            hints: self.hints.as_ref().map(|h| (h.pane, &h.view.term)),
         };
         let mut scene = build_scene(
             &self.session,

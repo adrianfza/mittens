@@ -112,28 +112,32 @@ pub struct Link {
 
 const SCHEMES: [&str; 3] = ["https://", "http://", "ftp://"];
 
-/// The link under `point`, if there is one.
-pub fn link_at(term: &Term<Listener>, point: Point) -> Option<Link> {
-    const MAX_ROWS: i32 = 40;
-    let wraps = |line: Line| {
-        let last = Column(term.columns() - 1);
-        term.grid()[line][last].flags.contains(Flags::WRAPLINE)
-    };
-    if point.line < term.topmost_line() || point.line > term.bottommost_line() {
-        return None;
-    }
-    let mut top = point.line;
-    while top > term.topmost_line() && point.line.0 - top.0 < MAX_ROWS && wraps(top - 1) {
+const MAX_ROWS: i32 = 40;
+
+fn wraps<T>(term: &Term<T>, line: Line) -> bool {
+    let last = Column(term.columns() - 1);
+    term.grid()[line][last].flags.contains(Flags::WRAPLINE)
+}
+
+/// The first row of the line of text that `line` is part of.
+pub(crate) fn first_row<T>(term: &Term<T>, line: Line) -> Line {
+    let mut top = line;
+    while top > term.topmost_line() && line.0 - top.0 < MAX_ROWS && wraps(term, top - 1) {
         top -= 1;
     }
-    let mut bottom = point.line;
-    while bottom < term.bottommost_line() && bottom.0 - point.line.0 < MAX_ROWS && wraps(bottom) {
+    top
+}
+
+/// A whole line of text from `top`, wrapped rows joined, with the cell of every character, and
+/// its last row.
+pub(crate) fn logical_line<T>(term: &Term<T>, top: Line) -> (Vec<char>, Vec<Point>, Line) {
+    let mut bottom = top;
+    while bottom < term.bottommost_line() && bottom.0 - top.0 < 2 * MAX_ROWS && wraps(term, bottom)
+    {
         bottom += 1;
     }
-
     let mut chars = Vec::new();
     let mut points = Vec::new();
-    let mut at = None;
     let mut line = top;
     while line <= bottom {
         for col in 0..term.columns() {
@@ -142,20 +146,24 @@ pub fn link_at(term: &Term<Listener>, point: Point) -> Option<Link> {
                 .flags
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
             {
-                if line == point.line && col == point.column.0 && !chars.is_empty() {
-                    at = Some(chars.len() - 1);
-                }
                 continue;
-            }
-            if line == point.line && col == point.column.0 {
-                at = Some(chars.len());
             }
             chars.push(if cell.c == '\0' { ' ' } else { cell.c });
             points.push(Point::new(line, Column(col)));
         }
         line += 1;
     }
-    let (start, end) = find_url(&chars, at?)?;
+    (chars, points, bottom)
+}
+
+/// The link under `point`, if there is one.
+pub fn link_at(term: &Term<Listener>, point: Point) -> Option<Link> {
+    if point.line < term.topmost_line() || point.line > term.bottommost_line() {
+        return None;
+    }
+    let (chars, points, _) = logical_line(term, first_row(term, point.line));
+    let at = points.partition_point(|&p| p <= point).checked_sub(1)?;
+    let (start, end) = find_url(&chars, at)?;
     Some(Link {
         url: chars[start..end].iter().collect(),
         start: points[start],
@@ -172,7 +180,15 @@ fn is_url_char(c: char) -> bool {
 
 /// The address in `text` that covers position `at`, as a half-open range.
 pub fn find_url(text: &[char], at: usize) -> Option<(usize, usize)> {
+    find_urls(text)
+        .into_iter()
+        .find(|&(start, end)| (start..end).contains(&at))
+}
+
+/// Every web address in `text`, in order, as half-open ranges.
+pub fn find_urls(text: &[char]) -> Vec<(usize, usize)> {
     let lower = |c: char| c.to_ascii_lowercase();
+    let mut found = Vec::new();
     let mut i = 0;
     while i < text.len() {
         let word_start = i == 0 || !text[i - 1].is_alphanumeric();
@@ -208,12 +224,12 @@ pub fn find_url(text: &[char], at: usize) -> Option<(usize, usize)> {
             }
             end -= 1;
         }
-        if end > body && (i..end).contains(&at) {
-            return Some((i, end));
+        if end > body {
+            found.push((i, end));
         }
         i = end.max(i + 1);
     }
-    None
+    found
 }
 
 #[cfg(test)]

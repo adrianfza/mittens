@@ -78,6 +78,10 @@ pub(super) unsafe extern "system" fn wndproc(
                 with_app(|a| a.on_place_timer());
                 return 0;
             }
+            WM_TIMER if wp == TIMER_NOTICE => {
+                with_app(|a| a.end_notice());
+                return 0;
+            }
             WM_TIMER if wp == TIMER_TITLE => {
                 with_app(|a| a.on_title_timer());
                 return 0;

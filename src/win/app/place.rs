@@ -37,7 +37,7 @@ impl App {
         }
     }
 
-    fn refresh_places(&mut self) -> bool {
+    pub(super) fn refresh_places(&mut self) -> bool {
         let git = self.cfg.shell.git_branch;
         let mut changed = false;
         for pane in self

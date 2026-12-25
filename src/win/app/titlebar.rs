@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::config::TitleBarMode;
+use crate::layout_file;
 use crate::menu::{self, Choice, Entry};
 use crate::titlebar::{
     self, BarColors, BarMetrics, Button as BarButton, ButtonSpan, Reveal, Spot, SysCommand, Zones,
@@ -494,6 +495,7 @@ impl App {
             title_bar: self.cfg.window.title_bar,
             trail: self.cfg.cursor.trail > 0,
             copy_on_select: self.cfg.mouse.copy_on_select,
+            layout_at_start: self.cfg.shell.startup_session == layout_file::FILE_NAME,
             theme: config::themes::builtin(&self.cfg.theme.name)
                 .map(|t| t.name)
                 .unwrap_or(""),
@@ -550,6 +552,8 @@ impl App {
                 self.cfg.mouse.copy_on_select = !state.copy_on_select;
             }
             Choice::Theme(_) => {}
+            Choice::SaveLayout => self.save_layout(),
+            Choice::LayoutAtStart => self.set_layout_at_start(!state.layout_at_start),
             Choice::NewTabProfile(n) => self.new_tab_profile(n),
         }
         if let Some((key, value)) = menu::setting(choice, &state) {
@@ -557,6 +561,17 @@ impl App {
             if matches!(choice, Choice::Theme(_)) {
                 self.reload_config(true);
             }
+        }
+    }
+
+    fn set_layout_at_start(&mut self, on: bool) {
+        let file = if on { layout_file::FILE_NAME } else { "" };
+        self.cfg.shell.startup_session = file.to_string();
+        let missing = self
+            .config_file()
+            .is_some_and(|path| !path.with_file_name(layout_file::FILE_NAME).exists());
+        if on && missing {
+            self.save_layout();
         }
     }
 
@@ -622,6 +637,7 @@ impl App {
         if let Some(path) = &self.cli_config {
             cmd.arg("--config").arg(path);
         }
+        cmd.arg("--no-startup-session");
         let _ = cmd.spawn();
     }
 }

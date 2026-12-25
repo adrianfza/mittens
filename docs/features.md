@@ -15,7 +15,7 @@ here; whatever has to be seen on a real Windows PC is listed in
 | 4 | Kittens-style plugins | Missing, on purpose | | A plugin system means a scripting language or a runtime, and [AGENTS.md](../AGENTS.md) rules that out (speed and privacy come first). The useful kittens are built in instead: hints (#5) and search (both done) and, later, a unicode picker |
 | 5 | Hints mode (labels on URLs, paths, hashes, IPs) | Done | Ctrl+Shift+H ([Hints](hints.md)): open, copy or type what you pick (`src/hints.rs`, `src/hints/matching.rs`; Wine scenario `hints`). Ctrl+click still opens the link under the pointer | Your own patterns, and picking several at once |
 | 6 | Plain-text config with live reload | Done | `config.toml`, themes as files, the file is read again when it is saved (`src/config/reload.rs`); [Configuration](configuration.md) | |
-| 7 | Startup session file | Done, layout only | `mittens --session <file>`: one command per line, see [Getting started](getting-started.md#your-usual-layout-a-session-file) (`cli::session_commands`) | Starting a program in a pane from the file: use a profile and `new_tab_profile_N`. Saving the current layout (#19) |
+| 7 | Startup session file | Done | `mittens --session <file>` or `startup_session` in the config: a saved layout, or one command per line, see [Getting started](getting-started.md#your-usual-layout) (`src/layout_file.rs`) | Starting a program in a pane from the file: use a profile |
 | 8 | Fast startup, under about 100 ms | Partly | The window opens first and Direct3D is set up on a second thread; the title bar shows the timings with `--bench` (`first_frame_ms`) | Measured numbers on a real PC, and a check that they stay under 100 ms |
 | 9 | Quake-style drop-down on a global hotkey | Missing | | See [Drop-down](#drop-down) below |
 | 10 | Per-monitor DPI | Done | `PER_MONITOR_AWARE_V2`, `WM_DPICHANGED` resizes the window and the fonts (`src/win/app/startup.rs`, `proc.rs`) | Not tried between two monitors of different scale |
@@ -27,7 +27,7 @@ here; whatever has to be seen on a real Windows PC is listed in
 | 16 | Sixel | Missing | | After kitty graphics: they share the part that puts an image on the grid (see [Graphics](#graphics)) |
 | 17 | Synchronized output (DEC 2026) | Done | `src/term.rs`: a program's update is held back until it ends, or after a deadline | |
 | 18 | Curly and colored underlines | Done | Curly, double, dotted, dashed, in the color of SGR 58, in both renderers; the shapes come from `src/underline.rs`, so the GDI fallback draws what the GPU renderer draws (Wine scenario `underlines`) | The GDI curl has no anti-aliasing |
-| 19 | Save and restore sessions and layouts | Missing | `--session` starts a layout (#7) | A command that writes the current tabs and splits as a session file. Only the layout, never the text on screen: the scrollback can hold passwords, so saving it is not offered |
+| 19 | Save and restore sessions and layouts | Done, layout only | `save_layout` (Ctrl+Shift+S) writes tabs, splits, folders and profiles to `layout.txt`; `startup_session` opens it (`src/layout_file.rs`, `src/win/app/saved.rs`) | Only the layout, never the text on screen: the scrollback can hold passwords, so saving it is not offered. The programs that were running are not started again. Not tried on a real PC |
 | 20 | Per-tab profiles and themes, theme import | Partly | Profiles with their own shell, arguments, folder, variables and title, one command each (`new_tab_profile_1` ... `9`) and `--profile`; ten bundled themes and your own theme files; `mittens --import-theme` turns a kitty theme file into one ([Appearance](appearance.md)) | A theme for one tab: colors are the window's, not the tab's. Import from other formats (Windows Terminal, Alacritty, iTerm2) |
 | 21 | Notifications (OSC 9 and 777) as Windows toasts | Partly | Since batch 16 `OSC 9;text` and `OSC 777;notify;...` count as a bell: the `!` on the tab and the taskbar flash, and the text is never shown or kept ([Appearance](appearance.md#splits-and-tabs)). No toast yet | See [Notifications](#notifications) below |
 | 22 | Visual bell: flash the tab, don't beep | Done | `bell = "flash"` (the default) marks a tab that is not the current one with `!` and a warm color until it is looked at, and flashes the taskbar button when the window is in the background; a sound only with `sound` or `both` | |
@@ -82,11 +82,10 @@ to the notification center, a setting that is off until you turn it on (`notific
 
 In the order of your rules, user interface first, then privacy and speed, then the rest:
 
-1. The layout saver (#19).
-2. Numbers: Typometer and `--bench` on the HP Victus, kept in a `docs/performance.md` (#1, #8).
-3. Notification toasts (#21, the bell part is done), then the drop-down (#9) and the transparent window (#11).
-4. DirectWrite shaping and color emoji (#2), then graphics (#3, #16).
-5. A winget manifest after the first release (#12); UI Automation (#15) last, because it
+1. Numbers: Typometer and `--bench` on the HP Victus, kept in a `docs/performance.md` (#1, #8).
+2. Notification toasts (#21, the bell part is done), then the drop-down (#9) and the transparent window (#11).
+3. DirectWrite shaping and color emoji (#2), then graphics (#3, #16).
+4. A winget manifest after the first release (#12); UI Automation (#15) last, because it
    is the largest and needs a screen reader to test.
 
 More on how other tools do things: [tmux notes](tmux-notes.md),

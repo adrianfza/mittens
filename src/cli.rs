@@ -23,8 +23,9 @@ Usage: mittens [options]
       --log                record everything sent to/from the shell in %TEMP%\\mittens.log
       --replay <file>      show a file of raw terminal output instead of starting a
                            shell (for testing how things are drawn)
-      --session <file>     run the commands in this text file at startup, one per
-                           line, to open your usual tabs and splits
+      --session <file>     open a saved layout (see save_layout), or run the commands
+                           in this text file, one per line, at startup
+      --no-startup-session  don't open the startup_session file of the config
       --commands <list>    run these commands at startup, comma separated, like
                            split_right,split_down,new_tab (see [keys] in the config)
       --screenshot <file>  save a picture of the window (a .bmp file) just before
@@ -48,6 +49,7 @@ pub struct Args {
     pub log: bool,
     pub replay: Option<PathBuf>,
     pub session: Option<PathBuf>,
+    pub no_startup_session: bool,
     pub commands: Vec<String>,
     pub screenshot: Option<PathBuf>,
     pub exit_after: Option<u64>,
@@ -99,6 +101,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--log" => out.log = true,
             "--replay" => out.replay = Some(PathBuf::from(value("--replay")?)),
             "--session" => out.session = Some(PathBuf::from(value("--session")?)),
+            "--no-startup-session" => out.no_startup_session = true,
             "--commands" => {
                 out.commands = value("--commands")?
                     .split(',')
@@ -148,6 +151,7 @@ mod tests {
         assert!(p(&["--list-shells"]).unwrap().list_shells);
         assert!(p(&["--init-config"]).unwrap().init_config);
         assert!(p(&["--log"]).unwrap().log);
+        assert!(p(&["--no-startup-session"]).unwrap().no_startup_session);
         assert_eq!(
             p(&["--replay", "x.ans"]).unwrap().replay,
             Some(PathBuf::from("x.ans"))

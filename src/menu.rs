@@ -1,6 +1,7 @@
 //! The right-click menu of the title bar.
 
 use crate::config::{TabBarMode, TitleBarMode, themes};
+use crate::layout_file::FILE_NAME;
 
 /// What an entry does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +18,8 @@ pub enum Choice {
     CopyOnSelect,
     Theme(&'static str),
     NewTabProfile(u8),
+    SaveLayout,
+    LayoutAtStart,
     Options,
     NewWindow,
     Close,
@@ -31,6 +34,8 @@ pub struct State {
     /// `cursor_trail` is not 0.
     pub trail: bool,
     pub copy_on_select: bool,
+    /// `startup_session` is the saved layout.
+    pub layout_at_start: bool,
     /// The bundled theme in use ("" for mittens' own colors or one of your own themes: none of the
     /// entries is ticked then).
     pub theme: &'static str,
@@ -170,6 +175,13 @@ pub fn build(s: &State) -> Vec<Entry> {
     .into_iter()
     .chain(profile_entries(s))
     .chain([
+        item(Choice::SaveLayout, "Save Layout"),
+        toggle(
+            Choice::LayoutAtStart,
+            "Open Layout at Start",
+            s.layout_at_start,
+        ),
+        Separator,
         item(Choice::NewWindow, "New Window"),
         with(item(Choice::Close, "Close"), |i| i.hint = "Alt+F4"),
     ])
@@ -206,6 +218,10 @@ pub fn setting(choice: Choice, s: &State) -> Option<(&'static str, String)> {
             if s.trail { 0 } else { TRAIL_ON }.to_string(),
         )),
         Choice::CopyOnSelect => Some(("copy_on_select", (!s.copy_on_select).to_string())),
+        Choice::LayoutAtStart => {
+            let file = if s.layout_at_start { "" } else { FILE_NAME };
+            Some(("startup_session", format!("\"{file}\"")))
+        }
         Choice::Theme(name) => Some(("theme", format!("\"{name}\""))),
         _ => None,
     }
@@ -236,6 +252,7 @@ mod tests {
             title_bar: TitleBarMode::Hover,
             trail: true,
             copy_on_select: false,
+            layout_at_start: false,
             theme: "",
             profiles: vec![],
         }
@@ -299,6 +316,8 @@ mod tests {
             Choice::CopyTitle,
             Choice::CursorTrail,
             Choice::CopyOnSelect,
+            Choice::SaveLayout,
+            Choice::LayoutAtStart,
             Choice::Options,
             Choice::NewWindow,
             Choice::Close,
@@ -421,6 +440,23 @@ mod tests {
     }
 
     #[test]
+    fn the_layout_switch_writes_the_saved_file_or_nothing() {
+        let off = state();
+        assert!(!find(&build(&off), Choice::LayoutAtStart).checked);
+        let (k, v) = setting(Choice::LayoutAtStart, &off).unwrap();
+        let cfg = parse(&format!("{k} = {v}")).unwrap();
+        assert_eq!(cfg.shell.startup_session, FILE_NAME);
+        let on = State {
+            layout_at_start: true,
+            ..off
+        };
+        assert!(find(&build(&on), Choice::LayoutAtStart).checked);
+        let (k, v) = setting(Choice::LayoutAtStart, &on).unwrap();
+        let cfg = parse(&format!("{k} = {v}")).unwrap();
+        assert_eq!(cfg.shell.startup_session, "");
+    }
+
+    #[test]
     fn only_settings_have_a_setting() {
         let s = state();
         for c in [
@@ -430,6 +466,7 @@ mod tests {
             Choice::Minimize,
             Choice::Maximize,
             Choice::CopyTitle,
+            Choice::SaveLayout,
             Choice::Options,
             Choice::NewWindow,
             Choice::Close,

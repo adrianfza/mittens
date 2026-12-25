@@ -3,6 +3,7 @@
 use crate::cwd::network_server;
 use crate::git::{self, Branch};
 use crate::layout::{Axis, Dir, Layout, PaneId, Rect};
+use crate::layout_file::{Saved, SavedPane, SavedTab};
 use crate::term::Terminal;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -37,6 +38,8 @@ pub struct Pane<C> {
     pub title: Option<String>,
     /// Shown when the program hasn't set a title: the shell's name.
     pub label: String,
+    /// The profile its shell was started from.
+    pub profile: Option<String>,
     pub started: Instant,
     pub place: Place,
 }
@@ -49,7 +52,8 @@ impl<C: Child> Pane<C> {
             .place
             .reported
             .clone()
-            .or_else(|| self.pty.as_ref().and_then(Child::cwd));
+            .or_else(|| self.pty.as_ref().and_then(Child::cwd))
+            .or_else(|| self.place.cwd.clone());
         let mut changed = false;
         if cwd != self.place.cwd {
             self.place.git_dir = None;
@@ -236,6 +240,37 @@ impl<C: Child> Session<C> {
     pub fn push_tab(&mut self, pane: Pane<C>) {
         self.tabs.push(Tab::new(pane));
         self.current = self.tabs.len() - 1;
+    }
+
+    /// Adds a tab of `panes` arranged by `layout`, and shows it.
+    pub fn push_layout(&mut self, layout: Layout, panes: Vec<Pane<C>>, active: PaneId) {
+        debug_assert_eq!(layout.len(), panes.len());
+        self.tabs.push(Tab {
+            layout,
+            panes,
+            active,
+            zoomed: None,
+            alert: false,
+        });
+        self.current = self.tabs.len() - 1;
+    }
+
+    /// The tabs, splits and folders as they are now, to be saved.
+    pub fn snapshot(&self) -> Saved {
+        let tabs = self.tabs.iter().enumerate().map(|(i, tab)| SavedTab {
+            current: i == self.current,
+            root: tab.layout.root().map(&mut |&id| {
+                let pane = tab.pane(id);
+                SavedPane {
+                    profile: pane.and_then(|p| p.profile.clone()),
+                    folder: pane.and_then(|p| p.place.cwd.clone()),
+                    focus: tab.layout.len() > 1 && id == tab.active,
+                }
+            }),
+        });
+        Saved {
+            tabs: tabs.collect(),
+        }
     }
 
     /// A pane wants attention (it rang the bell). Marks its tab unless that tab is the one shown;
@@ -497,6 +532,7 @@ mod tests {
             }),
             title: None,
             label: format!("pane{id}"),
+            profile: None,
             started: Instant::now(),
             place: Place::default(),
         }
@@ -518,6 +554,54 @@ mod tests {
         let id = p.id;
         s.commit_split(plan, p);
         id
+    }
+
+    #[test]
+    fn a_snapshot_keeps_the_splits_the_folders_and_the_focus() {
+        let (mut s, log) = start();
+        let second = split(&mut s, &log, Axis::Columns);
+        let third = split(&mut s, &log, Axis::Rows);
+        s.pane_mut(1).unwrap().place.cwd = Some("one".into());
+        s.pane_mut(third).unwrap().profile = Some("work".into());
+        s.focus(second);
+        s.resize(AREA, Dir::Left);
+        let other = pane(&mut s, &log);
+        s.push_tab(other);
+        let saved = s.snapshot();
+        assert_eq!(saved.current(), 1);
+        let built = saved.tabs[0].build({
+            let mut next = 0;
+            move || {
+                next += 1;
+                next
+            }
+        });
+        assert_eq!(built.layout.rects(AREA), s.tabs[0].layout.rects(AREA));
+        assert_eq!(built.active, second);
+        assert_eq!(built.panes[0].1.folder, Some("one".into()));
+        assert_eq!(built.panes[2].1.profile.as_deref(), Some("work"));
+        assert!(!saved.tabs[1].first().focus, "alone, nothing to say");
+    }
+
+    #[test]
+    fn a_built_layout_becomes_a_tab() {
+        let (mut s, log) = start();
+        let saved = crate::layout_file::parse("tab\ncolumns 30\n pane\n pane focus\n").unwrap();
+        let built = saved.tabs[0].build(|| s.alloc_id());
+        let panes = built
+            .panes
+            .iter()
+            .map(|(id, _)| {
+                let mut p = pane(&mut s, &log);
+                p.id = *id;
+                p
+            })
+            .collect();
+        s.push_layout(built.layout, panes, built.active);
+        assert_eq!(s.current, 1);
+        assert_eq!(s.tab().active, built.active);
+        let rects = s.tab().layout.rects(AREA);
+        assert_eq!((rects[0].1.w, rects[1].1.w), (30, 69));
     }
 
     fn ids(s: &Session<Fake>) -> Vec<PaneId> {
@@ -856,6 +940,20 @@ mod tests {
         let mut p = lone();
         assert!(!p.refresh_place(true));
         assert_eq!(p.place, Place::default());
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_for_a_moment_is_kept() {
+        let root = repo("kept", "ref: refs/heads/topic\n");
+        let mut p = lone();
+        p.place.cwd = Some(root.clone());
+        p.refresh_place(true);
+        assert_eq!(p.place.cwd.as_deref(), Some(root.as_path()));
+        assert!(p.place.branch.is_some());
+        p.pty.as_mut().unwrap().dir = None;
+        assert!(!p.refresh_place(true));
+        assert_eq!(p.place.cwd.as_deref(), Some(root.as_path()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

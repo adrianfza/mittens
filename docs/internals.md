@@ -278,6 +278,7 @@ The library is the backend, the binary is the window:
 
 - [`config`]: settings in groups, and [`keymap`]: shortcuts
 - [`session`]: tabs and panes; [`layout`]: how panes are split
+- [`layout_file`]: saving the tabs and splits, and opening them again
 - [`term`]: the terminal emulation (VT parsing, screen, scrollback)
 - [`select`], [`mouse`], [`keys`]: selection, and what to send for mouse and keys
 - [`theme`], [`trail`], [`chrome`], [`boxdraw`], [`cmap`]: how things look
@@ -285,6 +286,17 @@ The library is the backend, the binary is the window:
 - [`shell`], [`cli`]: which shell to start, and the command line
 - [`resource`]: the program icon as a Windows resource (`build.rs` uses it too)
 - [`git`], [`cwd`]: the branch of a folder, and the folder a shell reports
+
+## `src/layout_file.rs`
+
+The saved layout: the text format, reading a session file of either kind, finding the
+`startup_session` file, choosing the shell of each restored pane and writing the file.
+The window part is `win/app/saved.rs`. The file is small and read once at startup, so a
+start without one costs nothing but a look at the setting. Folders on another computer
+are refused both ways, for the reason in [what the git branch reads](git-branch.md#what-mittens-reads),
+and a file can't ask for more than 64 panes, because each one starts a program.
+With a saved layout the shells start after the window exists, not before it as the
+single shell of a plain start does.
 
 ## `src/menu.rs`
 

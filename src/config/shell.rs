@@ -10,6 +10,7 @@ settings! {
         msys2_root: PathBuf, "msys2_root", PathBuf::from(r"C:\msys64");
         msystem: String, "msystem", "UCRT64".to_string();
         default_profile: String, "default_profile", String::new();
+        startup_session: String, "startup_session", String::new();
         git_branch: bool, "git_branch", true;
         git_prompt: bool, "git_prompt", true;
         git_prompt_icons: String, "git_prompt_icons", "\u{f113} \u{e725}".to_string();

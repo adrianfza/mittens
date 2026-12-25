@@ -30,6 +30,10 @@ msystem = "UCRT64"
 # starts one.
 # default_profile = "work"
 
+# A file that is opened when mittens starts without --shell, --profile or
+# --session. "layout.txt" reopens what save_layout (Ctrl+Shift+S) saved.
+# startup_session = "layout.txt"
+
 # Show the git branch of the folder a shell is in, in the title bar and on its
 # tab. mittens only reads the .git/HEAD file for it; it never starts git.
 git_branch = true

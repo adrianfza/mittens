@@ -97,6 +97,37 @@ for renderer in gdi gpu; do
     check "$name-file"
   fi
 
+  name=$(n layout)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    lh=$OUT/$name-home
+    rm -rf "$lh"; mkdir -p "$lh/one" "$lh/two"
+    cp "$ROOT/tests/wine/config.toml" "$lh/config.toml"
+    CONFIG=$lh/config.toml SETTLE=0.6 mittens_start "$name-saved" --renderer $renderer --replay "$FIXTURES/shell_session.ans" --commands split_right,split_down,new_tab,save_layout || FAILED=1
+    shot "$name-saved"; mittens_stop
+    check "$name-saved"
+    has_line "$lh/layout.txt" '^tab current$' "save_layout writes the layout next to the config"
+    has_line "$lh/layout.txt" '^      pane focus$' "the focused pane is marked"
+    mittens_start "$name-commands" --renderer $renderer --replay "$FIXTURES/shell_session.ans" --commands split_right,split_down,new_tab || FAILED=1
+    shot "$name-commands"; mittens_stop
+    mittens_start "$name-file" --renderer $renderer --replay "$FIXTURES/shell_session.ans" --session "$(zdir "$lh/layout.txt")" || FAILED=1
+    shot "$name-file"; mittens_stop
+    same "$name-commands" "$name-file"
+
+    printf 'tab\r\n  columns 40\r\n    pane folder=%s\r\n    pane focus folder=%s\r\ntab current\r\n  pane folder=%s\r\n' \
+      "$(zdir "$lh/one")" "$(zdir "$lh/two")" "$(zdir "$lh/two")" > "$lh/layout.txt"
+    printf 'shell = "cmd"\nstartup_session = "layout.txt"\n' >> "$lh/config.toml"
+    # A real shell names the window itself, so these runs are waited for, not looked for.
+    timeout 60 "$WINE" "$EXE" --config "$lh/config.toml" --renderer $renderer --commands save_layout --exit-after 3000 > "$OUT/$name-start.log" 2>&1
+    has_line "$lh/layout.txt" '^  columns 40$' "startup_session opens the saved splits"
+    has_line "$lh/layout.txt" '^    pane folder=.*one.?$' "the first pane starts in its folder"
+    has_line "$lh/layout.txt" '^    pane focus folder=.*two.?$' "the second pane starts in its folder"
+    has_line "$lh/layout.txt" '^tab current$' "the current tab is the current tab again"
+    timeout 60 "$WINE" "$EXE" --config "$lh/config.toml" --renderer $renderer --no-startup-session --commands save_layout --exit-after 3000 > "$OUT/$name-plain.log" 2>&1
+    has_line "$lh/layout.previous.txt" '^  columns 40$' "the layout saved before is kept"
+    if grep -q '^  columns' "$lh/layout.txt"; then echo "FAILED   --no-startup-session still opened the layout"; FAILED=1
+    else echo "ok       --no-startup-session opens a plain window"; fi
+  fi
+
   name=$(n padding)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then
     scenario "$name" $renderer painted.ans

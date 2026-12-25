@@ -44,6 +44,7 @@ Ctrl+V is deliberately not paste, because Neovim needs it for visual block mode.
 | Ctrl+Shift+Home / End | `scroll_top` `scroll_bottom` | Scroll to the oldest line / back to the newest |
 | Ctrl+Shift+F | `search` (also `find`) | Search the text of the pane, scrollback included (see [Search](search.md)) |
 | Ctrl+Shift+H | `hints` (also `open_url_with_hints`) | Label the links, paths, hashes and addresses on screen, to open, copy or type one (see [Hints](hints.md)) |
+| Ctrl+Shift+S | `save_layout` | Save the tabs, splits and folders, to open them again ([Your usual layout](getting-started.md#your-usual-layout)) |
 | (none) | `toggle_tab_bar` | Show or hide the tab bar |
 | Ctrl+Shift+B | `toggle_title_bar` | Hidden title bar or the Windows one (saved in the config) |
 | Ctrl+Shift+M | `menu` | The title bar's menu, wherever the title bar is |

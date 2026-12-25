@@ -69,7 +69,9 @@ Minimize, Maximize. Then:
 | Theme | One of the bundled color themes, or mittens' own colors (`theme`) |
 | Options… | Opens `config.toml` (written from the template if it isn't there) |
 | New Tab with Profile | Only when the config has `[[profiles]]`: the first nine, each in a new tab |
-| New Window | Starts another mittens with the same config file |
+| Save Layout | Saves the tabs, splits and folders ([Your usual layout](getting-started.md#your-usual-layout)) |
+| Open Layout at Start | Opens the saved layout when mittens starts (`startup_session`); saves one first if there is none |
+| New Window | Starts another mittens with the same config file, without the saved layout |
 | Close | Closes the window (Alt+F4) |
 
 The settings in the menu apply at once **and are saved** into `config.toml`:

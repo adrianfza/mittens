@@ -146,6 +146,20 @@ fn build_scene<'a>(
             marks: None,
         });
     }
+    if let Some(n) = &layers.notice {
+        let cols = n.term.columns() as i32;
+        let corner = (g.area.x + g.area.w - cols, g.area.y + g.area.h - 1);
+        overlays.push(PaneView {
+            term: &n.term,
+            origin: at(corner.0, corner.1),
+            bounds: None,
+            focused: false,
+            dim: 0.0,
+            trail: false,
+            margin: None,
+            marks: None,
+        });
+    }
     // The title bar goes over everything. It doesn't count as chrome: it comes
     // and goes, and the window's background mustn't change with it.
     if let (Some(x), Some(t)) = (g.title, &layers.title) {
@@ -362,6 +376,7 @@ impl App {
         }
         self.build_title_layer();
         self.build_search_layer();
+        self.build_notice_layer();
     }
 
     fn record_typing(&mut self) {

@@ -10,8 +10,8 @@ Direct3D 11 renderer with a GDI fallback, real VT emulation (nvim, htop, less,
 tmux), splits and tabs like kitty, the cursor trail, Nerd Font icons built in,
 mouse selection, copy and paste, links, keyboard hints for links and paths, mouse support for programs, a title bar
 that stays hidden until you point at the top edge, 13 color themes, shell
-profiles, and a config file with every option explained that **applies the
-moment you save it**. See the [roadmap](docs/roadmap.md).
+profiles, a layout you can save and reopen, and a config file with every option
+explained that **applies the moment you save it**. See the [roadmap](docs/roadmap.md).
 
 **Privacy and speed come first.** mittens sends nothing anywhere, has no
 telemetry and no update check, and there is no scripting language in the
@@ -125,6 +125,7 @@ src/
   mouse.rs       mouse reports for programs, click counting, links
   select.rs      selections and copy text
   layout.rs      the tree of split panes: sizes, focus movement, resizing
+  layout_file.rs saving the tabs and splits, and opening them again
   chrome.rs      the lines between panes and the tab bar, drawn as text
   titlebar.rs    the hidden title bar: reveal timing, drawing, buttons
   menu.rs        the title bar's right-click menu (what it contains and does)

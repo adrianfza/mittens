@@ -51,6 +51,7 @@ order of your lines.
 | `msys2_root` | `'C:\msys64'` | Where MSYS2 is installed. zsh, bash, fish and `pacman` come from there. |
 | `msystem` | `"UCRT64"` | The MSYS2 environment: `UCRT64` (recommended), `MINGW64`, `CLANG64` or `MSYS`. |
 | `default_profile` | `""` | The `name` of a profile (below) that new panes run. Empty: use `shell`. |
+| `startup_session` | `""` | A file opened when mittens starts: `"layout.txt"` is what `save_layout` wrote ([Your usual layout](getting-started.md#your-usual-layout)). A name without a folder is looked for next to the config file. |
 | `git_branch` | `true` | Show the git branch of the folder a shell is in, in the title bar and on its tab ([how it works](git-branch.md)). `false` turns it off. |
 | `git_prompt` | `true` | bash and Git Bash: put icons in front of the branch name in the shell prompt ([how](git-branch.md#in-the-prompt)). `false` leaves your prompt alone. |
 | `git_prompt_icons` | `"\uf113 \ue725"` | The icons for `git_prompt`: up to 16 characters, no control characters. `""` shows just the branch name. |

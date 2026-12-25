@@ -12,6 +12,7 @@ mod place;
 mod pointer;
 mod proc;
 mod reload;
+mod saved;
 mod startup;
 mod titlebar;
 pub use startup::run;
@@ -99,6 +100,7 @@ const TIMER_SELECT: usize = 7;
 const TIMER_TITLE: usize = 8;
 const TIMER_RELOAD: usize = 9;
 const TIMER_PLACE: usize = 10;
+const TIMER_NOTICE: usize = 11;
 const BATCH_BYTES: usize = 2 * 1024 * 1024;
 const FRAME: Duration = Duration::from_millis(16);
 const INPUT_WINDOW: Duration = Duration::from_millis(50);
@@ -175,6 +177,7 @@ struct Layers {
     bar: Option<Terminal>,
     title: Option<Terminal>,
     search: Option<Terminal>,
+    notice: Option<Terminal>,
     spans: Vec<Span>,
     dirty: bool,
 }
@@ -240,6 +243,7 @@ struct App {
     typing: std::collections::VecDeque<(f64, f64)>,
     search: Option<SearchState>,
     hints: Option<HintState>,
+    notice: Option<String>,
 }
 
 thread_local! {

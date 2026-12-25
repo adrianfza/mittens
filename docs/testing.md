@@ -44,6 +44,8 @@ in front of `scenario` to use another config.
 
 Scenarios now: `session`, `nvim`, `icons`, `colors`, `unicode`, `splits`,
 `session-file` (`--session` must give the same window as the same `--commands`),
+`layout` (`save_layout` writes `layout.txt`; opening it with `--session` or
+`startup_session` must give the same window),
 `tabs`, `keys`, `mouse`, `typography`, `select`, `titlebar`, `titlebar-menu`,
 `titlebar-toggle` (Ctrl+Shift+B between the Windows bar and the hidden one),
 `titlebar-slide` (the bar slides in and out over several frames; films the window,

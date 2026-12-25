@@ -161,6 +161,7 @@ pub enum Command {
     Hints,
     ToggleTabBar,
     ToggleTitleBar,
+    SaveLayout,
     Menu,
 }
 
@@ -206,6 +207,7 @@ impl Command {
             Command::Hints => "hints".into(),
             Command::ToggleTabBar => "toggle_tab_bar".into(),
             Command::ToggleTitleBar => "toggle_title_bar".into(),
+            Command::SaveLayout => "save_layout".into(),
             Command::Menu => "menu".into(),
         }
     }
@@ -266,6 +268,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "hints",
     "toggle_tab_bar",
     "toggle_title_bar",
+    "save_layout",
     "menu",
 ];
 
@@ -328,6 +331,7 @@ pub fn parse_command(name: &str) -> Option<Option<Command>> {
         "hints" | "open_url_with_hints" => Command::Hints,
         "toggle_tab_bar" => Command::ToggleTabBar,
         "toggle_title_bar" => Command::ToggleTitleBar,
+        "save_layout" => Command::SaveLayout,
         "menu" | "show_menu" => Command::Menu,
         _ => return None,
     }))
@@ -396,6 +400,7 @@ impl Keymap {
         bind("ctrl+shift+f", Command::Search);
         bind("ctrl+shift+h", Command::Hints);
         bind("ctrl+shift+b", Command::ToggleTitleBar);
+        bind("ctrl+shift+s", Command::SaveLayout);
         bind("ctrl+shift+m", Command::Menu);
         Keymap { map }
     }

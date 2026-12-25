@@ -13,7 +13,13 @@ type, passwords included, passes through it. These are the rules it follows.
 - **No accounts, no cloud.** Nothing is synced. Your config is one file on your PC.
 - **Your files stay yours.** mittens reads the config file, your `themes` folder,
   and the fonts Windows has installed. It writes only the config file (when you
-  change a setting in the menu) and, if you ask for it with `--log`, a log.
+  change a setting in the menu), the saved layout (when you ask for it, see below)
+  and, if you ask for it with `--log`, a log.
+- **The saved layout.** "Save Layout" (Ctrl+Shift+S) writes `layout.txt` next to the
+  config: the tabs, the splits, the name of each pane's folder and of its profile. No
+  text from the screen, no commands, no history. It is written only when you ask.
+  Folder names can say something about you, so look at the file before you share it
+  ([Your usual layout](getting-started.md#your-usual-layout)).
 - **Config is data, not code.** `config.toml` is TOML: it can't run anything.
   A theme or a config someone sends you can change how mittens looks, not what
   it does to your PC. (This is on purpose: see [Architecture](architecture.md).)

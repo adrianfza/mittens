@@ -49,7 +49,8 @@ mittens --profile <name>      start the profile of that name from [[profiles]] i
 mittens --config <file>       use a different config file
 mittens --renderer <name>     gpu, gdi or auto
 mittens --replay <file>       show a file of raw terminal output instead of a shell (testing)
-mittens --session <file>      run the commands in a text file at startup (your usual layout)
+mittens --session <file>      open a saved layout, or run the commands in a text file, at startup
+mittens --no-startup-session  don't open the startup_session file of the config
 mittens --commands <list>     run commands at startup, e.g. split_right,split_down,new_tab
 mittens --screenshot <f.bmp>  save a picture of the window when closing (with --exit-after <ms>)
 mittens --exit-after <ms>     close the window after that many milliseconds (testing)
@@ -58,10 +59,51 @@ mittens --help, --version     the flags, and the version
 
 `--replay`, `--commands` and `--screenshot` exist for the tests ([Testing](testing.md)).
 
-## Your usual layout: a session file
+## Your usual layout
 
-`--session` reads a plain text file and runs each line as a command, the same names
-as in [Shortcuts](shortcuts.md), right after the window opens. Write it once, then start
+Arrange the tabs and splits the way you like them, then press **Ctrl+Shift+S**
+(`save_layout`, or "Save Layout" in the [title bar menu](title-bar.md#the-menu)).
+To open it every time mittens starts, tick "Open Layout at Start" in the same menu,
+or put this in the config:
+
+```toml
+startup_session = "layout.txt"
+```
+
+The layout is saved in `layout.txt`, next to the config file, and the one saved before
+it is kept as `layout.previous.txt`. It holds the tabs, the splits and their sizes,
+which pane had the focus, the folder of each pane and the name of its profile. It does
+**not** hold any text from the screen, the scrollback, commands or your history, and the
+programs that were running are not started again: each pane gets a fresh shell.
+
+- A pane is saved with the folder mittens knows for it ([how](git-branch.md)). Folders
+  on another computer (`\\server\share`) are never saved or opened, because opening one
+  contacts that computer.
+- A folder or profile that is gone is said in the pane, which then starts as usual.
+- A shell chosen with `--shell` is not saved; a [profile](configuration.md#profiles) is.
+- `startup_session` is skipped when you start mittens with `--shell`, `--profile`,
+  `--session`, `--replay` or `--no-startup-session`, and by "New Window" in the menu.
+  A missing or broken startup file never stops mittens from opening.
+
+The file is plain text and you can edit it. The first word of each line is `tab`,
+`columns`, `rows` or `pane`; a split is followed by its two halves, and the number is
+the percentage the first half gets. The indentation is only for reading.
+
+```text
+tab current
+  columns 60
+    pane focus folder=C:\dev\mittens
+    rows 50
+      pane profile=work folder=C:\dev
+      pane
+tab
+  pane folder=C:\Users\you\notes
+```
+
+### A file of commands
+
+`--session` (and `startup_session`) also take a file with one command per line, the
+same names as in [Shortcuts](shortcuts.md), run right after the window opens. Start
 mittens with a shortcut whose target ends in `--session C:\Users\you\work.txt`.
 
 ```text
@@ -72,10 +114,10 @@ new_tab
 ```
 
 A line may hold several commands separated by commas, `#` starts a comment, and empty
-lines don't matter. A name that is not a command stops mittens before the window opens
-and says which line it is. The file is read once, only when you pass `--session`, so it
+lines don't matter. With `--session`, a name that is not a command stops mittens before
+the window opens and says which line it is. The file is read once, at startup, so it
 costs nothing otherwise, and it can only run the commands in the shortcuts list: it can't
-start programs. To open a tab with a program in it, use a [profile](configuration.md)
+start programs. To open a tab with a program in it, use a [profile](configuration.md#profiles)
 and the command `new_tab_profile_1` (up to 9).
 
 ## Renderer

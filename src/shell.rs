@@ -18,6 +18,8 @@ pub struct ShellSpec {
     pub env_remove: Vec<String>,
     /// The folder to start in (`None`: where mittens was started).
     pub cwd: Option<PathBuf>,
+    /// The `[[profiles]]` entry it was made from.
+    pub profile: Option<String>,
 }
 
 /// Whether the folder in a shell's own process follows its `cd`. PowerShell keeps its location
@@ -130,6 +132,7 @@ impl Probe<'_> {
                     env,
                     env_remove: Self::msys_scrub(),
                     cwd: None,
+                    profile: None,
                 }
             })
         };
@@ -141,6 +144,7 @@ impl Probe<'_> {
             env: vec![],
             env_remove: vec![],
             cwd: None,
+            profile: None,
         };
 
         match id {
@@ -225,6 +229,7 @@ impl Probe<'_> {
                 env,
                 env_remove,
                 cwd: None,
+                profile: None,
             }
         } else {
             return Err(format!(
@@ -307,6 +312,7 @@ impl Probe<'_> {
         spec.env
             .extend(p.env.iter().map(|(k, v)| (k.clone(), v.clone())));
         spec.cwd = p.cwd.clone();
+        spec.profile = Some(p.name.clone());
         if let Some(title) = p.title.as_deref().filter(|t| !t.trim().is_empty()) {
             spec.label = title.to_string();
         }

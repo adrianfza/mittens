@@ -368,6 +368,18 @@ pub fn search_bar(
     out.into_bytes()
 }
 
+/// Output that draws a short message on one row no wider than `max` cells, and how wide it is.
+pub fn notice(text: &str, max: i32, bar: Rgb, ink: Rgb) -> (i32, Vec<u8>) {
+    let shown = clip(text, (max - 2).max(1));
+    let width = (cells(&shown) + 2).min(max).max(1);
+    let out = format!(
+        "\x1b[?25l\x1b[2J\x1b[0m{}{}\x1b[1;1H {shown} ",
+        bg(bar),
+        fg(ink)
+    );
+    (width, out.into_bytes())
+}
+
 /// Which tab is under cell column `x`.
 pub fn tab_at(spans: &[Span], x: i32) -> Option<usize> {
     spans.iter().find(|s| x >= s.x0 && x < s.x1).map(|s| s.tab)

@@ -1,6 +1,7 @@
 //! Starting up: arguments, config, window, renderer, message loop.
 
 use super::*;
+use crate::layout_file;
 
 pub(super) fn report(text: &str) {
     if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 || cfg!(debug_assertions) {
@@ -179,16 +180,24 @@ pub fn run() {
         },
         None => None,
     };
-    let mut startup_commands = match &args.session {
-        Some(path) => match std::fs::read_to_string(path) {
-            Ok(text) => match cli::session_commands(&text) {
-                Ok(list) => list,
-                Err(e) => return report(&format!("mittens: {}: {e}", path.display())),
-            },
-            Err(e) => return report(&format!("mittens: can't read {}: {e}", path.display())),
-        },
-        None => Vec::new(),
+    let asked_otherwise = args.no_startup_session
+        || args.shell.is_some()
+        || args.profile.is_some()
+        || args.replay.is_some();
+    let config_path = args.config.clone().or_else(config::default_path);
+    let startup = layout_file::startup_file(
+        &cfg.shell.startup_session,
+        asked_otherwise,
+        config_path.as_deref(),
+    );
+    let mut opening = match layout_file::opening(args.session.as_deref(), startup.as_deref()) {
+        Ok(opening) => opening,
+        Err(e) => return report(&format!("mittens: {e}")),
     };
+    if let Some(note) = &opening.note {
+        notes += &format!("\x1b[33mmittens: {note}\x1b[0m\r\n\r\n");
+    }
+    let mut startup_commands = std::mem::take(&mut opening.commands);
     startup_commands.extend(args.commands.iter().cloned());
     let mut spec = None;
     let mut label = String::from("replay");
@@ -211,23 +220,26 @@ pub fn run() {
             Ok(found) => {
                 title = format!("mittens · {}", found.label);
                 label = found.label.clone();
-                let spawned = spawn_shell(
-                    &found,
-                    first_id,
-                    (cols as u16, rows as u16),
-                    tx.clone(),
-                    &shared,
-                );
+                let spawned = opening.layout.is_none().then(|| {
+                    spawn_shell(
+                        &found,
+                        first_id,
+                        (cols as u16, rows as u16),
+                        tx.clone(),
+                        &shared,
+                    )
+                });
                 spec = Some(found);
                 match spawned {
-                    Ok(p) => {
+                    Some(Ok(p)) => {
                         conpty = conpty_label();
                         Some(p)
                     }
-                    Err(e) => {
+                    Some(Err(e)) => {
                         notes += &format!("\x1b[31mmittens: {e}\x1b[0m\r\n");
                         None
                     }
+                    None => None,
                 }
             }
             Err(e) => {
@@ -320,24 +332,27 @@ pub fn run() {
     for problem in keymap.apply(&cfg.shortcuts.keys) {
         notes += &format!("\x1b[33mmittens: {problem}\x1b[0m\r\n");
     }
-    let mut terminal = Terminal::new(&cfg, GridSize { cols, rows });
-    let cell = (renderer.fonts.cell_w as u16, renderer.fonts.cell_h as u16);
-    if !notes.is_empty() {
-        terminal.feed(notes.as_bytes(), &theme, cell);
+    if opening.layout.is_none() {
+        let mut terminal = Terminal::new(&cfg, GridSize { cols, rows });
+        let cell = (renderer.fonts.cell_w as u16, renderer.fonts.cell_h as u16);
+        if !notes.is_empty() {
+            terminal.feed(notes.as_bytes(), &theme, cell);
+        }
+        let mut place = Place::default();
+        if let Some(bytes) = &replay {
+            place.reported = reported_folder(terminal.feed(bytes, &theme, cell));
+        }
+        session.push_tab(Pane {
+            id: first_id,
+            terminal,
+            pty,
+            title: None,
+            label,
+            profile: spec.as_ref().and_then(|s| s.profile.clone()),
+            started: start,
+            place,
+        });
     }
-    let mut place = Place::default();
-    if let Some(bytes) = &replay {
-        place.reported = reported_folder(terminal.feed(bytes, &theme, cell));
-    }
-    session.push_tab(Pane {
-        id: first_id,
-        terminal,
-        pty,
-        title: None,
-        label,
-        started: start,
-        place,
-    });
     let app = App {
         hwnd,
         theme,
@@ -355,6 +370,7 @@ pub fn run() {
             bar: None,
             title: None,
             search: None,
+            notice: None,
             spans: Vec::new(),
             dirty: true,
         },
@@ -395,9 +411,20 @@ pub fn run() {
         typing: Default::default(),
         search: None,
         hints: None,
+        notice: None,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|a| {
+        if let Some(saved) = &opening.layout {
+            a.restore(saved, &notes);
+            if a.session
+                .tabs
+                .iter()
+                .any(|t| t.panes.iter().any(|p| p.pty.is_some()))
+            {
+                a.conpty = conpty_label();
+            }
+        }
         a.on_resize();
         a.place_soon();
     });

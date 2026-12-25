@@ -41,15 +41,35 @@ pub enum Dir {
 pub const MIN_COLS: i32 = 4;
 pub const MIN_ROWS: i32 = 2;
 
-#[derive(Clone, Debug)]
-enum Node {
-    Leaf(PaneId),
+/// One pane, or an area cut in two; `ratio` is the first half's share.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Node<T = PaneId> {
+    Leaf(T),
     Split {
         axis: Axis,
         ratio: f32,
-        a: Box<Node>,
-        b: Box<Node>,
+        a: Box<Node<T>>,
+        b: Box<Node<T>>,
     },
+}
+
+impl<T> Node<T> {
+    /// The same shape with something else at each pane, visited in screen order.
+    pub fn map<U>(&self, f: &mut impl FnMut(&T) -> U) -> Node<U> {
+        match self {
+            Node::Leaf(x) => Node::Leaf(f(x)),
+            Node::Split { axis, ratio, a, b } => {
+                let a = Box::new(a.map(f));
+                let b = Box::new(b.map(f));
+                Node::Split {
+                    axis: *axis,
+                    ratio: *ratio,
+                    a,
+                    b,
+                }
+            }
+        }
+    }
 }
 
 /// A divider between two panes, for drawing and dragging.
@@ -217,6 +237,14 @@ impl Layout {
         Layout {
             root: Node::Leaf(id),
         }
+    }
+
+    pub fn root(&self) -> &Node {
+        &self.root
+    }
+
+    pub fn from_root(root: Node) -> Layout {
+        Layout { root }
     }
 
     pub fn leaves(&self) -> Vec<PaneId> {

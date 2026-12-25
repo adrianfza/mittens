@@ -320,6 +320,7 @@ impl App {
                 self.relayout();
             }
             Command::ToggleTitleBar => self.toggle_title_bar(),
+            Command::SaveLayout => self.save_layout(),
             Command::Menu => unsafe {
                 PostMessageW(self.hwnd, WM_APP_MENU, 0, 0);
             },

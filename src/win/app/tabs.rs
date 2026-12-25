@@ -85,6 +85,16 @@ impl App {
 
     fn new_pane_with(&mut self, spec: Option<&ShellSpec>, cols: i32, rows: i32) -> Pane {
         let id = self.session.alloc_id();
+        self.new_pane_as(id, spec, cols, rows)
+    }
+
+    pub(super) fn new_pane_as(
+        &mut self,
+        id: PaneId,
+        spec: Option<&ShellSpec>,
+        cols: i32,
+        rows: i32,
+    ) -> Pane {
         let size = GridSize {
             cols: cols.max(1) as usize,
             rows: rows.max(1) as usize,
@@ -92,12 +102,18 @@ impl App {
         let cell = self.cell_px();
         let mut terminal = Terminal::new(&self.cfg, size);
         let mut pty = None;
-        let mut label = String::from("replay");
+        let mut label = String::from(if self.replay.is_some() {
+            "replay"
+        } else {
+            "mittens"
+        });
         let mut place = Place::default();
+        let profile = spec.and_then(|s| s.profile.clone());
         if let Some(bytes) = &self.replay {
             place.reported = reported_folder(terminal.feed(bytes, &self.theme, cell));
         } else if let Some(spec) = spec {
             label = spec.label.clone();
+            place.cwd = spec.cwd.clone();
             let shell_size = (size.cols as u16, size.rows as u16);
             match spawn_shell(spec, id, shell_size, self.tx.clone(), &self.shared) {
                 Ok(p) => pty = Some(p),
@@ -114,6 +130,7 @@ impl App {
             pty,
             title: None,
             label,
+            profile,
             started: Instant::now(),
             place,
         }

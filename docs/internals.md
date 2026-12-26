@@ -128,6 +128,18 @@ color that is not `#rgb` or `#rrggbb` is an error with its line number) and
 replace one that exists. The name comes from the file name, reduced to letters,
 digits and `-`, so a file can't be written outside `themes\`.
 
+## `src/explorer.rs`
+
+"Open mittens here". `values` lists the registry values of the entry, below
+`HKEY_CURRENT_USER`; `win/registry.rs` writes them for `--add-explorer-menu`, and
+`tests/installer.rs` checks that the installer writes the same ones. The command is
+`mittens --directory "%V\."`: for a drive Explorer passes `C:\`, and the backslash
+before the closing quote would swallow it without the `.`. `folder` turns what was
+given into an absolute folder, which also drops that `.` again.
+
+The folder becomes the `cwd` of the shell that is resolved at startup (and again
+after a config reload), so new tabs and splits start there too.
+
 ## `src/git.rs`
 
 The branch of a folder, found by reading files and nothing else.
@@ -153,7 +165,10 @@ bash takes functions from its environment: a variable called
 the WSL launcher (`wants_icons`). Profile variables come later and win. The
 hook runs before the first prompt and defines `__git_ps1` over the one from
 `git-prompt.sh`, which is loaded by the login files, after the shell has already
-inherited the environment. The replacement finds `.git/HEAD` the way `src/git.rs`
+inherited the environment. A `PS1` that does not call it but has a `\w` outside
+the window title (the MSYS2 default) gets `${__mittens_git_text}` after the last
+`\w`; the hook fills that variable before each prompt, wrapping the color codes
+in `\001` and `\002` so line editing counts the width right. The replacement finds `.git/HEAD` the way `src/git.rs`
 does but in plain bash, so a prompt starts no process. The name is somebody
 else's data: `\`, backtick, `$` and control characters become `?`, because
 bash expands the prompt again, and the name is cut at 48 characters.
@@ -458,6 +473,12 @@ resource with `LR_SHARED` (so nothing is freed). `startup.rs` sets it on the
 window class, so the first frame already has it, and on the window; `proc.rs`
 sets it again on `WM_DPICHANGED`. An exe without the resource gets Windows'
 default icon and nothing else changes.
+
+The hidden title bar is drawn by mittens, so it needs the picture too: `pixels`
+draws the icon on the bar color into a bitmap once, and `titlebar::picture`
+turns the pixels into the same rectangles the buttons are made of, so neither
+renderer needs to know about images. The result is kept until the size or the
+bar color changes.
 
 ## `src/win/app/place.rs`
 

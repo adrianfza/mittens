@@ -7,6 +7,7 @@ mod glyph;
 mod gpu;
 mod procdir;
 mod pty;
+mod registry;
 mod render;
 mod tabs;
 

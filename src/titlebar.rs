@@ -238,6 +238,8 @@ pub enum Button {
 
 /// How wide a button is, in cells.
 pub const BUTTON_CELLS: i32 = 6;
+/// Where the title starts when nothing is drawn before it.
+pub const TITLE_COLUMN: i32 = 2;
 const MAX_TAG: i32 = 24;
 const TAG_GAP: i32 = 2;
 const MIN_TITLE_ROOM: i32 = 8;
@@ -266,6 +268,7 @@ pub fn bar(
     title: &str,
     tag: &str,
     width: i32,
+    start: i32,
     hover: Option<Button>,
     colors: &BarColors,
 ) -> (Vec<u8>, Vec<ButtonSpan>) {
@@ -301,7 +304,7 @@ pub fn bar(
         x += BUTTON_CELLS;
     }
 
-    let mut room = width - 2 - BUTTON_CELLS * shown as i32 - 1;
+    let mut room = width - start - BUTTON_CELLS * shown as i32 - 1;
     let tag = clip(tag, MAX_TAG);
     let tag_cells = cells(&tag);
     if tag_cells > 0 && room - tag_cells - TAG_GAP >= MIN_TITLE_ROOM {
@@ -317,9 +320,46 @@ pub fn bar(
     if room >= 3 {
         let text = clip(title, room);
         debug_assert!(cells(&text) <= room);
-        out += &format!("\x1b[{row};3H{}{}{text}", bg(colors.bar), fg(colors.text));
+        out += &format!(
+            "\x1b[{row};{}H{}{}{text}",
+            start + 1,
+            bg(colors.bar),
+            fg(colors.text)
+        );
     }
     (out.into_bytes(), spans)
+}
+
+/// The column the title starts in when it has to begin `px` pixels or more from the window edge,
+/// in a bar whose cells are `cell_w` wide and whose first cell starts at `left`.
+pub fn title_column(px: i32, left: i32, cell_w: i32) -> i32 {
+    let cell_w = cell_w.max(1);
+    ((px - left + cell_w - 1) / cell_w).max(TITLE_COLUMN)
+}
+
+/// `pixels` (`0xRRGGBB`, row by row, `width` to a row) as rectangles with the top left corner at
+/// `(x, y)`. Pixels in the color `back` are already there and are left out.
+pub fn picture(pixels: &[u32], width: i32, x: i32, y: i32, back: Rgb) -> Vec<Fill> {
+    let back = u32::from(back.r) << 16 | u32::from(back.g) << 8 | u32::from(back.b);
+    let mut fills = Vec::new();
+    for (row, line) in pixels.chunks(width.max(1) as usize).enumerate() {
+        let mut at = 0;
+        for run in line.chunk_by(|a, b| a == b) {
+            let color = run[0];
+            if color != back {
+                fills.push(Fill {
+                    rect: [x + at, y + row as i32, run.len() as i32, 1],
+                    color: Rgb {
+                        r: (color >> 16) as u8,
+                        g: (color >> 8) as u8,
+                        b: color as u8,
+                    },
+                });
+            }
+            at += run.len() as i32;
+        }
+    }
+    fills
 }
 
 /// The picture on a button, drawn as rectangles and centered in `area` (`[x, y, w, h]` in pixels),
@@ -769,7 +809,7 @@ mod tests {
         width: i32,
         hover: Option<Button>,
     ) -> (Terminal, Vec<ButtonSpan>) {
-        let (bytes, spans) = bar(title, tag, width, hover, &colors());
+        let (bytes, spans) = bar(title, tag, width, TITLE_COLUMN, hover, &colors());
         let cfg = Config::default();
         let size = GridSize {
             cols: width as usize,
@@ -789,6 +829,32 @@ mod tests {
 
     fn bg_at(t: &Terminal, x: usize) -> alacritty_terminal::vte::ansi::Color {
         t.term.grid()[Point::new(Line(0), Column(x))].bg
+    }
+
+    #[test]
+    fn the_title_starts_after_what_is_drawn_before_it() {
+        assert_eq!(title_column(0, 0, 8), TITLE_COLUMN);
+        assert_eq!(title_column(34, 0, 8), 5);
+        assert_eq!(title_column(32, 0, 8), 4);
+        assert_eq!(title_column(32, -3, 8), 5);
+        let (bytes, _) = bar("name", "", 60, 5, None, &colors());
+        let cfg = Config::default();
+        let mut t = Terminal::new(&cfg, GridSize { cols: 60, rows: 1 });
+        t.feed(&bytes, &Theme::from_config(&cfg.colors), (8, 16));
+        assert!(row(&t).starts_with("     name "), "{:?}", row(&t));
+    }
+
+    #[test]
+    fn a_picture_becomes_runs_of_one_color_without_the_background() {
+        let back = Rgb { r: 1, g: 2, b: 3 };
+        let (b, x, y) = (0x010203, 0xff0000, 0x00ff00);
+        let fills = picture(&[b, x, x, y, b, b, b, b], 4, 10, 20, back);
+        let got: Vec<([i32; 4], u8, u8)> = fills
+            .iter()
+            .map(|f| (f.rect, f.color.r, f.color.g))
+            .collect();
+        assert_eq!(got, [([11, 20, 2, 1], 255, 0), ([13, 20, 1, 1], 0, 255)]);
+        assert!(picture(&[], 0, 0, 0, back).is_empty());
     }
 
     #[test]

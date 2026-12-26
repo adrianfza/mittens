@@ -17,11 +17,12 @@ A branch name longer than 16 cells (24 in the title bar) is cut with `…`.
 
 ## In the prompt
 
-In bash (Git Bash, and the MSYS2 bash), mittens also puts icons in front of the
-branch name in the shell prompt itself, in the color your prompt already uses:
+In bash (Git Bash, and the MSYS2 bash), mittens also shows the branch in the shell
+prompt itself, with two icons in front of the name:
 
 ```text
-~/projects/mittens  main
+rovij@MYPC UCRT64 ~/projects/mittens  main
+$
 ```
 
 (An octocat head and a branch glyph, then the name; the default is
@@ -29,13 +30,23 @@ branch name in the shell prompt itself, in the color your prompt already uses:
 work with any `font_family`. Change them with `git_prompt_icons`, for example
 `"\U0001F419 \U0001F33F"` for emoji (these are not drawn in color yet) or `""`
 for the name alone. `git_prompt = false` leaves your prompt exactly as it is.
+Outside a repository the prompt looks as it always did.
 
-How it works: your prompt calls `__git_ps1` (the Git Bash and MSYS2 prompts do).
-mittens starts bash with a replacement for that function, handed over in the
-environment variables of the new process, which is how bash passes functions to
-programs it starts. The replacement reads `.git/HEAD` in plain bash, without
-starting git, so it costs no process per prompt. Nothing is written to your
-`.bashrc` or anywhere else, and it only exists in shells that mittens starts.
+How it works, in the two kinds of prompt:
+
+- **A prompt that calls `__git_ps1`** (Git Bash's does). mittens starts bash with a
+  replacement for that function, so the branch appears where it always did, in the
+  color the prompt already uses, now with the icons.
+- **A prompt that shows the folder with `\w` and never asks for a branch** (the
+  one MSYS2 comes with). mittens adds the branch right after the folder, in cyan.
+  It does this by adding `${__mittens_git_text}` to `PS1` in that shell. A `\w`
+  that is only in the window title is left alone.
+
+The functions are handed over in the environment variables of the new process,
+which is how bash passes functions to programs it starts. They read `.git/HEAD`
+in plain bash, without starting git, so they cost no process per prompt. Nothing
+is written to your `.bashrc` or anywhere else, and it only exists in shells that
+mittens starts.
 
 What to know:
 
@@ -46,7 +57,7 @@ What to know:
   it throws mittens' entry away and you keep the normal prompt; write
   `PROMPT_COMMAND="$PROMPT_COMMAND; your command"` (or put
   `__mittens_prompt_hook` first) to keep both.
-- A prompt that does not call `__git_ps1` (Starship, oh-my-posh, your own
+- A prompt with neither `__git_ps1` nor `\w` (Starship, oh-my-posh, your own
   function) is left alone. A custom `PS1` can use `$(__git_ps1)` or
   `__git_ps1 "before" "after"`.
 - zsh, fish and PowerShell prompts are not changed yet. The title bar and the

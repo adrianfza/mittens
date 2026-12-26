@@ -6,6 +6,7 @@ pub mod cli;
 pub mod cmap;
 pub mod config;
 pub mod cwd;
+pub mod explorer;
 pub mod git;
 pub mod hints;
 pub mod ime;

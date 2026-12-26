@@ -149,10 +149,11 @@ impl App {
                 self.cli_profile.as_deref(),
                 self.cli_shell.as_deref(),
             ) {
-                Ok((spec, note)) => {
+                Ok((mut spec, note)) => {
                     if let Some(note) = note {
                         notes += &format!("\x1b[33mmittens: {note}\x1b[0m\r\n");
                     }
+                    spec.cwd = self.cli_directory.clone().or(spec.cwd);
                     self.spec = Some(spec);
                 }
                 Err(e) => notes += &format!("\x1b[33mmittens: {e}\x1b[0m\r\n"),

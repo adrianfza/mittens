@@ -30,6 +30,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Diagnostics_Debug", # MessageBeep, for the bell
     "Win32_Storage_Xps", # PrintWindow, for --screenshot
     "Win32_System_Threading", # OpenProcess, to read a shell's folder
+    "Win32_System_Registry", # "Open mittens here" in Explorer
     "Wdk_System_Threading", # NtQueryInformationProcess, same
 ] }
 

@@ -14,7 +14,9 @@ type, passwords included, passes through it. These are the rules it follows.
 - **Your files stay yours.** mittens reads the config file, your `themes` folder,
   and the fonts Windows has installed. It writes only the config file (when you
   change a setting in the menu), the saved layout (when you ask for it, see below)
-  and, if you ask for it with `--log`, a log.
+  and, if you ask for it with `--log`, a log. In the registry it writes one thing, only
+  when you ask: the [Open mittens here](getting-started.md#open-a-folder-from-explorer)
+  entry.
 - **The saved layout.** "Save Layout" (Ctrl+Shift+S) writes `layout.txt` next to the
   config: the tabs, the splits, the name of each pane's folder and of its profile. No
   text from the screen, no commands, no history. It is written only when you ask.

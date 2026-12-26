@@ -1,7 +1,8 @@
 //! Starting up: arguments, config, window, renderer, message loop.
 
 use super::*;
-use crate::layout_file;
+use crate::win::registry;
+use crate::{explorer, layout_file};
 
 pub(super) fn report(text: &str) {
     if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 || cfg!(debug_assertions) {
@@ -83,6 +84,28 @@ fn import_theme(args: &Args, source: &std::path::Path) -> (bool, String) {
     }
 }
 
+fn explorer_menu(add: bool) -> (bool, String) {
+    let done = if add {
+        std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .and_then(|exe| registry::add_menu(&exe.to_string_lossy()))
+    } else {
+        registry::remove_menu()
+    };
+    match done {
+        Ok(()) if add => (
+            true,
+            format!(
+                "added \"{}\" to the right-click menu of folders\n\
+                 (on Windows 11 it is under \"Show more options\")",
+                explorer::LABEL
+            ),
+        ),
+        Ok(()) => (true, format!("removed \"{}\"", explorer::LABEL)),
+        Err(e) => (false, format!("mittens: {e}")),
+    }
+}
+
 pub fn run() {
     let start = Instant::now();
     let args: Args = match cli::parse(std::env::args().skip(1)) {
@@ -103,6 +126,12 @@ pub fn run() {
         } else {
             report(&text);
         }
+        std::process::exit(if done { 0 } else { 1 });
+    }
+
+    if args.add_explorer_menu || args.remove_explorer_menu {
+        let (done, text) = explorer_menu(args.add_explorer_menu);
+        report(&text);
         std::process::exit(if done { 0 } else { 1 });
     }
 
@@ -169,6 +198,16 @@ pub fn run() {
             log.path.display()
         );
     }
+    let folder = args.directory.as_deref().and_then(|given| {
+        let folder = explorer::folder(given);
+        if folder.is_none() {
+            notes += &format!(
+                "\x1b[33mmittens: there is no folder {}\x1b[0m\r\n\r\n",
+                given.display()
+            );
+        }
+        folder
+    });
     let (tx, rx) = mpsc::channel::<(PaneId, Vec<u8>)>();
     let probe = Probe::from_system(&cfg);
     let mut title = String::from("mittens");
@@ -181,6 +220,7 @@ pub fn run() {
         None => None,
     };
     let asked_otherwise = args.no_startup_session
+        || args.directory.is_some()
         || args.shell.is_some()
         || args.profile.is_some()
         || args.replay.is_some();
@@ -207,7 +247,8 @@ pub fn run() {
     } else {
         let resolved = probe
             .launch(&cfg, args.profile.as_deref(), args.shell.as_deref())
-            .map(|(found, note)| {
+            .map(|(mut found, note)| {
+                found.cwd = folder.clone().or(found.cwd);
                 if let Some(note) = note {
                     notes += &format!(
                         "\x1b[33mmittens: {}\x1b[0m\r\n\r\n",
@@ -339,6 +380,7 @@ pub fn run() {
             terminal.feed(notes.as_bytes(), &theme, cell);
         }
         let mut place = Place::default();
+        place.cwd = spec.as_ref().and_then(|s| s.cwd.clone());
         if let Some(bytes) = &replay {
             place.reported = reported_folder(terminal.feed(bytes, &theme, cell));
         }
@@ -395,6 +437,7 @@ pub fn run() {
         config_path: args.config.clone().or_else(config::default_path),
         reload: Reload::new(args.config.clone().or_else(config::default_path).as_deref()),
         cli_shell: args.shell.clone(),
+        cli_directory: folder,
         cli_profile: args.profile.clone(),
         base_font_size: cfg.font.size,
         bench: args.bench,

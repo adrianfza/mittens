@@ -53,7 +53,7 @@ order of your lines.
 | `default_profile` | `""` | The `name` of a profile (below) that new panes run. Empty: use `shell`. |
 | `startup_session` | `""` | A file opened when mittens starts: `"layout.txt"` is what `save_layout` wrote ([Your usual layout](getting-started.md#your-usual-layout)). A name without a folder is looked for next to the config file. |
 | `git_branch` | `true` | Show the git branch of the folder a shell is in, in the title bar and on its tab ([how it works](git-branch.md)). `false` turns it off. |
-| `git_prompt` | `true` | bash and Git Bash: put icons in front of the branch name in the shell prompt ([how](git-branch.md#in-the-prompt)). `false` leaves your prompt alone. |
+| `git_prompt` | `true` | bash and Git Bash: show the branch, with icons in front of its name, in the shell prompt ([how](git-branch.md#in-the-prompt)). `false` leaves your prompt alone. |
 | `git_prompt_icons` | `"\uf113 \ue725"` | The icons for `git_prompt`: up to 16 characters, no control characters. `""` shows just the branch name. |
 
 More in [Shells](shells.md), which also explains profiles.
@@ -104,7 +104,7 @@ profile named on the command line, then `--shell`, then `default_profile`, then
 
 | Key | Default | |
 |---|---|---|
-| `padding` | `6` | Pixels around the text. A program that paints its own background (nvim) keeps it there: the margin takes the color of the cells next to it. |
+| `padding` | `6` | Pixels around the text. A program that paints its own background (nvim) keeps it there: the margin takes the color of the cells next to it. Above and below, the blocks of a status line or tab line are not stretched: there the margin takes the line's most common color. |
 | `columns`, `rows` | `110`, `30` | The size the window starts with, in cells. |
 | `dark_title_bar` | `true` | Dark Windows title bar (when `title_bar = "native"`). |
 | `title_bar` | `"hover"` | `"hover"`: no title bar until the pointer rests at the top edge. `"native"`: the usual Windows one. |

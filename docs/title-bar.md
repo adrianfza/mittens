@@ -33,6 +33,8 @@ So that it isn't annoying:
 
 ## What you can do with the bar
 
+- **The icon** at the left is mittens' own ([The program icon](appearance.md#the-program-icon)).
+  It is part of the bar, so you can drag by it too.
 - **Drag** the bar to move the window. Dragging it to a screen edge snaps it
   like any window. **Double click** it to maximize or restore.
 - The **buttons** minimize, maximize (restore, when maximized) and close. The

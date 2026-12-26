@@ -15,6 +15,8 @@ for **your user only**: no administrator rights, no UAC prompt, everything in
 
 1. **Tasks** (one page):
    - Add mittens to my `PATH`, so typing `mittens` works in any shell (on by default; your own `PATH`, not the system one).
+   - "Open mittens here" in the right-click menu of folders and drives (on; your
+     own user only). [More](getting-started.md#open-a-folder-from-explorer).
    - A desktop shortcut (off).
    - Microsoft's faster ConPTY: downloads about 1 MB from nuget.org with
      `get-conpty.ps1` ([Getting started](getting-started.md#faster-conpty-recommended)) (off).
@@ -47,14 +49,16 @@ all. See [Privacy](privacy.md).
 mittens-setup-0.1.0.exe /VERYSILENT /TASKS="addtopath" /Shell=zsh
 ```
 
-`/TASKS` lists the tasks to run (`addtopath`, `desktopicon`, `conpty`, `zsh`);
+`/TASKS` lists the tasks to run (`addtopath`, `explorermenu`, `desktopicon`,
+`conpty`, `zsh`);
 `/Shell=` takes `auto`, `zsh`, `bash`, `fish`, `gitbash`, `pwsh`, `powershell`,
 `cmd` or `wsl`. Add `/DIR="C:\somewhere"` to change the folder.
 
 ## Uninstall
 
 *Settings → Apps → mittens → Uninstall.* It removes the program, the Start menu
-and desktop shortcuts, mittens from your `PATH`, and `%LOCALAPPDATA%\mittens`
+and desktop shortcuts, mittens from your `PATH`, the "Open mittens here" entry, and
+`%LOCALAPPDATA%\mittens`
 (caches and the downloaded ConPTY). **Your config, `%APPDATA%\mittens`, stays.**
 It never removes MSYS2 or zsh, which you may use for other things.
 

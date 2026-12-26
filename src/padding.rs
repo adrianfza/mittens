@@ -28,12 +28,42 @@ pub fn edges(term: &Term<Listener>, theme: &Theme) -> Edges {
     };
     let last_col = cols.saturating_sub(1);
     let last_row = rows.saturating_sub(1);
+    let line = |r: usize| (0..cols).map(|c| at(r, c)).collect::<Vec<_>>();
+    let tall = rows > 1;
     Edges {
         left: (0..rows).map(|r| at(r, 0)).collect(),
         right: (0..rows).map(|r| at(r, last_col)).collect(),
-        top: (0..cols).map(|c| at(0, c)).collect(),
-        bottom: (0..cols).map(|c| at(last_row, c)).collect(),
+        top: beyond(line(0), tall.then(|| line(1))),
+        bottom: beyond(line(last_row), tall.then(|| line(last_row - 1))),
     }
+}
+
+/// What the margin above or below the line `edge` shows. A color that also fills the next line
+/// inward, like a sidebar, goes on to the window edge; the rest takes the most common color of
+/// `edge`, so the blocks of a status line or a tab line are not stretched.
+fn beyond(edge: Vec<Rgb>, inner: Option<Vec<Rgb>>) -> Vec<Rgb> {
+    let Some(inner) = inner else {
+        return edge;
+    };
+    let Some(main) = most_common(&edge) else {
+        return edge;
+    };
+    edge.iter()
+        .zip(inner)
+        .map(|(&out, inward)| if out == inward { out } else { main })
+        .collect()
+}
+
+fn most_common(colors: &[Rgb]) -> Option<Rgb> {
+    let mut counts: Vec<(Rgb, usize)> = Vec::new();
+    for (from, to, color) in runs(colors) {
+        let n = (to - from) as usize;
+        match counts.iter_mut().find(|(c, _)| *c == color) {
+            Some((_, total)) => *total += n,
+            None => counts.push((color, n)),
+        }
+    }
+    counts.into_iter().max_by_key(|&(_, n)| n).map(|(c, _)| c)
 }
 
 /// The pixels a pane is responsible for: its cells, the window padding where it touches the window,
@@ -105,10 +135,11 @@ pub fn strips(
     for (from, to, color) in runs(&edges.bottom) {
         put(ox + from * cw, gy, (to - from) * cw, by1 - gy, color);
     }
-    put(bx, by, ox - bx, oy - by, edges.left[0]);
-    put(gx, by, bx1 - gx, oy - by, edges.right[0]);
-    put(bx, gy, ox - bx, by1 - gy, edges.left[rows as usize - 1]);
-    put(gx, gy, bx1 - gx, by1 - gy, edges.right[rows as usize - 1]);
+    let last = cols as usize - 1;
+    put(bx, by, ox - bx, oy - by, edges.top[0]);
+    put(gx, by, bx1 - gx, oy - by, edges.top[last]);
+    put(bx, gy, ox - bx, by1 - gy, edges.bottom[0]);
+    put(gx, gy, bx1 - gx, by1 - gy, edges.bottom[last]);
     out
 }
 
@@ -191,9 +222,64 @@ mod tests {
         let bottom: Vec<_> = fills
             .iter()
             .filter(|f| f.rect[1] == 54 && f.color == B)
+            .map(|f| f.rect)
             .collect();
-        assert_eq!(bottom.len(), 1);
-        assert_eq!(bottom[0].rect, [36, 54, 10, 26]);
+        assert_eq!(bottom, [[36, 54, 10, 26], [46, 54, 54, 26]]);
+    }
+
+    fn painted(cols: usize, rows: usize, lines: &[&[(Rgb, usize)]]) -> Edges {
+        let mut bytes = String::new();
+        for (row, blocks) in lines.iter().enumerate() {
+            bytes += &format!("\x1b[{};1H", row + 1);
+            for &(c, n) in *blocks {
+                bytes += &format!("\x1b[48;2;{};{};{}m{}", c.r, c.g, c.b, " ".repeat(n));
+            }
+        }
+        edges_of(cols, rows, &bytes)
+    }
+
+    const C: Rgb = Rgb {
+        r: 20,
+        g: 22,
+        b: 30,
+    };
+
+    #[test]
+    fn the_blocks_of_a_status_line_are_not_stretched_downward() {
+        let text: &[(Rgb, usize)] = &[(A, 12)];
+        let status: &[(Rgb, usize)] = &[(B, 3), (C, 6), (B, 3)];
+        let e = painted(12, 3, &[text, text, status]);
+        assert_eq!(e.bottom, vec![C; 12]);
+        assert_eq!([e.left[2], e.right[2]], [B, B]);
+        assert_eq!(e.top, vec![A; 12]);
+        let fills = strips([0, 0, 200, 90], (4, 4), (10, 20), &e, BASE);
+        let below: Vec<_> = fills.iter().filter(|f| f.rect[1] == 64).collect();
+        assert!(!below.is_empty());
+        assert!(below.iter().all(|f| f.color == C), "{below:?}");
+    }
+
+    #[test]
+    fn the_blocks_of_a_tab_line_are_not_stretched_upward() {
+        let tabs: &[(Rgb, usize)] = &[(B, 4), (C, 8)];
+        let text: &[(Rgb, usize)] = &[(A, 12)];
+        let e = painted(12, 3, &[tabs, text, text]);
+        assert_eq!(e.top, vec![C; 12]);
+    }
+
+    #[test]
+    fn a_column_that_runs_down_the_screen_goes_on_to_the_window_edge() {
+        let row: &[(Rgb, usize)] = &[(B, 3), (A, 9)];
+        let status: &[(Rgb, usize)] = &[(B, 3), (C, 9)];
+        let e = painted(12, 3, &[row, row, status]);
+        assert_eq!(e.top, [[B; 3].as_slice(), &[A; 9]].concat());
+        assert_eq!(e.bottom, [[B; 3].as_slice(), &[C; 9]].concat());
+    }
+
+    #[test]
+    fn a_single_line_keeps_its_colors() {
+        let e = painted(6, 1, &[&[(B, 2), (A, 4)]]);
+        assert_eq!(e.top, e.bottom);
+        assert_eq!(e.bottom, [[B; 2].as_slice(), &[A; 4]].concat());
     }
 
     #[test]

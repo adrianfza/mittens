@@ -54,7 +54,9 @@ button answers `HTMAXBUTTON` and its click becomes `SC_MAXIMIZE`; read from Wine
 message trace), `search` (Ctrl+Shift+F, typing, next match, no match, closing) and `search-pane` (moving to another pane closes the box),
 `hints` (Ctrl+Shift+H: every label shows, a picked one is copied or typed and nothing else reaches the program,
 which is read from the `--log` file; Escape and a click leave the screen as it was), `padding`
-(a program that paints every cell: the margin must match), `padding-split`, `trail`,
+(a program that paints every cell: the margin must match), `padding-split`,
+`statusline` (a real Neovim screen with a tree, a tab line and a status line, in a window a few
+pixels larger than the text: the colored blocks must not stretch into the margin), `trail`,
 `search-title` (the search box slides down under the title bar and back) and `git-branch`
 (a replayed `OSC 9;9` points at a folder with a `.git/HEAD`: the branch must show in the
 title bar and on the tab, a detached head shows a short hash, and `git_branch = false`

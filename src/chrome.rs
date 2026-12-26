@@ -55,99 +55,100 @@ pub fn divider_fills(
                 .flat_map(move |y| (d.rect.x..d.rect.x + d.rect.w).map(move |x| (x, y)))
         })
         .collect();
-    let touches = |x: i32, y: i32| active.is_some_and(|r| r.contains(x, y));
     let t = m.thickness;
     let off_w = (m.cell_w - t) / 2;
     let off_h = (m.cell_h - t) / 2;
     let px = |x: i32| m.pad + x * m.cell_w;
     let py = |y: i32| m.pad + y * m.cell_h;
-    let (mut plain, mut hot) = (Vec::new(), Vec::new());
 
-    for d in dividers {
-        let vertical = d.axis == Axis::Columns;
-        let (start, len) = if vertical {
-            (d.rect.y, d.rect.h)
-        } else {
-            (d.rect.x, d.rect.w)
-        };
-        let cell = |i: i32| {
-            if vertical {
-                (d.rect.x, i)
-            } else {
-                (i, d.rect.y)
-            }
-        };
-        let is_hot = |i: i32| {
-            let (x, y) = cell(i);
-            if vertical {
-                touches(x - 1, y) || touches(x + 1, y)
-            } else {
-                touches(x, y - 1) || touches(x, y + 1)
-            }
-        };
-        let mut i = start;
-        while i < start + len {
-            let warm = is_hot(i);
-            let mut j = i;
-            while j < start + len && is_hot(j) == warm {
-                j += 1;
-            }
-            let (mut from, mut to) = if vertical {
-                (py(i), py(j))
-            } else {
-                (px(i), px(j))
-            };
-            if i == start {
-                let (bx, by) = cell(i - 1);
-                from = if vertical {
-                    if d.rect.y == area.y && area.y == 0 {
-                        0
-                    } else if on.contains(&(bx, by)) {
-                        py(i - 1) + off_h
-                    } else {
-                        from
-                    }
-                } else if d.rect.x == area.x && area.x == 0 {
+    let mut fills: Vec<Fill> = dividers
+        .iter()
+        .map(|d| {
+            let rect = if d.axis == Axis::Columns {
+                let (first, after) = (d.rect.y, d.rect.y + d.rect.h);
+                let from = if first == area.y && area.y == 0 {
                     0
-                } else if on.contains(&(bx, by)) {
-                    px(i - 1) + off_w
+                } else if on.contains(&(d.rect.x, first - 1)) {
+                    py(first - 1) + off_h
                 } else {
-                    from
+                    py(first)
                 };
-            }
-            if j == start + len {
-                let (bx, by) = cell(j);
-                to = if vertical {
-                    if j == area.y + area.h {
-                        m.window_h
-                    } else if on.contains(&(bx, by)) {
-                        py(j) + off_h + t
-                    } else {
-                        to
-                    }
-                } else if j == area.x + area.w {
-                    m.window_w
-                } else if on.contains(&(bx, by)) {
-                    px(j) + off_w + t
+                let to = if after == area.y + area.h {
+                    m.window_h
+                } else if on.contains(&(d.rect.x, after)) {
+                    py(after) + off_h + t
                 } else {
-                    to
+                    py(after)
                 };
-            }
-            let rect = if vertical {
                 [px(d.rect.x) + off_w, from, t, to - from]
             } else {
+                let (first, after) = (d.rect.x, d.rect.x + d.rect.w);
+                let from = if first == area.x && area.x == 0 {
+                    0
+                } else if on.contains(&(first - 1, d.rect.y)) {
+                    px(first - 1) + off_w
+                } else {
+                    px(first)
+                };
+                let to = if after == area.x + area.w {
+                    m.window_w
+                } else if on.contains(&(after, d.rect.y)) {
+                    px(after) + off_w + t
+                } else {
+                    px(after)
+                };
                 [from, py(d.rect.y) + off_h, to - from, t]
             };
-            let fill = Fill {
-                rect,
-                color: if warm { accent } else { line },
-            };
-            if warm { &mut hot } else { &mut plain }.push(fill);
-            i = j;
-        }
+            Fill { rect, color: line }
+        })
+        .collect();
+    if let Some(pane) = active {
+        fills.extend(outline(area, pane, m, accent));
     }
-    plain.extend(hot);
-    plain
+    fills
+}
+
+/// The lines on the sides of one pane, meeting at its corners.
+fn outline(area: Rect, pane: Rect, m: &Metrics, color: Rgb) -> Vec<Fill> {
+    let t = m.thickness;
+    let line_x = |x: i32| m.pad + x * m.cell_w + (m.cell_w - t) / 2;
+    let line_y = |y: i32| m.pad + y * m.cell_h + (m.cell_h - t) / 2;
+    let left = (pane.x > area.x).then(|| line_x(pane.x - 1));
+    let right = (pane.x + pane.w < area.x + area.w).then(|| line_x(pane.x + pane.w));
+    let top = (pane.y > area.y).then(|| line_y(pane.y - 1));
+    let bottom = (pane.y + pane.h < area.y + area.h).then(|| line_y(pane.y + pane.h));
+
+    let window_left = if area.x == 0 {
+        0
+    } else {
+        m.pad + area.x * m.cell_w
+    };
+    let window_top = if area.y == 0 {
+        0
+    } else {
+        m.pad + area.y * m.cell_h
+    };
+    let (x0, x1) = (
+        left.unwrap_or(window_left),
+        right.map_or(m.window_w, |x| x + t),
+    );
+    let (y0, y1) = (
+        top.unwrap_or(window_top),
+        bottom.map_or(m.window_h, |y| y + t),
+    );
+
+    let upright = [left, right]
+        .into_iter()
+        .flatten()
+        .map(|x| [x, y0, t, y1 - y0]);
+    let flat = [top, bottom]
+        .into_iter()
+        .flatten()
+        .map(|y| [x0, y, x1 - x0, t]);
+    upright
+        .chain(flat)
+        .map(|rect| Fill { rect, color })
+        .collect()
 }
 
 pub struct TabColors {
@@ -466,21 +467,31 @@ mod tests {
         assert_eq!(f[0].rect[1] + f[0].rect[3], M.window_h);
     }
 
+    fn accent(fills: &[Fill]) -> Vec<[i32; 4]> {
+        fills
+            .iter()
+            .filter(|f| f.color == ACCENT)
+            .map(|f| f.rect)
+            .collect()
+    }
+
     #[test]
     fn the_side_of_the_active_pane_is_the_accent() {
         let area = Rect::new(0, 0, 21, 5);
         let layout = two_columns();
-        assert_eq!(fills(area, &layout, Some(0))[0].color, ACCENT);
-        assert_eq!(fills(area, &layout, Some(1))[0].color, ACCENT);
+        for id in [0, 1] {
+            let f = fills(area, &layout, Some(id));
+            assert_eq!(accent(&f), [f[0].rect], "{id}");
+        }
         let mut three = two_columns();
         three.split(1, Axis::Columns, 2);
         let area = Rect::new(0, 0, 41, 5);
-        let colors: Vec<Rgb> = fills(area, &three, Some(0))
-            .iter()
-            .map(|f| f.color)
-            .collect();
-        assert_eq!(colors.iter().filter(|c| **c == ACCENT).count(), 1);
-        assert_eq!(colors.iter().filter(|c| **c == LINE).count(), 1);
+        let f = fills(area, &three, Some(0));
+        let first = three.dividers(area)[0].rect.x;
+        let [only] = accent(&f)[..] else {
+            panic!("{:?}", accent(&f))
+        };
+        assert_eq!(only[0], M.pad + first * M.cell_w + 4);
     }
 
     #[test]
@@ -488,17 +499,66 @@ mod tests {
         let area = Rect::new(0, 0, 21, 8);
         let mut layout = two_columns();
         layout.split(1, Axis::Rows, 2);
-        let f = fills(area, &layout, Some(1));
-        let vertical: Vec<&Fill> = f
-            .iter()
-            .filter(|f| f.rect[2] == M.thickness && f.rect[3] > 20)
-            .collect();
-        assert_eq!(vertical.len(), 2);
-        let hot = vertical.iter().find(|f| f.color == ACCENT).unwrap();
-        let plain = vertical.iter().find(|f| f.color == LINE).unwrap();
-        assert_eq!(hot.rect[1], 0);
-        assert_eq!(hot.rect[1] + hot.rect[3], plain.rect[1]);
-        assert_eq!(plain.rect[1] + plain.rect[3], M.window_h);
+        let [upright, flat] = accent(&fills(area, &layout, Some(1)))[..] else {
+            panic!("two sides")
+        };
+        assert_eq!([upright[1], upright[2]], [0, M.thickness]);
+        assert_eq!(upright[1] + upright[3], flat[1] + flat[3]);
+        assert!(upright[3] < M.window_h);
+        assert_eq!(flat[0], upright[0]);
+        assert_eq!(flat[0] + flat[2], M.window_w);
+    }
+
+    #[test]
+    fn the_accent_lines_meet_at_the_corner_of_the_active_pane() {
+        let area = Rect::new(0, 0, 21, 8);
+        let mut layout = two_columns();
+        layout.split(1, Axis::Rows, 2);
+        let [upright, flat] = accent(&fills(area, &layout, Some(2)))[..] else {
+            panic!("two sides")
+        };
+        assert_eq!(upright[1], flat[1]);
+        assert_eq!(upright[0], flat[0]);
+        assert_eq!(upright[1] + upright[3], M.window_h);
+        assert_eq!(flat[0] + flat[2], M.window_w);
+    }
+
+    #[test]
+    fn every_side_of_every_pane_is_joined_to_the_next() {
+        let area = Rect::new(0, 1, 81, 30);
+        let mut layout = two_columns();
+        layout.split(0, Axis::Rows, 2);
+        layout.split(1, Axis::Rows, 3);
+        layout.split(3, Axis::Columns, 4);
+        layout.split(2, Axis::Columns, 5);
+        layout.split(5, Axis::Rows, 6);
+        let big = Metrics {
+            window_w: 818,
+            window_h: 628,
+            ..M
+        };
+        let rects = layout.rects(area);
+        let dividers = layout.dividers(area);
+        for (id, pane) in rects {
+            let lines = accent(&divider_fills(
+                area,
+                &dividers,
+                Some(pane),
+                &big,
+                LINE,
+                ACCENT,
+            ));
+            let upright = lines.iter().filter(|r| r[2] == M.thickness);
+            let flat: Vec<&[i32; 4]> = lines.iter().filter(|r| r[3] == M.thickness).collect();
+            assert!(!flat.is_empty() && upright.clone().count() > 0, "{id}");
+            for v in upright {
+                for h in &flat {
+                    let across = h[0] <= v[0] && v[0] + v[2] <= h[0] + h[2];
+                    let down = v[1] <= h[1] && h[1] + h[3] <= v[1] + v[3];
+                    assert!(across && down, "pane {id}: {v:?} and {h:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -475,14 +475,17 @@ impl<C: Child> Session<C> {
         })
     }
 
-    /// Carries out a split from [`Session::plan_split`] with the new pane (whose id came from
-    /// [`Session::alloc_id`]); the new pane gets focus.
-    pub fn commit_split(&mut self, plan: SplitPlan, pane: Pane<C>) {
+    /// Commits a planned split, returning false and stopping the new pane if it fails.
+    pub fn commit_split(&mut self, plan: SplitPlan, mut pane: Pane<C>) -> bool {
         debug_assert_eq!(pane.id, plan.new_id, "the pane must have the planned id");
         let tab = self.tab_mut();
-        tab.layout.split(plan.active, plan.axis, plan.new_id);
+        if !tab.layout.split(plan.active, plan.axis, plan.new_id) {
+            pane.kill();
+            return false;
+        }
         tab.panes.push(pane);
         tab.active = plan.new_id;
+        true
     }
 }
 
@@ -552,7 +555,7 @@ mod tests {
             .expect("room to split");
         let p = pane(s, log);
         let id = p.id;
-        s.commit_split(plan, p);
+        assert!(s.commit_split(plan, p));
         id
     }
 
@@ -617,7 +620,7 @@ mod tests {
         assert_eq!(plan.size.h, AREA.h);
         assert!(plan.size.w < AREA.w);
         let p = pane(&mut s, &log);
-        s.commit_split(plan, p);
+        assert!(s.commit_split(plan, p));
         assert_eq!(s.tab().active, 2);
         assert_eq!(ids(&s), [1, 2]);
         let rect = s
@@ -627,6 +630,30 @@ mod tests {
             .into_iter()
             .find(|(i, _)| *i == 2);
         assert_eq!(rect.map(|(_, r)| r), Some(plan.size));
+    }
+
+    #[test]
+    fn a_split_planned_for_a_closed_pane_leaves_the_session_unchanged() {
+        let (mut s, log) = start();
+        let second = split(&mut s, &log, Axis::Columns);
+        let plan = s.plan_split(Some(Axis::Rows), AREA, (8, 16)).unwrap();
+        let pending = pane(&mut s, &log);
+        assert_eq!(pending.id, plan.new_id);
+        assert_eq!(s.close_pane(0, second), Closed::Pane);
+        let tab_count = s.tabs.len();
+        let current = s.current;
+        let panes = ids(&s);
+        let active = s.tab().active;
+        let rects = s.tab().layout.rects(AREA);
+
+        assert!(!s.commit_split(plan, pending));
+
+        assert_eq!(s.tabs.len(), tab_count);
+        assert_eq!(s.current, current);
+        assert_eq!(ids(&s), panes);
+        assert_eq!(s.tab().active, active);
+        assert_eq!(s.tab().layout.rects(AREA), rects);
+        assert_eq!(log.borrow().as_slice(), ["kill", "kill"]);
     }
 
     #[test]

@@ -191,7 +191,9 @@ impl App {
             return;
         };
         let pane = self.new_pane(plan.size.w, plan.size.h);
-        self.session.commit_split(plan, pane);
+        if !self.session.commit_split(plan, pane) {
+            return;
+        }
         self.relayout();
         self.update_window_title();
     }

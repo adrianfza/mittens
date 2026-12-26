@@ -296,9 +296,9 @@ impl Layout {
         }
     }
 
-    /// Put `new` next to `target` (to its right, or below it).
+    /// Put an unused `new` next to `target` (to its right, or below it).
     pub fn split(&mut self, target: PaneId, axis: Axis, new: PaneId) -> bool {
-        self.root.split(target, axis, new)
+        !self.contains(new) && self.root.split(target, axis, new)
     }
 
     /// Take `id` out; false if it's the only pane (or isn't here).
@@ -306,7 +306,7 @@ impl Layout {
         self.len() > 1 && self.root.remove(id)
     }
 
-    /// The pane after (or before) `id`, wrapping around.
+    /// The next (or previous) pane, treating an unknown `id` as the first pane.
     pub fn cycle(&self, id: PaneId, forward: bool) -> PaneId {
         let v = self.leaves();
         let i = v.iter().position(|&x| x == id).unwrap_or(0);
@@ -477,6 +477,34 @@ mod tests {
 
     fn rect_of(l: &Layout, area: Rect, id: PaneId) -> Rect {
         l.rects(area).into_iter().find(|(i, _)| *i == id).unwrap().1
+    }
+
+    #[test]
+    fn splitting_with_the_targets_own_id_leaves_the_layout_unchanged() {
+        let mut l = two();
+        let leaves = l.leaves();
+        let rects = l.rects(AREA);
+        assert!(!l.split(1, Axis::Rows, 1));
+        assert_eq!(l.leaves(), leaves);
+        assert_eq!(l.rects(AREA), rects);
+    }
+
+    #[test]
+    fn splitting_with_another_panes_id_leaves_the_layout_unchanged() {
+        let mut l = two();
+        let leaves = l.leaves();
+        let rects = l.rects(AREA);
+        assert!(!l.split(1, Axis::Rows, 2));
+        assert_eq!(l.leaves(), leaves);
+        assert_eq!(l.rects(AREA), rects);
+    }
+
+    #[test]
+    fn cycling_an_unknown_id_steps_from_the_first_pane() {
+        let mut l = two();
+        assert!(l.split(2, Axis::Rows, 3));
+        assert_eq!(l.cycle(99, true), 2);
+        assert_eq!(l.cycle(99, false), 3);
     }
 
     #[test]

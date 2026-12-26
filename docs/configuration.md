@@ -53,7 +53,7 @@ order of your lines.
 | `default_profile` | `""` | The `name` of a profile (below) that new panes run. Empty: use `shell`. |
 | `startup_session` | `""` | A file opened when mittens starts: `"layout.txt"` is what `save_layout` wrote ([Your usual layout](getting-started.md#your-usual-layout)). A name without a folder is looked for next to the config file. |
 | `git_branch` | `true` | Show the git branch of the folder a shell is in, in the title bar and on its tab ([how it works](git-branch.md)). `false` turns it off. |
-| `git_prompt` | `true` | bash and Git Bash: show the branch, with icons in front of its name, in the shell prompt ([how](git-branch.md#in-the-prompt)). `false` leaves your prompt alone. |
+| `git_prompt` | `true` | bash, Git Bash and zsh: show the branch, with icons in front of its name, in the shell prompt ([how](git-branch.md#in-the-prompt)). `false` leaves your prompt alone. |
 | `git_prompt_icons` | `"\uf113 \ue725"` | The icons for `git_prompt`: up to 16 characters, no control characters. `""` shows just the branch name. |
 
 More in [Shells](shells.md), which also explains profiles.

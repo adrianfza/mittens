@@ -17,8 +17,8 @@ A branch name longer than 16 cells (24 in the title bar) is cut with `…`.
 
 ## In the prompt
 
-In bash (Git Bash, and the MSYS2 bash), mittens also shows the branch in the shell
-prompt itself, with two icons in front of the name:
+In bash (Git Bash, and the MSYS2 bash) and in zsh, mittens also shows the branch in the
+shell prompt itself, with two icons in front of the name:
 
 ```text
 rovij@MYPC UCRT64 ~/projects/mittens  main
@@ -32,7 +32,7 @@ work with any `font_family`. Change them with `git_prompt_icons`, for example
 for the name alone. `git_prompt = false` leaves your prompt exactly as it is.
 Outside a repository the prompt looks as it always did.
 
-How it works, in the two kinds of prompt:
+How it works, in the two kinds of bash prompt:
 
 - **A prompt that calls `__git_ps1`** (Git Bash's does). mittens starts bash with a
   replacement for that function, so the branch appears where it always did, in the
@@ -60,8 +60,23 @@ What to know:
 - A prompt with neither `__git_ps1` nor `\w` (Starship, oh-my-posh, your own
   function) is left alone. A custom `PS1` can use `$(__git_ps1)` or
   `__git_ps1 "before" "after"`.
-- zsh, fish and PowerShell prompts are not changed yet. The title bar and the
-  tab show the branch for every shell either way.
+- fish and PowerShell prompts are not changed yet. The title bar and the tab show
+  the branch for every shell either way.
+
+### zsh
+
+zsh can't be handed functions in the environment, so mittens does what kitty does: it
+keeps one small script of its own, `%APPDATA%\mittens\zsh\.zshenv`, and starts zsh
+with `ZDOTDIR` pointing there. The script puts `ZDOTDIR` back to what it was, loads
+your `.zshenv`, and zsh then reads your other files as usual. It also adds the branch
+after the folder in your prompt (`%~` and the like), before the first prompt is shown.
+
+- A prompt that already deals with git (`git`, `vcs_info`, Starship, Powerlevel10k in
+  `PROMPT` or `RPROMPT`) or that has no folder in it is left alone.
+- The name is put into the prompt with `%9v` (`psvar[9]`), which zsh shows as text: nothing
+  in a branch name is run or read as a color code.
+- The script is written when mittens starts zsh, and again if it was changed. Your own
+  files are never changed. `git_prompt = false` starts zsh without any of this.
 
 ## What mittens reads
 

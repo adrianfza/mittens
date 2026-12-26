@@ -171,6 +171,35 @@ pub fn link_at(term: &Term<Listener>, point: Point) -> Option<Link> {
     })
 }
 
+/// The screen rows that show the text from `start` to `end`, as `(row, first column, last
+/// column)`. Rows scrolled out of view are left out.
+pub fn screen_spans<T>(term: &Term<T>, start: Point, end: Point) -> Vec<(usize, usize, usize)> {
+    let grid = term.grid();
+    let last = term.columns() - 1;
+    let offset = grid.display_offset() as i32;
+    (start.line.0..=end.line.0)
+        .filter_map(|line| {
+            let row = usize::try_from(line + offset).ok()?;
+            if row >= term.screen_lines() {
+                return None;
+            }
+            let from = if line == start.line.0 {
+                start.column.0
+            } else {
+                0
+            };
+            let to = if line != end.line.0 {
+                last
+            } else if grid[end].flags.contains(Flags::WIDE_CHAR) {
+                (end.column.0 + 1).min(last)
+            } else {
+                end.column.0
+            };
+            Some((row, from, to))
+        })
+        .collect()
+}
+
 fn is_url_char(c: char) -> bool {
     !(c.is_whitespace()
         || c.is_control()
@@ -512,6 +541,25 @@ mod tests {
         let link = link_at(&t.term, Point::new(Line(1), Column(5))).unwrap();
         assert_eq!(link.start, Point::new(Line(0), Column(3)));
         assert_eq!(link.end.line, Line(2));
+    }
+
+    #[test]
+    fn the_cells_of_a_link_on_screen() {
+        let mut t = terminal(10, 3, "ab https://x.io/abcdefgh\r\nnext\r\nlast");
+        let link = link_at(&t.term, Point::new(Line(-1), Column(5))).unwrap();
+        assert_eq!(screen_spans(&t.term, link.start, link.end), [(0, 0, 3)]);
+        t.scroll(2);
+        assert_eq!(
+            screen_spans(&t.term, link.start, link.end),
+            [(0, 3, 9), (1, 0, 9), (2, 0, 3)]
+        );
+    }
+
+    #[test]
+    fn a_wide_character_at_the_end_of_a_link_is_covered_whole() {
+        let t = terminal(30, 2, "http://x.io/\u{65e5}");
+        let link = link_at(&t.term, Point::new(Line(0), Column(1))).unwrap();
+        assert_eq!(screen_spans(&t.term, link.start, link.end), [(0, 0, 13)]);
     }
 
     #[test]

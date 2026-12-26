@@ -286,6 +286,24 @@ SENT
     fi
   fi
 
+  # A link is underlined while Ctrl is held with the pointer on it, and only then.
+  name=$(n link-hover)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer hints.ans
+    if [ -n "$WID" ]; then
+      xdotool mousemove --window "$WID" 200 140; sleep 0.5;  shot_band "$name-plain" 128 24
+      xdotool keydown ctrl; sleep 0.6;                        shot_band "$name-held" 128 24
+      xdotool mousemove --window "$WID" 200 14; sleep 0.6;    shot_band "$name-away" 128 24
+      xdotool mousemove --window "$WID" 200 140; sleep 0.6
+      xdotool keyup ctrl; sleep 0.6;                          shot_band "$name-released" 128 24
+      mittens_stop
+      check "$name-held"
+      differ "$name-plain" "$name-held"
+      same "$name-plain" "$name-away"
+      same "$name-plain" "$name-released"
+    fi
+  fi
+
   # The git branch: the shell says where it is (OSC 9;9) and mittens reads .git/HEAD there.
   # It shows in the title bar and on the tab; a detached HEAD shows a short hash; the
   # setting turns it off.

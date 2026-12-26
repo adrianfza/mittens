@@ -28,10 +28,11 @@ copies it (and clears the selection); without one it pastes. Set
 
 ## Links
 
-Hold **Ctrl** and the pointer turns into a hand over a web address
-(`http://`, `https://`, `ftp://`). Ctrl+click opens it in your browser (or use
-[Hints](hints.md) and leave the mouse alone). Other
-kinds of address are never opened.
+Hold **Ctrl** with the pointer on a web address (`http://`, `https://`, `ftp://`):
+the address is underlined and the pointer turns into a hand. Ctrl+click opens it in
+your browser (or use [Hints](hints.md) and leave the mouse alone). Other kinds of
+address are never opened, and pointing at one looks nothing up, on disk or on the
+network. In a program that has taken the mouse, hold Ctrl+Shift.
 
 ## Programs that use the mouse
 

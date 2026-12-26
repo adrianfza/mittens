@@ -1,5 +1,6 @@
-//! Icons and the git branch in a bash prompt. mittens hands the shell three small functions
-//! and one setting through the environment; nothing is written to the user's files.
+//! Icons and the git branch in a bash or zsh prompt. bash gets three small functions through
+//! the environment. zsh can't, so it is pointed at a script of ours in the mittens config folder
+//! that goes on to the user's own files. The user's files are never changed.
 
 use std::path::Path;
 
@@ -8,6 +9,10 @@ pub const BRANCH: &str = "BASH_FUNC___mittens_git_branch%%";
 pub const GIT_PS1: &str = "BASH_FUNC___mittens_git_ps1%%";
 pub const ICONS: &str = "MITTENS_GIT_ICONS";
 pub const PROMPT_COMMAND: &str = "PROMPT_COMMAND";
+
+pub const ZDOTDIR: &str = "ZDOTDIR";
+pub const USER_ZDOTDIR: &str = "MITTENS_ZDOTDIR";
+pub const ZSH_SCRIPT: &str = include_str!("prompt.zsh");
 
 pub const MAX_ICONS: usize = 16;
 
@@ -87,15 +92,45 @@ const GIT_PS1_BODY: &str = r#"() {
   fi
 }"#;
 
-/// Whether a shell is one this works for: bash that is not the WSL launcher.
-pub fn wants_icons(program: &Path) -> bool {
+fn is_shell(program: &Path, wanted: &str) -> bool {
     let lower = program
         .to_string_lossy()
         .to_ascii_lowercase()
         .replace('\\', "/");
     let name = lower.rsplit('/').next().unwrap_or_default();
     let stem = name.strip_suffix(".exe").unwrap_or(name);
-    stem == "bash" && !lower.contains("/system32/")
+    stem == wanted && !lower.contains("/system32/")
+}
+
+/// Whether a shell gets [`bash_env`]: bash that is not the WSL launcher.
+pub fn wants_icons(program: &Path) -> bool {
+    is_shell(program, "bash")
+}
+
+/// Whether a shell gets [`zsh_env`].
+pub fn wants_zsh_icons(program: &Path) -> bool {
+    is_shell(program, "zsh")
+}
+
+/// Puts the script zsh is pointed at into `dir`, unless it is there already.
+pub fn write_zsh_script(dir: &Path) -> std::io::Result<()> {
+    let file = dir.join(".zshenv");
+    if std::fs::read(&file).is_ok_and(|now| now == ZSH_SCRIPT.as_bytes()) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(file, ZSH_SCRIPT)
+}
+
+/// The environment that makes zsh start with the script in `dir`; `user` is the `ZDOTDIR`
+/// that was set already, which the script puts back.
+pub fn zsh_env(dir: &Path, user: Option<&str>, icons: &str) -> Vec<(String, String)> {
+    let dir = dir.to_string_lossy().replace('\\', "/");
+    let mut env = vec![(ZDOTDIR.into(), dir), (ICONS.into(), escape_icons(icons))];
+    if let Some(user) = user {
+        env.push((USER_ZDOTDIR.into(), user.into()));
+    }
+    env
 }
 
 /// `icons` as plain ASCII that bash's `printf %b` turns back into the same bytes, so the text

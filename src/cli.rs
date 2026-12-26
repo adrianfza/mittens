@@ -11,11 +11,16 @@ Usage: mittens [options]
   -s, --shell <name|path>  shell to start (zsh, bash, fish, gitbash, pwsh,
                            powershell, cmd, wsl, auto, or a path to an .exe)
   -p, --profile <name>     start the profile of that name from [[profiles]] in the config
+  -d, --directory <folder> start the shell in this folder
   -c, --config <path>      use this config file instead of %APPDATA%\\mittens\\config.toml
   -r, --renderer <name>    gpu, gdi or auto (overrides the config)
       --import-theme <file>  turn a kitty theme file (.conf) into a mittens theme, print
                            its name and exit
       --list-shells        print the shells found on this PC and exit
+      --add-explorer-menu  put \"Open mittens here\" in the right-click menu of folders,
+                           for this user, and exit
+      --remove-explorer-menu
+                           take that entry out again and exit
       --init-config        write the config file (with --shell in it) if there is
                            none yet, print where it is and exit; never changes an
                            existing file (the installer uses this)
@@ -41,6 +46,9 @@ pub struct Args {
     pub shell: Option<String>,
     pub profile: Option<String>,
     pub config: Option<PathBuf>,
+    pub directory: Option<PathBuf>,
+    pub add_explorer_menu: bool,
+    pub remove_explorer_menu: bool,
     pub renderer: Option<RendererChoice>,
     pub list_shells: bool,
     pub init_config: bool,
@@ -93,6 +101,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "-s" | "--shell" => out.shell = Some(value("--shell")?),
             "-p" | "--profile" => out.profile = Some(value("--profile")?),
             "-c" | "--config" => out.config = Some(PathBuf::from(value("--config")?)),
+            "-d" | "--directory" => out.directory = Some(PathBuf::from(value("--directory")?)),
+            "--add-explorer-menu" => out.add_explorer_menu = true,
+            "--remove-explorer-menu" => out.remove_explorer_menu = true,
             "-r" | "--renderer" => out.renderer = Some(value("--renderer")?.parse()?),
             "--list-shells" => out.list_shells = true,
             "--init-config" => out.init_config = true,
@@ -306,6 +317,7 @@ mod tests {
             ("--shell", "--shell needs a value"),
             ("--profile", "--profile needs a value"),
             ("--config", "--config needs a value"),
+            ("--directory", "--directory needs a value"),
             ("--renderer", "--renderer needs a value"),
             ("--replay", "--replay needs a value"),
             ("--commands", "--commands needs a value"),
@@ -450,6 +462,23 @@ mod tests {
         let e = session_commands("new_tab\n\nsplit_sideways\n").unwrap_err();
         assert!(e.contains("line 3"), "{e}");
         assert!(e.contains("split_sideways"), "{e}");
+    }
+
+    #[test]
+    fn the_directory_flag_takes_a_folder() {
+        for args in [
+            &["--directory", r"C:\a b"][..],
+            &["-d", r"C:\a b"],
+            &[r"--directory=C:\a b"],
+        ] {
+            assert_eq!(
+                p(args).unwrap().directory,
+                Some(PathBuf::from(r"C:\a b")),
+                "{args:?}"
+            );
+        }
+        assert!(p(&["--add-explorer-menu"]).unwrap().add_explorer_menu);
+        assert!(p(&["--remove-explorer-menu"]).unwrap().remove_explorer_menu);
     }
 
     #[test]

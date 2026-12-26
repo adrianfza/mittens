@@ -10,9 +10,10 @@
 ;     %LOCALAPPDATA%\Programs\mittens;
 ;   - shell picker: which shell the first config file will name (skipped when a
 ;     config file already exists, because that file is the user's);
-;   - optional: add mittens to the user's PATH, a desktop icon, Microsoft's faster
-;     ConPTY, and zsh through MSYS2 (the last two need the internet and are off
-;     by default; nothing else in this installer touches the network).
+;   - optional: add mittens to the user's PATH, "Open mittens here" to the menu of
+;     folders, a desktop icon, Microsoft's faster ConPTY, and zsh through MSYS2 (the
+;     last two need the internet and are off by default; nothing else in this
+;     installer touches the network).
 ;
 ; It has no telemetry, no update check and no "send anonymous data" page. See
 ; docs\privacy.md and docs\installer.md.
@@ -55,6 +56,7 @@ WelcomeLabel2=This installs [name/ver] for your user account only, so it asks fo
 
 [Tasks]
 Name: "addtopath"; Description: "Add mittens to my &PATH, so typing mittens works in any shell"
+Name: "explorermenu"; Description: "Add ""Open mittens &here"" to the right-click menu of folders"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; Flags: unchecked
 Name: "conpty"; Description: "Download Microsoft's faster ConPTY (about 1 MB from nuget.org, internet needed)"; Flags: unchecked
 Name: "zsh"; Description: "Set up zsh: install MSYS2 with winget if it is missing, then zsh with pacman (about 100 MB, internet needed)"; Flags: unchecked; Check: ZshTaskIsUseful
@@ -71,6 +73,20 @@ Name: "{autodesktop}\mittens"; Filename: "{app}\mittens.exe"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{code:NewUserPath}"; Tasks: addtopath
+; "Open mittens here" (the same entry as mittens --add-explorer-menu, src/explorer.rs).
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\mittens"; ValueType: string; ValueData: "Open mittens here"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\mittens"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\mittens.exe"",0"; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\mittens\command"; ValueType: string; ValueData: """{app}\mittens.exe"" --directory ""%V\."""; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\mittens"; ValueType: string; ValueData: "Open mittens here"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\mittens"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\mittens.exe"",0"; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\mittens\command"; ValueType: string; ValueData: """{app}\mittens.exe"" --directory ""%V\."""; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\mittens"; ValueType: string; ValueData: "Open mittens here"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\mittens"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\mittens.exe"",0"; Tasks: explorermenu
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\mittens\command"; ValueType: string; ValueData: """{app}\mittens.exe"" --directory ""%V\."""; Tasks: explorermenu
+; Also removed on uninstall when it was added later by the program.
+Root: HKCU; Subkey: "Software\Classes\Directory\shell\mittens"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Directory\Background\shell\mittens"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Drive\shell\mittens"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 ; 1. The config file, with the chosen shell in it. Never changes an existing file.

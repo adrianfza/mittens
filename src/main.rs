@@ -2,9 +2,9 @@
 
 #[cfg(windows)]
 use mittens::{
-    boxdraw, chrome, cli, cmap, config, cwd, hints, ime, keymap, keys, kitty_keys, layout,
-    layout_file, menu, mouse, padding, resource, search, select, session, shell, term, theme,
-    titlebar, trail, underline,
+    boxdraw, chrome, cli, cmap, config, cwd, explorer, hints, ime, keymap, keys, kitty_keys,
+    layout, layout_file, menu, mouse, padding, resource, search, select, session, shell, term,
+    theme, titlebar, trail, underline,
 };
 
 #[cfg(windows)]

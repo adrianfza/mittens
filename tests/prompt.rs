@@ -371,3 +371,72 @@ fn a_real_prompt_outside_a_repository_has_no_branch_part() {
     let folder = scratch.path().file_name().unwrap().to_string_lossy();
     assert!(shown.contains(&format!("{folder}> ")), "{shown}");
 }
+
+const MSYS2_PROMPT: &str = "PS1='\\[\\e]0;\\w\\a\\]\\[\\e[35m\\]UCRT64\\[\\e[0m\\] \\[\\e[33m\\]\\W\\[\\e[0m\\] \\w\\[\\e[0m\\]\\n> '\n";
+
+fn visible(text: &str) -> String {
+    text.replace(['\u{1}', '\u{2}', '\r'], "")
+}
+
+#[test]
+fn a_prompt_that_never_asks_for_the_branch_gets_it_after_the_folder() {
+    let scratch = Scratch::new("msys2");
+    let root = scratch.repo("repo", "ref: refs/heads/main\n");
+    let shown = visible(&interactive("I", &root, MSYS2_PROMPT));
+    let folder = root.to_string_lossy();
+    let after = format!("{folder}\u{1b}[36m I main\u{1b}[39m\u{1b}[0m\n> ");
+    assert!(shown.contains(&after), "{shown:?}");
+    assert!(
+        shown.contains(&format!("\u{1b}]0;{folder}\u{7}")),
+        "{shown:?}"
+    );
+    assert_eq!(shown.matches(" I main").count(), 2, "{shown:?}");
+}
+
+#[test]
+fn outside_a_repository_such_a_prompt_looks_as_before() {
+    let scratch = Scratch::new("msys2-outside");
+    let shown = visible(&interactive("I", scratch.path(), MSYS2_PROMPT));
+    let folder = scratch.path().to_string_lossy();
+    assert!(
+        shown.contains(&format!("{folder}\u{1b}[0m\n> ")),
+        "{shown:?}"
+    );
+}
+
+#[test]
+fn a_prompt_that_already_has_the_branch_is_not_given_a_second_one() {
+    let scratch = Scratch::new("nested");
+    let root = scratch.repo("repo", "ref: refs/heads/main\n");
+    let shown = visible(&interactive(
+        "I",
+        &root,
+        "PS1='\\W${__mittens_git_text}> '\n",
+    ));
+    assert!(
+        shown.contains("repo\u{1b}[36m I main\u{1b}[39m> "),
+        "{shown:?}"
+    );
+    assert!(!shown.contains("main\u{1b}[39m\u{1b}[36m"), "{shown:?}");
+}
+
+#[test]
+fn a_prompt_with_the_folder_only_in_the_window_title_is_left_alone() {
+    let scratch = Scratch::new("title-only");
+    let root = scratch.repo("repo", "ref: refs/heads/main\n");
+    let rc = "PS1='\\[\\e]0;\\w\\a\\]> '\n";
+    let shown = visible(&interactive("I", &root, rc));
+    assert!(!shown.contains("main"), "{shown:?}");
+}
+
+#[test]
+fn a_shell_that_does_not_expand_variables_in_the_prompt_is_left_alone() {
+    let scratch = Scratch::new("no-promptvars");
+    let root = scratch.repo("repo", "ref: refs/heads/main\n");
+    let shown = visible(&interactive(
+        "I",
+        &root,
+        "shopt -u promptvars\nPS1='\\w> '\n",
+    ));
+    assert!(!shown.contains("mittens_git"), "{shown:?}");
+}

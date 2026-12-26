@@ -1,5 +1,5 @@
-//! Icons in front of the git branch in a bash prompt. mittens hands the shell three small
-//! functions and one setting through the environment; nothing is written to the user's files.
+//! Icons and the git branch in a bash prompt. mittens hands the shell three small functions
+//! and one setting through the environment; nothing is written to the user's files.
 
 use std::path::Path;
 
@@ -12,9 +12,25 @@ pub const PROMPT_COMMAND: &str = "PROMPT_COMMAND";
 pub const MAX_ICONS: usize = 16;
 
 const HOOK_BODY: &str = r#"() {
-  [ -n "$__mittens_prompt_ready" ] && return 0
-  __mittens_prompt_ready=1
-  __git_ps1() { __mittens_git_ps1 "$@"; }
+  if [ -z "$__mittens_prompt_ready" ]; then
+    __mittens_prompt_ready=1
+    __git_ps1() { __mittens_git_ps1 "$@"; }
+    if shopt -q promptvars && [[ $PS1 != *__git_ps1* && $PS1 != *__mittens_git_text* && $PS1 == *'\w'* ]]; then
+      local head=${PS1%'\w'*}
+      local tail=${PS1#"$head"'\w'}
+      case $tail in
+        '\a'*|'\007'*) ;;
+        *) PS1=$head'\w${__mittens_git_text}'$tail ;;
+      esac
+    fi
+  fi
+  [[ $PS1 == *__mittens_git_text* ]] || return 0
+  local icons
+  __mittens_git_text=
+  __mittens_git_branch
+  [ -n "$__mittens_branch" ] || return 0
+  printf -v icons %b "$MITTENS_GIT_ICONS"
+  __mittens_git_text=$'\001\e[36m\002'" ${icons:+$icons }$__mittens_branch"$'\001\e[39m\002'
 }"#;
 
 const BRANCH_BODY: &str = r#"() {

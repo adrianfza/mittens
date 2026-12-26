@@ -2,7 +2,7 @@
 //! these tests read it as text and check what can be checked anywhere: that it agrees with the
 //! program and that the files it packs exist.
 
-use mittens::{cli, config, shell};
+use mittens::{cli, config, explorer, shell};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -160,5 +160,32 @@ fn it_installs_for_the_current_user_without_admin() {
     assert!(!text.contains("PrivilegesRequired=admin"));
     for line in section(&text, "Registry") {
         assert!(line.contains("Root: HKCU"), "{line}");
+    }
+}
+
+#[test]
+fn the_explorer_menu_task_writes_what_the_program_writes() {
+    let text = script();
+    let registry = section(&text, "Registry");
+    let quoted = |value: &str| format!("\"{}\"", value.replace('"', "\"\""));
+    for (key, name, value) in explorer::values(r"{app}\mittens.exe") {
+        let name = match name {
+            "" => String::new(),
+            name => format!(" ValueName: {};", quoted(name)),
+        };
+        let want = format!(
+            "Root: HKCU; Subkey: \"{key}\"; ValueType: string;{name} ValueData: {};",
+            quoted(&value)
+        );
+        assert!(
+            registry
+                .iter()
+                .any(|l| l.starts_with(&want) && l.ends_with("Tasks: explorermenu")),
+            "the installer has no line: {want}"
+        );
+    }
+    for key in explorer::KEYS {
+        let want = format!("Root: HKCU; Subkey: \"{key}\"; Flags: dontcreatekey uninsdeletekey");
+        assert!(registry.contains(&want.as_str()), "uninstall keeps {key}");
     }
 }

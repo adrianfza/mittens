@@ -141,8 +141,8 @@ it rang the bell or sent a notification (`bell`; `OSC 9;text` and `OSC 777;notif
 ## The program icon
 
 mittens has an icon: a white mitten with a glowing `>_` prompt on a dark rounded
-square. `mittens.exe` carries it, so Explorer, the taskbar, Alt+Tab, the corner of
-the window and the installer's shortcuts all show it. It holds 16, 24, 32, 48, 64,
+square. `mittens.exe` carries it, so Explorer, the taskbar, Alt+Tab, the left end of
+the [title bar](title-bar.md) and the installer's shortcuts all show it. It holds 16, 24, 32, 48, 64,
 128 and 256 pixel pictures, so it is sharp at every Windows scale from 100% to
 300%. The window asks for the size that fits its monitor and asks again when you
 drag it to a monitor with another scale.

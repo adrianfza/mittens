@@ -43,6 +43,9 @@ mittens --shell <name|path>   zsh, bash, fish, gitbash, pwsh, powershell, cmd, w
 mittens --list-shells         show which shells were found
 mittens --import-theme <f>   turn a kitty theme file (.conf) into a mittens theme and exit
 mittens --init-config         write the config file if there is none (the installer uses this)
+mittens --directory <folder>  start the shell in this folder (-d for short)
+mittens --add-explorer-menu   put "Open mittens here" in the right-click menu of folders
+mittens --remove-explorer-menu  take that entry out again
 mittens --bench               show startup timings in the title bar
 mittens --log                 record all shell input/output to %TEMP%\mittens.log (for debugging)
 mittens --profile <name>      start the profile of that name from [[profiles]] in the config
@@ -58,6 +61,26 @@ mittens --help, --version     the flags, and the version
 ```
 
 `--replay`, `--commands` and `--screenshot` exist for the tests ([Testing](testing.md)).
+
+## Open a folder from Explorer
+
+Like "Open Git Bash Here": right-click a folder, the empty space inside one, or a
+drive, and choose **Open mittens here**. The installer adds this entry (a task that
+is on by default). If you run `mittens.exe` without installing it, add it yourself,
+once:
+
+```
+mittens --add-explorer-menu
+```
+
+- On Windows 11 the entry is under **Show more options** (or press Shift+F10 on
+  the folder). The short menu only takes apps installed as Store packages.
+- The entry points at the `mittens.exe` you ran that command with. If you move or
+  delete it, run the command again from the new place.
+- It is written for your user only (`HKEY_CURRENT_USER\Software\Classes`), needs no
+  administrator, and `mittens --remove-explorer-menu` takes it out.
+- It runs `mittens --directory <that folder>`. New tabs and splits of that window
+  start in the same folder, and `startup_session` is not opened.
 
 ## Your usual layout
 
@@ -82,7 +105,8 @@ programs that were running are not started again: each pane gets a fresh shell.
 - A folder or profile that is gone is said in the pane, which then starts as usual.
 - A shell chosen with `--shell` is not saved; a [profile](configuration.md#profiles) is.
 - `startup_session` is skipped when you start mittens with `--shell`, `--profile`,
-  `--session`, `--replay` or `--no-startup-session`, and by "New Window" in the menu.
+  `--directory`, `--session`, `--replay` or `--no-startup-session`, and by "New
+  Window" in the menu.
   A missing or broken startup file never stops mittens from opening.
 
 The file is plain text and you can edit it. The first word of each line is `tab`,

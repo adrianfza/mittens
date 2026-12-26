@@ -17,6 +17,9 @@ const NEAR: f32 = 10.0;
 const PACE_STALE_MS: u64 = 50;
 const BAR_HEIGHT: f32 = 32.0;
 const ICON_SIZE: f32 = 10.0;
+const LOGO_SIZE: f32 = 24.0;
+const LOGO_LEFT: f32 = 8.0;
+const LOGO_GAP: f32 = 8.0;
 
 pub(super) const IDM_MENU: u32 = 0x0100;
 pub(super) const IDM_TITLE_BAR: u32 = 0x0110;
@@ -58,6 +61,7 @@ pub(super) struct TitleBar {
     pressed: Option<BarButton>,
     snap: Option<(i32, i32)>,
     spans: Vec<ButtonSpan>,
+    logo: Option<((i32, Rgb), Vec<u32>)>,
 }
 
 impl TitleBar {
@@ -79,6 +83,7 @@ impl TitleBar {
             pressed: None,
             snap: None,
             spans: Vec::new(),
+            logo: None,
         }
     }
 
@@ -438,11 +443,36 @@ impl App {
         let (cols, left) = self.bar_cells();
         let maximized = unsafe { IsZoomed(self.hwnd) } != 0;
         let tag = self.branch_label(self.active());
-        let (bytes, spans) =
-            titlebar::bar(&self.title_text(), &tag, cols, self.title.hover, &colors);
         let (w, _) = client_size(self.hwnd);
         let height = self.bar_px();
         let cw = self.renderer.fonts.cell_w;
+        let (logo_left, logo_size, logo_gap) = {
+            let f = &self.renderer.fonts;
+            (f.scale(LOGO_LEFT), f.scale(LOGO_SIZE), f.scale(LOGO_GAP))
+        };
+        let key = (logo_size, colors.bar);
+        if self.title.logo.as_ref().is_none_or(|(k, _)| *k != key) {
+            self.title.logo = Some((key, icon::pixels(logo_size, colors.bar)));
+        }
+        let pixels = self.title.logo.as_ref().map_or(&[][..], |(_, p)| p);
+        let room = logo_left + logo_size + logo_gap;
+        let start = if pixels.is_empty() || room > w - titlebar::BUTTON_CELLS * 3 * cw {
+            titlebar::TITLE_COLUMN
+        } else {
+            let top = (height - logo_size) / 2;
+            self.layers.title_top.extend(titlebar::picture(
+                pixels, logo_size, logo_left, top, colors.bar,
+            ));
+            titlebar::title_column(room, left, cw)
+        };
+        let (bytes, spans) = titlebar::bar(
+            &self.title_text(),
+            &tag,
+            cols,
+            start,
+            self.title.hover,
+            &colors,
+        );
         self.layers.title_fills.push(Fill {
             rect: [0, 0, w, height],
             color: colors.bar,
@@ -636,6 +666,9 @@ impl App {
         let mut cmd = std::process::Command::new(exe);
         if let Some(path) = &self.cli_config {
             cmd.arg("--config").arg(path);
+        }
+        if let Some(folder) = &self.cli_directory {
+            cmd.arg("--directory").arg(folder);
         }
         cmd.arg("--no-startup-session");
         let _ = cmd.spawn();

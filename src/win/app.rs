@@ -228,6 +228,7 @@ struct App {
     reload: Reload,
     cli_shell: Option<String>,
     cli_profile: Option<String>,
+    cli_directory: Option<std::path::PathBuf>,
     base_font_size: f32,
     bench: bool,
     first_frame_ms: Option<f64>,

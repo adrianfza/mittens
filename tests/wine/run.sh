@@ -140,6 +140,15 @@ for renderer in gdi gpu; do
     finish "$name"
   fi
 
+  # A real Neovim screen with a tree, a tab line and a status line, in a window a few pixels
+  # larger than the text: the blocks of the status line must not stretch into the margin.
+  name=$(n statusline)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    scenario "$name" $renderer nvim_session.ans
+    xdotool windowsize "$WID" 1120 566; sleep 1.5
+    finish "$name"
+  fi
+
   name=$(n tabs)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then
     scenario "$name" $renderer shell_session.ans --commands split_right,new_tab,split_down,new_tab,tab_2

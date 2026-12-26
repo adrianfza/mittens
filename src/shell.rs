@@ -1,6 +1,6 @@
 //! Finds the shells installed on this machine and decides how to launch them.
 
-use crate::config::{Config, profiles};
+use crate::config::{self, Config, profiles};
 use crate::prompt;
 use std::path::{Path, PathBuf};
 
@@ -54,6 +54,9 @@ pub struct Probe<'a> {
     pub program_files: PathBuf,
     pub system32: PathBuf,
     pub path_dirs: Vec<PathBuf>,
+    /// Where the script for zsh goes; zsh is left alone when there is none.
+    pub zsh_dir: Option<PathBuf>,
+    pub zdotdir: Option<String>,
     pub exists: &'a dyn Fn(&Path) -> bool,
 }
 
@@ -89,6 +92,8 @@ impl Probe<'static> {
             path_dirs: std::env::var_os("PATH")
                 .map(|p| std::env::split_paths(&p).collect())
                 .unwrap_or_default(),
+            zsh_dir: config::default_path().and_then(|p| p.parent().map(|d| d.join("zsh"))),
+            zdotdir: std::env::var(prompt::ZDOTDIR).ok(),
             exists: &is_file,
         }
     }
@@ -273,9 +278,17 @@ impl Probe<'_> {
         shell: Option<&str>,
     ) -> Result<(ShellSpec, Option<String>), String> {
         let (mut spec, note) = self.launch_plain(cfg, profile, shell)?;
-        if cfg.shell.git_prompt && prompt::wants_icons(&spec.program) {
-            spec.env
-                .splice(0..0, prompt::bash_env(&cfg.shell.git_prompt_icons));
+        if cfg.shell.git_prompt {
+            let icons = &cfg.shell.git_prompt_icons;
+            if prompt::wants_icons(&spec.program) {
+                spec.env.splice(0..0, prompt::bash_env(icons));
+            } else if prompt::wants_zsh_icons(&spec.program)
+                && let Some(dir) = &self.zsh_dir
+                && prompt::write_zsh_script(dir).is_ok()
+            {
+                let user = self.zdotdir.as_deref();
+                spec.env.splice(0..0, prompt::zsh_env(dir, user, icons));
+            }
         }
         Ok((spec, note))
     }
@@ -395,6 +408,8 @@ mod tests {
             program_files: PathBuf::from(r"C:\Program Files"),
             system32: PathBuf::from(r"C:\Windows\System32"),
             path_dirs: vec![PathBuf::from(r"C:\tools")],
+            zsh_dir: None,
+            zdotdir: None,
             exists,
         }
     }
@@ -406,6 +421,8 @@ mod tests {
             program_files: PathBuf::from(r"C:\Program Files"),
             system32: PathBuf::from(r"C:\Windows\System32"),
             path_dirs: vec![PathBuf::from(r"C:\tools")],
+            zsh_dir: None,
+            zdotdir: None,
             exists: &|_| true,
         };
         installed
@@ -517,6 +534,8 @@ mod tests {
             program_files: PathBuf::from("pf"),
             system32: PathBuf::from("s32"),
             path_dirs: vec![PathBuf::from("a"), PathBuf::from("b")],
+            zsh_dir: None,
+            zdotdir: None,
             exists: &|p| p == Path::new("b").join("pwsh.exe"),
         };
         assert_eq!(
@@ -589,6 +608,33 @@ shell = "fish"
             let (spec, _) = probe.launch(&cfg, None, Some(shell)).unwrap();
             assert_eq!(has_prompt_env(&spec), expected, "{shell}");
         }
+    }
+
+    #[test]
+    fn zsh_is_pointed_at_our_script_when_there_is_a_place_for_it() {
+        let set = fake(&["zsh"]);
+        let ex = |p: &Path| set.contains(p);
+        let dir = std::env::temp_dir().join(format!("mittens-shell-zsh-{}", std::process::id()));
+        let mut probe = probe_with(&ex);
+        probe.zsh_dir = Some(dir.clone());
+        probe.zdotdir = Some("C:/me/zsh".into());
+        let mut cfg = config_with_profiles();
+        let value = |spec: &ShellSpec, key: &str| {
+            let found = spec.env.iter().find(|(k, _)| k == key);
+            found.map(|(_, v)| v.clone())
+        };
+
+        let (spec, _) = probe.launch(&cfg, None, Some("zsh")).unwrap();
+        let ours = dir.to_string_lossy().replace('\\', "/");
+        assert_eq!(value(&spec, prompt::ZDOTDIR), Some(ours));
+        assert_eq!(value(&spec, prompt::USER_ZDOTDIR), Some("C:/me/zsh".into()));
+        assert!(value(&spec, prompt::ICONS).is_some());
+        assert!(dir.join(".zshenv").is_file());
+
+        cfg.shell.git_prompt = false;
+        let (spec, _) = probe.launch(&cfg, None, Some("zsh")).unwrap();
+        assert_eq!(value(&spec, prompt::ZDOTDIR), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

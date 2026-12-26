@@ -155,7 +155,7 @@ and make mittens depend on it. [The git branch](git-branch.md) is the user's sid
 
 ## `src/prompt.rs`
 
-The icons before the branch name in a bash prompt.
+The icons before the branch name in a bash or zsh prompt.
 
 bash takes functions from its environment: a variable called
 `BASH_FUNC_name%%` whose value is `() { ... }` becomes the function `name`. So
@@ -177,6 +177,16 @@ types can end up inside shell code. The variable holds plain ASCII (`\xHH`
 escapes, decoded by `printf %b`), so a locale or a code page between Windows and
 the shell cannot damage the glyphs. `tests/prompt.rs` runs the real bash.
 [The git branch](git-branch.md#in-the-prompt) is the user's side.
+
+zsh takes no functions from its environment, so `src/prompt.zsh` is written to
+`<config folder>/zsh/.zshenv` (`write_zsh_script`, only when it differs) and zsh is
+pointed at it with `ZDOTDIR` (`zsh_env`). The script's first lines restore `ZDOTDIR`
+and load the user's `.zshenv`, so keep them first and keep them unable to fail: if they
+break, the user's zsh starts without their settings. The hook runs from
+`precmd_functions`, after all the user's files. The branch goes into the prompt through
+`psvar`, not `prompt_subst`, so it is never expanded. If the script can't be written,
+zsh starts as if `git_prompt` were off. `tests/prompt.rs` runs the real zsh and skips
+those tests where there is none.
 
 ## `src/resource.rs`
 
@@ -349,7 +359,10 @@ renderers. [Search](search.md) is the user's side.
 
 ## `src/select.rs`
 
-Selecting text with the mouse, and finding links in the text.
+Selecting text with the mouse, and finding links in the text. `screen_spans` says which cells on
+screen show a link, so that `underline::under_cells` can draw the line under it while Ctrl is held.
+The line is worked out again for every frame, so it moves with the text when the screen scrolls;
+without Ctrl this costs one look at the keyboard.
 
 The window only converts pixels to cells (see [`locate`]); everything else
 happens on the terminal grid here, so it can be tested without a window.

@@ -343,6 +343,9 @@ impl App {
     }
 
     pub(super) fn on_keyup(&mut self, vk: VIRTUAL_KEY, lparam: isize) -> bool {
+        if matches!(vk, VK_CONTROL | VK_SHIFT | VK_MENU) {
+            self.update_link_hover();
+        }
         let down = &mut self.kitty_down[physical_key(lparam)];
         if !std::mem::take(down) {
             return false;
@@ -357,6 +360,9 @@ impl App {
     }
 
     pub(super) fn on_keydown(&mut self, vk: VIRTUAL_KEY, lparam: isize) -> bool {
+        if matches!(vk, VK_CONTROL | VK_SHIFT | VK_MENU) {
+            self.update_link_hover();
+        }
         let mods = current_mods();
         let alt_gr = mods.ctrl && mods.alt && key_down(VK_RMENU);
         if self.hints_key(vk, mods, (lparam >> 30) & 1 != 0) {

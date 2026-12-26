@@ -2,6 +2,8 @@
 
 use super::*;
 
+const WM_MOUSELEAVE: u32 = 0x02A3;
+
 pub(super) unsafe extern "system" fn wndproc(
     hwnd: HWND,
     msg: u32,
@@ -211,6 +213,10 @@ pub(super) unsafe extern "system" fn wndproc(
             WM_MOUSEMOVE => {
                 let (x, y) = mouse_pos(lp);
                 with_app(|a| a.on_mouse_move(x, y));
+                return 0;
+            }
+            WM_MOUSELEAVE => {
+                with_app(|a| a.on_mouse_leave());
                 return 0;
             }
             WM_SETCURSOR if (lp & 0xffff) as u32 == HTCLIENT => {

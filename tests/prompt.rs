@@ -440,3 +440,159 @@ fn a_shell_that_does_not_expand_variables_in_the_prompt_is_left_alone() {
     ));
     assert!(!shown.contains("mittens_git"), "{shown:?}");
 }
+
+fn zsh(home: &Scratch, user: Option<&Path>, folder: &Path, icons: &str) -> Option<String> {
+    Command::new("zsh").arg("--version").output().ok()?;
+    let ours = home.path().join("mittens-zsh");
+    prompt::write_zsh_script(&ours).unwrap();
+    let script = r#"print -r -- "zdotdir=${ZDOTDIR-unset}"
+for f in $precmd_functions; do $f; done
+print -rn -- "prompt=${(%)PROMPT}""#;
+    let mut command = Command::new("zsh");
+    command
+        .args(["-d", "-i", "-c", script])
+        .current_dir(folder)
+        .env("HOME", home.path())
+        .env("LANG", "C.UTF-8")
+        .env_remove("ZDOTDIR");
+    let user = user.map(|p| p.to_str().unwrap());
+    for (key, value) in prompt::zsh_env(&ours, user, icons) {
+        command.env(key, value);
+    }
+    let out = command.output().unwrap();
+    let errors = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && errors.is_empty(), "{errors}");
+    Some(String::from_utf8(out.stdout).unwrap())
+}
+
+fn without_colors(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for c in chars.by_ref() {
+                if c == 'm' {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn rc(dir: &Path, zshrc: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(".zshenv"), "print -r -- their-zshenv\n").unwrap();
+    std::fs::write(
+        dir.join(".zshrc"),
+        format!("print -r -- their-zshrc\n{zshrc}\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn zsh_loads_the_users_files_and_shows_the_branch_after_the_path() {
+    let home = Scratch::new("zsh-home");
+    let repo = home.repo("repo", "ref: refs/heads/feat/search\n");
+    rc(home.path(), "PROMPT='[%1~] > '");
+    let Some(out) = zsh(&home, None, &repo, ICONS) else {
+        return;
+    };
+    assert_eq!(
+        without_colors(&out),
+        "their-zshenv\ntheir-zshrc\nzdotdir=unset\nprompt=[repo \u{f113} \u{e725} feat/search] > "
+    );
+    assert!(out.contains("\x1b[36m"), "{out:?}");
+}
+
+#[test]
+fn zsh_gets_the_users_own_config_folder_back() {
+    let home = Scratch::new("zsh-zdotdir");
+    let own = home.path().join("my zsh");
+    rc(&own, "PROMPT='%~ > '");
+    let repo = home.repo("repo", "ref: refs/heads/main\n");
+    let Some(out) = zsh(&home, Some(&own), &repo, "") else {
+        return;
+    };
+    assert_eq!(
+        without_colors(&out),
+        format!(
+            "their-zshenv\ntheir-zshrc\nzdotdir={}\nprompt=~/repo main > ",
+            own.display()
+        )
+    );
+}
+
+#[test]
+fn a_branch_name_is_shown_as_text_and_never_run() {
+    let home = Scratch::new("zsh-literal");
+    let name = "a%F{red}$(print ran)`print ran`%%!";
+    let repo = home.repo("repo", &format!("ref: refs/heads/{name}\n"));
+    for extra in ["", "setopt prompt_subst prompt_bang"] {
+        rc(home.path(), &format!("{extra}\nPROMPT='%1~ > '"));
+        let Some(out) = zsh(&home, None, &repo, "") else {
+            return;
+        };
+        let out = without_colors(&out);
+        assert!(out.ends_with(&format!("prompt=repo {name} > ")), "{out:?}");
+    }
+}
+
+#[test]
+fn zsh_prompts_that_cover_git_or_have_no_path_are_left_alone() {
+    let home = Scratch::new("zsh-alone");
+    let repo = home.repo("repo", "ref: refs/heads/main\n");
+    for (prompt, shown) in [
+        ("PROMPT='%m> '; PROMPT='plain> '", "plain> "),
+        (
+            "my_git_info() { :; }\nPROMPT='%1~ $(my_git_info)> '",
+            "repo $(my_git_info)> ",
+        ),
+        ("PROMPT='%1~> '; RPROMPT='$vcs_info_msg_0_'", "repo> "),
+    ] {
+        rc(home.path(), prompt);
+        let Some(out) = zsh(&home, None, &repo, ICONS) else {
+            return;
+        };
+        let out = without_colors(&out);
+        assert!(
+            out.ends_with(&format!("prompt={shown}")),
+            "{prompt}: {out:?}"
+        );
+    }
+}
+
+#[test]
+fn zsh_outside_a_repository_keeps_its_prompt_and_a_detached_head_shows_the_commit() {
+    let home = Scratch::new("zsh-detached");
+    rc(home.path(), "PROMPT='%1~> '");
+    let plain = home.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    let detached = home.repo("detached", "3fa9c1d5e8b2a7f0c4d6e1b9a8f7e6d5c4b3a291\n");
+    for (folder, shown) in [(&plain, "plain> "), (&detached, "detached @3fa9c1d> ")] {
+        let Some(out) = zsh(&home, None, folder, "") else {
+            return;
+        };
+        let out = without_colors(&out);
+        assert!(out.ends_with(&format!("prompt={shown}")), "{out:?}");
+    }
+}
+
+#[test]
+fn the_zsh_script_has_unix_line_ends_and_is_written_only_when_it_changes() {
+    assert!(!prompt::ZSH_SCRIPT.contains('\r'));
+    let scratch = Scratch::new("zsh-script");
+    let dir = scratch.path().join("a/b");
+    let file = dir.join(".zshenv");
+    prompt::write_zsh_script(&dir).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), prompt::ZSH_SCRIPT);
+    let first = std::fs::metadata(&file).unwrap().modified().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    prompt::write_zsh_script(&dir).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), first);
+    std::fs::write(&file, "old").unwrap();
+    prompt::write_zsh_script(&dir).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), prompt::ZSH_SCRIPT);
+}

@@ -38,7 +38,7 @@ msystem = "UCRT64"
 # tab. mittens only reads the .git/HEAD file for it; it never starts git.
 git_branch = true
 
-# bash and Git Bash only: show the branch in the prompt, with icons in front of
+# bash, Git Bash and zsh: show the branch in the prompt, with icons in front of
 # its name. The icons come from the icon font
 # mittens carries; an emoji works too ("\U0001F419 \U0001F33F"), though it is not
 # drawn in color yet. "" shows just the name. false leaves your prompt alone.

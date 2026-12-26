@@ -36,16 +36,20 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
     })
 }
 
-fn with_title<'a>(base: &'a [Fill], title: &'a [Fill], drawn: bool, shift: i32) -> Cow<'a, [Fill]> {
+fn with_title<'a>(
+    mut base: Cow<'a, [Fill]>,
+    title: &'a [Fill],
+    drawn: bool,
+    shift: i32,
+) -> Cow<'a, [Fill]> {
     if !drawn || title.is_empty() {
-        return Cow::Borrowed(base);
+        return base;
     }
     if base.is_empty() && shift == 0 {
         return Cow::Borrowed(title);
     }
-    let mut all = base.to_vec();
-    all.extend(chrome::shifted(title, shift));
-    Cow::Owned(all)
+    base.to_mut().extend(chrome::shifted(title, shift));
+    base
 }
 
 struct Lifted<'a> {
@@ -53,11 +57,16 @@ struct Lifted<'a> {
     top: Cow<'a, [Fill]>,
 }
 
-fn lift_title<'a>(layers: &'a Layers, g: &Geom) -> Lifted<'a> {
+fn lift_title<'a>(layers: &'a Layers, hover: &[Fill], g: &Geom) -> Lifted<'a> {
     let drawn = g.title.is_some();
+    let mut fills = Cow::Borrowed(&layers.fills[..]);
+    if !hover.is_empty() {
+        fills.to_mut().extend_from_slice(hover);
+    }
+    let top = Cow::Borrowed(&[][..]);
     Lifted {
-        fills: with_title(&layers.fills, &layers.title_fills, drawn, g.title_shift),
-        top: with_title(&[], &layers.title_top, drawn, g.title_shift),
+        fills: with_title(fills, &layers.title_fills, drawn, g.title_shift),
+        top: with_title(top, &layers.title_top, drawn, g.title_shift),
     }
 }
 
@@ -218,7 +227,7 @@ impl App {
             self.rebuild_layers();
         }
         let geom = self.geom();
-        let lifted = lift_title(&self.layers, &geom);
+        let lifted = lift_title(&self.layers, &self.link_underline(), &geom);
         let look = Look {
             focused: self.focused,
             dim: self.cfg.window.inactive_pane_dim,

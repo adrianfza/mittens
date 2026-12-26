@@ -14,7 +14,8 @@ type, passwords included, passes through it. These are the rules it follows.
 - **Your files stay yours.** mittens reads the config file, your `themes` folder,
   and the fonts Windows has installed. It writes only the config file (when you
   change a setting in the menu), the saved layout (when you ask for it, see below)
-  and, if you ask for it with `--log`, a log. In the registry it writes one thing, only
+  and, if you ask for it with `--log`, a log. When it starts zsh it also keeps a small
+  script of its own in its config folder ([why](git-branch.md#zsh)). In the registry it writes one thing, only
   when you ask: the [Open mittens here](getting-started.md#open-a-folder-from-explorer)
   entry.
 - **The saved layout.** "Save Layout" (Ctrl+Shift+S) writes `layout.txt` next to the
@@ -30,9 +31,10 @@ type, passwords included, passes through it. These are the rules it follows.
   program of yours, on your PC) and the first line of `.git/HEAD`. It starts
   no program, keeps the names only in memory and sends them nowhere.
   `git_branch = false` turns it off ([The git branch](git-branch.md)). The icons that
-  `git_prompt` puts in a bash prompt are made by a small function that reads the same
-  file in plain bash; it is handed to bash in its environment, never written to your
-  files, and `git_prompt = false` removes it.
+  `git_prompt` puts in a bash or zsh prompt are made by a small function that reads the
+  same file without starting git. bash is handed it in its environment; zsh reads it
+  from mittens' config folder. Your own files are never changed, and
+  `git_prompt = false` removes it.
 - **Notifications.** A program can send `OSC 9;text` or `OSC 777;notify;...` when it is
   done. mittens only marks the tab like a bell does and throws the text away: it is
   never shown, stored or sent anywhere.

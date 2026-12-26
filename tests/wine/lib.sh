@@ -73,6 +73,11 @@ shot_top() {
   import -window "$WID" -crop 4000x72+0+0 +repage "$OUT/$1.png" 2>/dev/null
 }
 
+# shot_band <name> <y> <height>: only that strip of the window, for a change as thin as a line.
+shot_band() {
+  import -window "$WID" -crop "4000x$3+0+$2" +repage "$OUT/$1.png" 2>/dev/null
+}
+
 # shot_screen <name>: screenshot of the whole screen (menus are windows of
 # their own, so a shot of the window doesn't have them).
 shot_screen() {

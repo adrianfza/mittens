@@ -532,6 +532,8 @@ tab current
             program_files: PathBuf::from(r"C:\Program Files"),
             system32: PathBuf::from(r"C:\Windows\System32"),
             path_dirs: Vec::new(),
+            zsh_dir: None,
+            zdotdir: None,
             exists: &|_| true,
         };
         let (usual, _) = probe.launch(&cfg, None, Some("powershell")).unwrap();

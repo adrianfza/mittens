@@ -87,6 +87,25 @@ pub fn bars(style: Style, left: i32, top: i32, width: i32, m: Metrics) -> Vec<Ba
     }
 }
 
+/// A single underline under each `(row, first column, last column)` of the cells that start at
+/// `origin`.
+pub fn under_cells(spans: &[(usize, usize, usize)], origin: (i32, i32), m: Metrics) -> Vec<Bar> {
+    spans
+        .iter()
+        .flat_map(|&(row, from, to)| {
+            let left = origin.0 + from as i32 * m.cell_w;
+            let top = origin.1 + row as i32 * m.cell_h;
+            bars(
+                Style::Single,
+                left,
+                top,
+                (to + 1 - from) as i32 * m.cell_w,
+                m,
+            )
+        })
+        .collect()
+}
+
 fn pattern(left: i32, width: i32, y: i32, thick: i32, on: i32) -> Vec<Bar> {
     let end = left + width;
     let mut out = Vec::new();
@@ -184,6 +203,15 @@ mod tests {
             Style::of(Flags::UNDERLINE | Flags::BOLD),
             Some(Style::Single)
         );
+    }
+
+    #[test]
+    fn a_line_under_cells_sits_where_a_program_underline_would() {
+        let got = under_cells(&[(0, 2, 4), (1, 0, 0)], (7, 100), M);
+        let first = bars(Style::Single, 7 + 2 * M.cell_w, 100, 3 * M.cell_w, M);
+        let second = bars(Style::Single, 7, 100 + M.cell_h, M.cell_w, M);
+        assert_eq!(got, [first, second].concat());
+        assert!(under_cells(&[], (0, 0), M).is_empty());
     }
 
     #[test]

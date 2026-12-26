@@ -5,6 +5,8 @@ use super::*;
 use crate::config::RightClick;
 use crate::mouse::{self, Button, Clicks};
 use crate::select::{self, Edge, Hit};
+use crate::underline;
+use alacritty_terminal::index::Point;
 use alacritty_terminal::selection::SelectionType;
 
 const SELECT_TICK: u32 = 50;
@@ -24,6 +26,8 @@ pub(super) struct Pointer {
     clicks: Clicks,
     pos: (i32, i32),
     scroll_timer: bool,
+    inside: bool,
+    link: Option<(PaneId, Point, Point)>,
 }
 
 impl Pointer {
@@ -81,6 +85,94 @@ impl App {
         self.tab()
             .pane(id)
             .is_some_and(|p| p.terminal.mode().intersects(TermMode::MOUSE_MODE))
+    }
+
+    /// The link Ctrl+click would open at `(x, y)`.
+    fn link_at_pixel(&self, x: i32, y: i32) -> Option<(PaneId, select::Link)> {
+        let mods = current_mods();
+        if !mods.ctrl || mods.alt {
+            return None;
+        }
+        let id = self.pane_at(x, y)?;
+        if self.wants_mouse(id) && !mods.shift {
+            return None;
+        }
+        let hit = self.hit(id, x, y)?;
+        let pane = self.tab().pane(id)?;
+        Some((id, select::link_at(&pane.terminal.term, hit.point)?))
+    }
+
+    /// The link to underline: the one under the pointer, when nothing else has the mouse.
+    fn hovered_link(&self) -> Option<(PaneId, select::Link)> {
+        if !current_mods().ctrl || !self.focused || !self.pointer.inside {
+            return None;
+        }
+        let (x, y) = self.pointer.pos;
+        let elsewhere = self.pointer.holding()
+            || self.drag.is_some()
+            || self.hints.is_some()
+            || self.on_title_bar(x, y)
+            || (self.bar_for(self.session.tabs.len()) && self.cell_at(x, y).1 == 0)
+            || self.divider_at(x, y).is_some();
+        if elsewhere {
+            return None;
+        }
+        self.link_at_pixel(x, y)
+    }
+
+    /// The line under the hovered link.
+    pub(super) fn link_underline(&self) -> Vec<Fill> {
+        let Some((id, link)) = self.hovered_link() else {
+            return Vec::new();
+        };
+        let (Some(origin), Some(pane)) = (self.pane_origin(id), self.tab().pane(id)) else {
+            return Vec::new();
+        };
+        let f = &self.renderer.fonts;
+        let metrics = underline::Metrics {
+            cell_w: f.cell_w,
+            cell_h: f.cell_h,
+            ascent: f.ascent,
+            thick: f.line_thickness(),
+        };
+        let spans = select::screen_spans(&pane.terminal.term, link.start, link.end);
+        underline::under_cells(&spans, origin, metrics)
+            .into_iter()
+            .map(|b| Fill {
+                rect: [b.x, b.y, b.w, b.h],
+                color: self.theme.accent,
+            })
+            .collect()
+    }
+
+    /// Redraws and sets the pointer shape when the link under the pointer changes.
+    pub(super) fn update_link_hover(&mut self) {
+        let now = self
+            .hovered_link()
+            .map(|(id, link)| (id, link.start, link.end));
+        if now == self.pointer.link {
+            return;
+        }
+        self.pointer.link = now;
+        if self.pointer.inside {
+            let (x, y) = self.pointer.pos;
+            unsafe { SetCursor(LoadCursorW(null_mut(), self.cursor_at(x, y))) };
+        }
+        if now.is_some() {
+            let mut leave = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.hwnd,
+                dwHoverTime: 0,
+            };
+            unsafe { TrackMouseEvent(&mut leave) };
+        }
+        self.redraw_now();
+    }
+
+    pub(super) fn on_mouse_leave(&mut self) {
+        self.pointer.inside = false;
+        self.update_link_hover();
     }
 
     fn report_mouse(&mut self, id: PaneId, event: mouse::Event, hit: &Hit, mods: Mods) {
@@ -289,7 +381,9 @@ impl App {
 
     pub(super) fn on_mouse_move(&mut self, x: i32, y: i32) {
         self.pointer.pos = (x, y);
+        self.pointer.inside = true;
         self.on_client_move(x, y);
+        self.update_link_hover();
         if self.on_title_bar(x, y) && !self.pointer.holding() && self.drag.is_none() {
             return;
         }
@@ -520,15 +614,7 @@ impl App {
         if let Some(d) = self.divider_at(x, y) {
             return axis_cursor(d.axis);
         }
-        let mods = current_mods();
-        if mods.ctrl
-            && !mods.alt
-            && let Some(id) = self.pane_at(x, y)
-            && (!self.wants_mouse(id) || mods.shift)
-            && let Some(hit) = self.hit(id, x, y)
-            && let Some(pane) = self.tab().pane(id)
-            && select::link_at(&pane.terminal.term, hit.point).is_some()
-        {
+        if self.link_at_pixel(x, y).is_some() {
             return IDC_HAND;
         }
         IDC_IBEAM

@@ -51,7 +51,7 @@ use crate::select;
 use crate::session::{Closed, Focused};
 use crate::shell::{Probe, ShellSpec};
 use crate::term::{Action, GridSize, Terminal};
-use crate::theme::{Theme, mix};
+use crate::theme::{ProfileThemes, Theme, mix};
 use crate::trail::{CursorTrail, PxRect, TrailConfig, fill as trail_fill};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::TermMode;
@@ -198,6 +198,7 @@ struct Geom {
 struct App {
     hwnd: HWND,
     theme: Theme,
+    profile_themes: ProfileThemes,
     cfg: Config,
     keymap: Keymap,
     session: Session,

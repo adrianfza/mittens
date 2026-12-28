@@ -5,6 +5,7 @@ settings! {
         family: String, "font_family", "Cascadia Mono".to_string();
         fallback: Vec<String>, "fallback_fonts", Vec::new();
         size: f32, "font_size", 12.0;
+        color_emoji: bool, "color_emoji", true;
     }
 }
 

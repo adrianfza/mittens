@@ -56,7 +56,7 @@ that script isn't there. Two things used to cause it; mittens handles both:
 ## Profiles
 
 A profile is a named way to start a shell: which shell, in which folder, with
-which extra environment variables. They are `[[profiles]]` in the config file
+which extra environment variables, and in which colors. They are `[[profiles]]` in the config file
 ([Configuration](configuration.md#profiles) has the full example):
 
 ```toml
@@ -64,6 +64,7 @@ which extra environment variables. They are `[[profiles]]` in the config file
 name  = "work"
 shell = "pwsh"
 cwd   = 'C:\work'
+theme = "gruvbox-dark"   # only this profile's panes
 ```
 
 - `mittens --profile work` starts with it; `default_profile = "work"` makes new

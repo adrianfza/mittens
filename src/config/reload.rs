@@ -35,7 +35,7 @@ impl Changes {
 /// What applying `new` in place of `old` changes.
 pub fn changes(old: &Config, new: &Config) -> Changes {
     let mut c = Changes {
-        colors: old.colors != new.colors,
+        colors: old.colors != new.colors || old.profile_colors != new.profile_colors,
         font: old.font != new.font
             || old.typography != new.typography
             || old.window.padding != new.window.padding,

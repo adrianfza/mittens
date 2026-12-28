@@ -109,8 +109,11 @@ impl App {
         });
         let mut place = Place::default();
         let profile = spec.and_then(|s| s.profile.clone());
+        let theme = self
+            .theme
+            .for_profile(&self.profile_themes, profile.as_deref());
         if let Some(bytes) = &self.replay {
-            place.reported = reported_folder(terminal.feed(bytes, &self.theme, cell));
+            place.reported = reported_folder(terminal.feed(bytes, theme, cell));
         } else if let Some(spec) = spec {
             label = spec.label.clone();
             place.cwd = spec.cwd.clone();
@@ -119,7 +122,7 @@ impl App {
                 Ok(p) => pty = Some(p),
                 Err(e) => {
                     let msg = format!("\x1b[31mmittens: {e}\x1b[0m\r\n");
-                    terminal.feed(msg.as_bytes(), &self.theme, cell);
+                    terminal.feed(msg.as_bytes(), theme, cell);
                 }
             }
         }
@@ -168,7 +171,9 @@ impl App {
                     let text =
                         format!("\x1b[33mmittens: {}\x1b[0m\r\n", note.replace('\n', "\r\n"));
                     let cell = self.cell_px();
-                    pane.terminal.feed(text.as_bytes(), &self.theme, cell);
+                    let profile = pane.profile.as_deref();
+                    let theme = self.theme.for_profile(&self.profile_themes, profile);
+                    pane.terminal.feed(text.as_bytes(), theme, cell);
                 }
                 self.session.push_tab(pane);
                 self.relayout();

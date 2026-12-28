@@ -73,6 +73,7 @@ cwd   = 'C:\work'              # the folder to start in
 env   = { EDITOR = "nvim" }    # extra environment variables
 title = "Work"                 # shown instead of the shell's name
 shell_args = ["-NoLogo"]       # unset: the arguments that suit the shell
+theme = "dracula"              # the colors of this profile's panes
 
 [[profiles]]
 name  = "zsh"
@@ -85,6 +86,11 @@ the title bar menu, and `mittens --profile work` starts one. Which one wins: a
 profile named on the command line, then `--shell`, then `default_profile`, then
 `shell`.
 
+`theme` takes the same values as the [`theme` setting](appearance.md#themes) and colors
+only the panes started from the profile, so a shell on a server can look
+different from a local one. `[colors]` does not apply on top of it; the title
+bar and the lines between panes keep the window's colors.
+
 ## Font
 
 | Key | Default | |
@@ -92,6 +98,7 @@ profile named on the command line, then `--shell`, then `default_profile`, then
 | `font_family` | `"Cascadia Mono"` | The font. Must be monospaced. |
 | `fallback_fonts` | `[]` | Fonts tried, in order, for characters `font_family` lacks. Icons already work without it. |
 | `font_size` | `12.0` | In points, 4 to 96. Ctrl+= / Ctrl+- change it while running. |
+| `color_emoji` | `true` | Emoji in color. `false` draws them in the color of the text. |
 
 ## Typography
 

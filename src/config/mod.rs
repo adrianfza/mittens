@@ -38,6 +38,7 @@ pub use typography::TypographySettings;
 pub use window::{TabBarMode, TitleBarMode, WindowSettings};
 
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -57,6 +58,8 @@ pub struct Config {
     pub shortcuts: Shortcuts,
     /// The `[[profiles]]` of the file.
     pub profiles: Vec<Profile>,
+    /// The colors of the profiles that name a theme, by profile name.
+    pub profile_colors: BTreeMap<String, ColorSettings>,
 }
 
 #[derive(Deserialize, Default)]
@@ -166,6 +169,14 @@ pub fn parse_in(text: &str, dir: Option<&Path>) -> Result<Config, String> {
     } else {
         themes::find(&theme.name, dir)?
     };
+    let mut profile_colors = BTreeMap::new();
+    for p in &tables.profiles {
+        if let Some(name) = p.theme.as_deref().filter(|t| !t.trim().is_empty()) {
+            let colors =
+                themes::find(name, dir).map_err(|e| format!("profile `{}`: {e}", p.name))?;
+            profile_colors.insert(p.name.clone(), colors);
+        }
+    }
     let cfg = Config {
         shell: group(text)?,
         font: group(text)?,
@@ -179,6 +190,7 @@ pub fn parse_in(text: &str, dir: Option<&Path>) -> Result<Config, String> {
         colors: tables.colors.apply(base),
         shortcuts: tables.keys,
         profiles: tables.profiles,
+        profile_colors,
     };
     cfg.validate()?;
     Ok(cfg)

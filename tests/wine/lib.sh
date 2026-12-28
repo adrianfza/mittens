@@ -113,6 +113,18 @@ differ() {
     && { echo "FAILED   $1 == $2 (it should have changed)"; FAILED=1; } || echo "ok       $1 != $2"
 }
 
+# color_pixels <name> <rrggbb>: how many pixels of the screenshot are close to that color.
+color_pixels() {
+  python3 -I -c '
+import sys
+from PIL import Image
+want = bytes.fromhex(sys.argv[2])
+image = Image.open(sys.argv[1]).convert("RGB")
+pixels = getattr(image, "get_flattened_data", image.getdata)()
+print(sum(all(abs(a - b) <= 30 for a, b in zip(p, want)) for p in pixels))
+' "$OUT/$1.png" "$2"
+}
+
 # has_line <file> <regex> <label>: the file must have a line like this.
 has_line() {
   grep -Eq "$2" "$1" && echo "ok       $3" || { echo "FAILED   $3 (no line like $2 in $1)"; FAILED=1; }

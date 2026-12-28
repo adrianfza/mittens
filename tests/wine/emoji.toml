@@ -1,0 +1,4 @@
+# The color-emoji screenshot test: the tiny color font made for it.
+cursor_trail = 0
+title_bar = "native"
+fallback_fonts = ["Mittens Test Emoji"]

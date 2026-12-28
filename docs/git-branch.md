@@ -28,7 +28,7 @@ $
 (An octocat head and a branch glyph, then the name; the default is
 `"\uf113 \ue725"`.) The icons come from the icon font mittens carries, so they
 work with any `font_family`. Change them with `git_prompt_icons`, for example
-`"\U0001F419 \U0001F33F"` for emoji (these are not drawn in color yet) or `""`
+`"\U0001F419 \U0001F33F"` for emoji or `""`
 for the name alone. `git_prompt = false` leaves your prompt exactly as it is.
 Outside a repository the prompt looks as it always did.
 

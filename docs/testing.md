@@ -69,8 +69,11 @@ and a red one from `SGR 58`, in both renderers; only the top 72 pixels, because 
 are a tiny share of a whole window), `import-theme` (`--import-theme` writes the theme next to the config, refuses to replace one,
 and writes nothing for a file with no colors; no window, like `init-config`) and `git-prompt`
 (the prompt line bash prints with the branch icons: the octocat head, the branch glyph and the
-powerline branch must all be drawn, in both renderers; Wine has no emoji font, so emoji are
-not part of it).
+powerline branch must all be drawn, in both renderers) and `color-emoji` (Wine has no color
+emoji font, so a tiny one made for the test is added; its colors must be on screen in both
+renderers, a plain `✔` must keep the text's color, and `color_emoji = false` must leave no
+color). `profile-theme` opens a tab of a profile with a light `theme`: that tab must be light
+and the first one dark.
 
 `tests/prompt.rs` is the other half of the prompt icons: it runs the real `bash` (Linux
 and macOS only) with the environment mittens hands over, in a folder with a made-up

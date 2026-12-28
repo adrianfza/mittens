@@ -144,6 +144,37 @@ impl Atlas {
         }
     }
 
+    /// The color glyph of `c` in fallback font number `face`; no ink if it can't be painted.
+    pub(super) fn color_glyph(
+        &mut self,
+        ctx: &ID3D11DeviceContext,
+        fonts: &Fonts,
+        face: usize,
+        c: char,
+        cells: i32,
+    ) -> Glyph {
+        let key = c as u64 | ((cells == 2) as u64) << 34 | 1 << 35;
+        if let Some(g) = self.chars.get(&key) {
+            return *g;
+        }
+        let ink = fonts
+            .color_layers(face, c)
+            .and_then(|layers| self.raster.render_color(fonts, face, &layers, cells));
+        let glyph = match ink {
+            Some(ink) => {
+                let stride = ink.width as u32 * 4;
+                let pixels = ink.pixels.as_ptr();
+                match self.put(ctx, ink.x, ink.width as u32, pixels, stride) {
+                    Some(g) => g,
+                    None => return NO_INK,
+                }
+            }
+            None => NO_INK,
+        };
+        self.chars.insert(key, glyph);
+        glyph
+    }
+
     pub(super) fn make(
         &mut self,
         ctx: &ID3D11DeviceContext,
@@ -156,7 +187,21 @@ impl Atlas {
         let Some(ink) = self.raster.render(fonts, c, extra, style, cells) else {
             return Some(NO_INK);
         };
-        let w = ink.width as u32;
+        let pixels = self.raster.pixels(&ink);
+        let stride = self.raster.stride();
+        self.put(ctx, ink.x, ink.width as u32, pixels, stride)
+    }
+
+    /// Copies a `w` x cell height picture whose rows are `stride` bytes apart into the atlas.
+    /// `None` if it is full.
+    fn put(
+        &mut self,
+        ctx: &ID3D11DeviceContext,
+        x: i32,
+        w: u32,
+        pixels: *const u32,
+        stride: u32,
+    ) -> Option<Glyph> {
         if self.x + w > ATLAS {
             self.x = 0;
             self.y += self.cell_h;
@@ -176,19 +221,18 @@ impl Atlas {
             back: 1,
         };
         unsafe {
-            // SAFETY: the source starts at the glyph's first column and row in
-            // the rasterizer's bitmap, and `w` pixels by `cell_h` rows fit inside it.
+            // SAFETY: the callers pass `w` pixels by `cell_h` rows, `stride` bytes apart.
             ctx.UpdateSubresource(
                 &self.texture,
                 0,
                 Some(&dst),
-                self.raster.pixels(&ink) as *const c_void,
-                self.raster.stride(),
+                pixels as *const c_void,
+                stride,
                 0,
             );
         }
         Some(Glyph {
-            x: ink.x as i16,
+            x: x as i16,
             w: w as u16,
             u: u as u16,
             v: v as u16,

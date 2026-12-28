@@ -136,11 +136,14 @@ impl App {
             thick: f.line_thickness(),
         };
         let spans = select::screen_spans(&pane.terminal.term, link.start, link.end);
+        let theme = self
+            .theme
+            .for_profile(&self.profile_themes, pane.profile.as_deref());
         underline::under_cells(&spans, origin, metrics)
             .into_iter()
             .map(|b| Fill {
                 rect: [b.x, b.y, b.w, b.h],
-                color: self.theme.accent,
+                color: theme.accent,
             })
             .collect()
     }

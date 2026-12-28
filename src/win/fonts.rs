@@ -2,6 +2,7 @@
 
 use crate::boxdraw;
 use crate::cmap::{self, Cmap};
+use crate::color_font::{ColorFont, Layer, is_emoji};
 use alacritty_terminal::term::cell::Flags;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -36,11 +37,19 @@ pub fn style_of(flags: Flags) -> usize {
     flags.contains(Flags::BOLD) as usize + 2 * flags.contains(Flags::ITALIC) as usize
 }
 
-fn is_emoji(c: char) -> bool {
-    matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x2300..=0x23FF)
-}
+const EMOJI_FONT: &str = "Segoe UI Emoji";
 
 fn create_font(height: i32, face: &[u16], bold: bool, italic: bool) -> HFONT {
+    create_font_with(height, face, bold, italic, CLEARTYPE_QUALITY)
+}
+
+fn create_font_with(
+    height: i32,
+    face: &[u16],
+    bold: bool,
+    italic: bool,
+    quality: FONT_QUALITY,
+) -> HFONT {
     unsafe {
         CreateFontW(
             height,
@@ -54,7 +63,7 @@ fn create_font(height: i32, face: &[u16], bold: bool, italic: bool) -> HFONT {
             DEFAULT_CHARSET as u32,
             OUT_TT_PRECIS as u32,
             CLIP_DEFAULT_PRECIS as u32,
-            CLEARTYPE_QUALITY as u32,
+            quality as u32,
             (FIXED_PITCH | FF_MODERN) as u32,
             face.as_ptr(),
         )
@@ -66,6 +75,7 @@ struct Face {
     embedded: bool,
     cmap: Option<Cmap>,
     looked_up: bool,
+    color: Option<Option<ColorFont>>,
     fonts: [HFONT; 4],
 }
 
@@ -77,6 +87,7 @@ struct Fallbacks {
     primary: Option<Cmap>,
     primary_looked_up: bool,
     picked: HashMap<char, u8>,
+    colored: HashMap<char, u8>,
     embedded_handle: Option<HANDLE>,
 }
 
@@ -106,6 +117,7 @@ pub struct Fonts {
     padding: u32,
     line_height: f32,
     letter_spacing: f32,
+    color_emoji: bool,
     dc: HDC,
     fb: RefCell<Fallbacks>,
 }
@@ -136,6 +148,7 @@ impl Fonts {
             padding,
             line_height,
             letter_spacing,
+            color_emoji: true,
             dc: unsafe { CreateCompatibleDC(null_mut()) },
             fb: RefCell::new(Fallbacks::default()),
         };
@@ -159,6 +172,7 @@ impl Fonts {
             embedded,
             cmap: None,
             looked_up: false,
+            color: None,
             fonts: [null_mut(); 4],
         };
         fb.faces = configured.iter().map(|n| new(n, false)).collect();
@@ -168,7 +182,15 @@ impl Fonts {
         fb.faces
             .extend(SYSTEM_FALLBACKS.iter().map(|n| new(n, false)));
         fb.picked.clear();
+        fb.colored.clear();
         self.generation = self.generation.wrapping_add(1);
+    }
+
+    pub fn set_color_emoji(&mut self, on: bool) {
+        if on != self.color_emoji {
+            self.color_emoji = on;
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 
     /// Change family, size, padding and spacing together (a config reload).
@@ -296,7 +318,7 @@ impl Fonts {
         }
         let rest = fb.symbols + 1..fb.faces.len();
         if is_emoji(c)
-            && let Some(i) = rest.clone().find(|&i| fb.faces[i].name == "Segoe UI Emoji")
+            && let Some(i) = rest.clone().find(|&i| fb.faces[i].name == EMOJI_FONT)
         {
             order.push(i);
         }
@@ -313,25 +335,80 @@ impl Fonts {
         0
     }
 
-    fn read_cmap(&self, font: HFONT) -> Option<Cmap> {
-        const TAG: u32 = u32::from_le_bytes(*b"cmap");
+    fn read_table(&self, font: HFONT, tag: &[u8; 4]) -> Option<Vec<u8>> {
+        let tag = u32::from_le_bytes(*tag);
         unsafe {
             SelectObject(self.dc, font);
-            let size = GetFontData(self.dc, TAG, 0, null_mut(), 0);
-            let cmap = if size == 0 || size == u32::MAX {
+            let size = GetFontData(self.dc, tag, 0, null_mut(), 0);
+            let table = if size == 0 || size == u32::MAX {
                 None
             } else {
                 let mut data = vec![0u8; size as usize];
-                let got = GetFontData(self.dc, TAG, 0, data.as_mut_ptr() as *mut c_void, size);
-                if got == size {
-                    Cmap::parse(&data)
-                } else {
-                    None
-                }
+                let got = GetFontData(self.dc, tag, 0, data.as_mut_ptr() as *mut c_void, size);
+                (got == size).then_some(data)
             };
             self.deselect();
-            cmap
+            table
         }
+    }
+
+    fn read_cmap(&self, font: HFONT) -> Option<Cmap> {
+        Cmap::parse(&self.read_table(font, b"cmap")?)
+    }
+
+    fn load_color(&self, fb: &mut Fallbacks, i: usize) {
+        self.load_face(fb, i);
+        let face = &mut fb.faces[i];
+        if face.color.is_some() {
+            return;
+        }
+        face.color = Some(face.cmap.as_ref().and_then(|_| {
+            let font = create_font(-self.em_px, &wide(&face.name), false, false);
+            let colr = self.read_table(font, b"COLR");
+            let cpal = self.read_table(font, b"CPAL");
+            unsafe { DeleteObject(font) };
+            ColorFont::parse(&colr?, &cpal?)
+        }));
+    }
+
+    fn layers_in(face: &Face, c: char) -> Option<Vec<Layer>> {
+        let glyph = face.cmap.as_ref()?.glyph(c)?;
+        face.color.as_ref()?.as_ref()?.layers(glyph)
+    }
+
+    /// Which fallback font draws `c` in color (numbered as in [`Fonts::pick`]): one named in
+    /// `fallback_fonts`, or Windows' emoji font. `None` if neither has a color version.
+    pub fn color_face(&self, c: char) -> Option<usize> {
+        if !self.color_emoji {
+            return None;
+        }
+        let mut fb = self.fb.borrow_mut();
+        if let Some(&i) = fb.colored.get(&c) {
+            return (i != 0).then_some(i as usize);
+        }
+        let emoji = fb.faces.iter().position(|f| f.name == EMOJI_FONT);
+        let found = (0..fb.configured).chain(emoji).find(|&i| {
+            self.load_color(&mut fb, i);
+            Self::layers_in(&fb.faces[i], c).is_some()
+        });
+        let found = found.map_or(0, |i| i + 1);
+        fb.colored.insert(c, found as u8);
+        (found != 0).then_some(found)
+    }
+
+    /// The colored layers of `c` in fallback font number `face` (from [`Fonts::color_face`]).
+    pub fn color_layers(&self, face: usize, c: char) -> Option<Vec<Layer>> {
+        Self::layers_in(self.fb.borrow().faces.get(face - 1)?, c)
+    }
+
+    /// Runs `f` with fallback font number `face` at `em_px` pixels, smoothed in grays, which is
+    /// what painting a layer needs.
+    pub fn with_layer_font<R>(&self, face: usize, em_px: i32, f: impl FnOnce(HFONT) -> R) -> R {
+        let name = wide(&self.fb.borrow().faces[face - 1].name);
+        let font = create_font_with(-em_px, &name, false, false, ANTIALIASED_QUALITY);
+        let r = f(font);
+        unsafe { DeleteObject(font) };
+        r
     }
 
     fn load_face(&self, fb: &mut Fallbacks, i: usize) {
@@ -487,6 +564,7 @@ impl Fonts {
         let fb = self.fb.get_mut();
         fb.primary_looked_up = false;
         fb.picked.clear();
+        fb.colored.clear();
         self.generation = self.generation.wrapping_add(1);
     }
 }

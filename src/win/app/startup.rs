@@ -159,6 +159,7 @@ pub fn run() {
 
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let theme = Theme::from_config(&cfg.colors);
+    let profile_themes = Theme::of_profiles(&cfg.profile_colors);
     let mut fonts = Fonts::new(
         &cfg.font.family,
         cfg.font.size,
@@ -167,6 +168,7 @@ pub fn run() {
         (cfg.typography.line_height, cfg.typography.letter_spacing),
     );
     fonts.set_fallbacks(&cfg.font.fallback);
+    fonts.set_color_emoji(cfg.font.color_emoji);
     fonts.set_beam(cfg.cursor.thickness);
     let (cols, rows) = (
         cfg.window.columns.max(2) as usize,
@@ -376,13 +378,15 @@ pub fn run() {
     if opening.layout.is_none() {
         let mut terminal = Terminal::new(&cfg, GridSize { cols, rows });
         let cell = (renderer.fonts.cell_w as u16, renderer.fonts.cell_h as u16);
+        let profile = spec.as_ref().and_then(|s| s.profile.clone());
+        let pane_theme = theme.for_profile(&profile_themes, profile.as_deref());
         if !notes.is_empty() {
-            terminal.feed(notes.as_bytes(), &theme, cell);
+            terminal.feed(notes.as_bytes(), pane_theme, cell);
         }
         let mut place = Place::default();
         place.cwd = spec.as_ref().and_then(|s| s.cwd.clone());
         if let Some(bytes) = &replay {
-            place.reported = reported_folder(terminal.feed(bytes, &theme, cell));
+            place.reported = reported_folder(terminal.feed(bytes, pane_theme, cell));
         }
         session.push_tab(Pane {
             id: first_id,
@@ -390,7 +394,7 @@ pub fn run() {
             pty,
             title: None,
             label,
-            profile: spec.as_ref().and_then(|s| s.profile.clone()),
+            profile,
             started: start,
             place,
         });
@@ -398,6 +402,7 @@ pub fn run() {
     let app = App {
         hwnd,
         theme,
+        profile_themes,
         cfg: cfg.clone(),
         keymap,
         session,

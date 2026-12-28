@@ -4,6 +4,7 @@ pub mod boxdraw;
 pub mod chrome;
 pub mod cli;
 pub mod cmap;
+pub mod color_font;
 pub mod config;
 pub mod cwd;
 pub mod explorer;

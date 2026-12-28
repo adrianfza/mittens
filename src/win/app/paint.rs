@@ -81,7 +81,8 @@ fn build_scene<'a>(
     session: &'a Session,
     layers: &'a Layers,
     lifted: &'a Lifted<'a>,
-    theme: &Theme,
+    theme: &'a Theme,
+    profiles: &'a ProfileThemes,
     g: &Geom,
     look: &Look<'a>,
 ) -> Scene<'a> {
@@ -117,6 +118,7 @@ fn build_scene<'a>(
                 .marks
                 .filter(|(marked, _)| marked == id)
                 .map(|(_, s)| s),
+            theme: theme.for_profile(profiles, p.profile.as_deref()),
         });
     }
     let mut chrome = false;
@@ -133,6 +135,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            theme,
         });
     }
     let mut overlays = Vec::new();
@@ -153,6 +156,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            theme,
         });
     }
     if let Some(n) = &layers.notice {
@@ -167,6 +171,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            theme,
         });
     }
     // The title bar goes over everything. It doesn't count as chrome: it comes
@@ -181,6 +186,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            theme,
         });
     }
     let bg = if several || chrome {
@@ -239,6 +245,7 @@ impl App {
             &self.layers,
             &lifted,
             &self.theme,
+            &self.profile_themes,
             &geom,
             &look,
         );
@@ -270,7 +277,7 @@ impl App {
             if let (Some(quad), Some(view)) = (trail.quad(), view) {
                 let color = match trail.config().color {
                     Some((r, g, b)) => Rgb { r, g, b },
-                    None => self.theme.cursor_color(view.term.colors()),
+                    None => view.theme.cursor_color(view.term.colors()),
                 };
                 scene.trail = Some(TrailShape {
                     rects: trail_fill(&quad, (w, h), cursor.map(|c| c.pixels())),
@@ -288,7 +295,7 @@ impl App {
         unsafe {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(self.hwnd, &mut ps);
-            self.renderer.draw(hdc, w, h, &scene, &self.theme);
+            self.renderer.draw(hdc, w, h, &scene);
             EndPaint(self.hwnd, &ps);
         }
         self.last_paint = Instant::now();

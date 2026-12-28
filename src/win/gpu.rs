@@ -10,6 +10,7 @@ use super::fonts::{Fonts, style_of, wide};
 use super::glyph::{Rasterizer, cells_for, emoji_face};
 use super::render::{PaneView, Scene, fade};
 use crate::padding;
+use crate::scroll;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::RenderableContent;
 use alacritty_terminal::term::cell::Flags;
@@ -157,6 +158,28 @@ fn solid(x: i32, y: i32, w: i32, h: i32, c: Rgb) -> Instance {
         color: rgba(c),
         kind: KIND_SOLID,
     }
+}
+
+/// Cuts what was drawn from instance `first` on to the rows of pixels between `top` and `bottom`.
+fn clip_from(list: &mut Vec<Instance>, first: usize, (top, bottom): (f32, f32)) {
+    let mut kept = first;
+    for i in first..list.len() {
+        let mut instance = list[i];
+        let Some((rect, skipped)) = scroll::clip_rows(instance.rect, top, bottom) else {
+            continue;
+        };
+        // A cut wave would change its shape, so one that does not fit is left out.
+        if instance.kind == KIND_UNDERCURL && rect != instance.rect {
+            continue;
+        }
+        if matches!(instance.kind, KIND_GLYPH | KIND_COLOR_GLYPH) {
+            instance.param[1] += skipped;
+        }
+        instance.rect = rect;
+        list[kept] = instance;
+        kept += 1;
+    }
+    list.truncate(kept);
 }
 
 pub struct Gpu {
@@ -364,6 +387,7 @@ impl Gpu {
         let default_bg = theme.background(colors);
         let (cw, ch) = (fonts.cell_w, fonts.cell_h);
         let (ox, oy) = view.origin;
+        let cut = view.cut;
         let (cols, rows) = (
             term.grid().columns() as i32,
             term.grid().screen_lines() as i32,
@@ -373,13 +397,16 @@ impl Gpu {
             self.under.push(solid(x, y, w, h, default_bg));
         }
         if let Some(bounds) = view.bounds {
-            let edges = padding::edges(view.margin.unwrap_or(term), theme);
+            let edges = padding::edges(view.margin.unwrap_or(term), theme, cut);
             for f in padding::strips(bounds, view.origin, (cw, ch), &edges, default_bg) {
                 self.under
                     .push(solid(f.rect[0], f.rect[1], f.rect[2], f.rect[3], f.color));
             }
         }
         let first_cell = self.under.len();
+        let first = (first_cell, self.glyphs.len(), self.over.len());
+        let pane = (oy as f32, (oy + rows * ch) as f32);
+        let oy = oy - cut;
         let thick = fonts.line_thickness();
         let underline_y = fonts.ascent + 1;
 
@@ -387,7 +414,7 @@ impl Gpu {
         let cursor_col = cursor.point.column.0 as i32;
         let block_cursor = focused && cursor.shape == CursorShape::Block;
 
-        for indexed in display_iter {
+        for indexed in display_iter.chain(scroll::line_below(term, cut)) {
             let cell = indexed.cell;
             let flags = cell.flags;
             if flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
@@ -505,8 +532,8 @@ impl Gpu {
             }
         }
 
-        let screen_lines = term.grid().screen_lines() as i32;
-        if cursor.shape != CursorShape::Hidden && (0..screen_lines).contains(&cursor_row) {
+        let shown = rows + i32::from(cut > 0);
+        if cursor.shape != CursorShape::Hidden && (0..shown).contains(&cursor_row) {
             let cell = &term.grid()[cursor.point];
             let width = if cell.flags.contains(Flags::WIDE_CHAR) {
                 2
@@ -533,6 +560,12 @@ impl Gpu {
                     self.over.push(solid(x + w - t, y, t, ch, color));
                 }
             }
+        }
+
+        if cut > 0 {
+            clip_from(&mut self.under, first.0, pane);
+            clip_from(&mut self.glyphs, first.1, pane);
+            clip_from(&mut self.over, first.2, pane);
         }
     }
 
@@ -617,6 +650,28 @@ mod tests {
     #[test]
     fn instance_layout_matches_shader() {
         assert_eq!(std::mem::size_of::<Instance>(), 32);
+    }
+
+    #[test]
+    fn cut_glyphs_keep_their_place_in_the_atlas() {
+        let glyph = |y: f32, kind| Instance {
+            rect: [0.0, y, 8.0, 16.0],
+            param: [4.0, 32.0],
+            color: 0,
+            kind,
+        };
+        let mut list = vec![
+            glyph(-20.0, KIND_SOLID),
+            glyph(-6.0, KIND_GLYPH),
+            glyph(-6.0, KIND_UNDERCURL),
+            glyph(40.0, KIND_GLYPH),
+        ];
+        clip_from(&mut list, 0, (0.0, 48.0));
+        let cut: Vec<_> = list
+            .iter()
+            .map(|i| (i.rect[1], i.rect[3], i.param[1]))
+            .collect();
+        assert_eq!(cut, [(0.0, 10.0, 38.0), (40.0, 8.0, 32.0)]);
     }
 
     #[test]

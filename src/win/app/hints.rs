@@ -17,6 +17,7 @@ impl App {
             return;
         }
         self.close_search();
+        self.tab_mut().active_pane_mut().terminal.snap();
         let pane = self.active();
         let theme = self
             .theme

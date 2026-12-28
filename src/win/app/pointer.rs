@@ -76,8 +76,8 @@ impl App {
             &pane.terminal.term,
             x - ox,
             y - oy,
-            f.cell_w,
-            f.cell_h,
+            (f.cell_w, f.cell_h),
+            pane.terminal.cut(f.cell_h),
         ))
     }
 
@@ -135,12 +135,15 @@ impl App {
             ascent: f.ascent,
             thick: f.line_thickness(),
         };
-        let spans = select::screen_spans(&pane.terminal.term, link.start, link.end);
+        let cut = pane.terminal.cut(f.cell_h);
+        let spans = select::screen_spans(&pane.terminal.term, link.start, link.end, cut);
+        let bottom = origin.1 + pane.terminal.term.screen_lines() as i32 * f.cell_h;
         let theme = self
             .theme
             .for_profile(&self.profile_themes, pane.profile.as_deref());
-        underline::under_cells(&spans, origin, metrics)
+        underline::under_cells(&spans, (origin.0, origin.1 - cut), metrics)
             .into_iter()
+            .filter(|b| b.y >= origin.1 && b.y + b.h <= bottom)
             .map(|b| Fill {
                 rect: [b.x, b.y, b.w, b.h],
                 color: theme.accent,
@@ -518,24 +521,26 @@ impl App {
     }
 
     pub(super) fn on_wheel(&mut self, delta: i16, x: i32, y: i32) {
-        self.wheel_rest += delta as i32;
-        let lines = self.wheel_rest / 40;
-        self.wheel_rest -= lines * 40;
-        if lines == 0 {
-            return;
-        }
-        self.close_hints();
         let id = self.pane_at(x, y).unwrap_or(self.tab().active);
         let mods = current_mods();
         let mode = match self.tab().pane(id) {
             Some(p) => p.terminal.mode(),
             None => return,
         };
+        let to_program = mode.intersects(TermMode::MOUSE_MODE) && !mods.shift;
+        let by_pixels =
+            !to_program && !mode.contains(TermMode::ALT_SCREEN) && self.cfg.mouse.smooth_scroll;
+        if by_pixels {
+            self.scroll_by_pixels(id, delta);
+            return;
+        }
+        let lines = self.wheel.lines(delta);
+        if lines == 0 {
+            return;
+        }
+        self.close_hints();
 
-        if mode.intersects(TermMode::MOUSE_MODE)
-            && !mods.shift
-            && let Some(hit) = self.hit(id, x, y)
-        {
+        if to_program && let Some(hit) = self.hit(id, x, y) {
             let event = if lines > 0 {
                 mouse::Event::WheelUp
             } else {
@@ -567,6 +572,19 @@ impl App {
             }
         } else {
             pane.terminal.scroll(lines);
+            self.redraw_now();
+        }
+    }
+
+    fn scroll_by_pixels(&mut self, id: PaneId, delta: i16) {
+        let cell_h = self.renderer.fonts.cell_h;
+        let pixels = self.wheel.pixels(delta, cell_h);
+        if pixels == 0 {
+            return;
+        }
+        self.close_hints();
+        if let Some(pane) = self.tab_mut().pane_mut(id) {
+            pane.terminal.scroll_pixels(pixels, cell_h);
             self.redraw_now();
         }
     }

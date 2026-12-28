@@ -46,6 +46,7 @@ use crate::kitty_keys::{self, Code, Enhancements, Event, Kind};
 use crate::layout::{Axis, PaneId, Rect};
 use crate::mouse;
 use crate::padding;
+use crate::scroll::Wheel;
 use crate::search::{self, Search};
 use crate::select;
 use crate::session::{Closed, Focused};
@@ -221,7 +222,7 @@ struct App {
     focused: bool,
     joiner: Utf16Joiner,
     kitty_down: [bool; 512],
-    wheel_rest: i32,
+    wheel: Wheel,
     pointer: Pointer,
     title: TitleBar,
     cli_config: Option<std::path::PathBuf>,

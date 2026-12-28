@@ -141,6 +141,7 @@ See [Appearance](appearance.md) for how the trail behaves.
 |---|---|---|
 | `copy_on_select` | `false` | Copy to the clipboard as soon as the mouse button is let go. |
 | `right_click` | `"paste"` | `"paste"`: a right click copies the selection if there is one, otherwise pastes. `"none"`: does nothing. |
+| `smooth_scroll` | `true` | A touchpad or a fine wheel moves the scrollback by pixels. `false`: by whole lines. See [Scrolling](mouse.md#scrolling). |
 
 See [Mouse and clipboard](mouse.md).
 

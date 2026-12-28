@@ -107,6 +107,10 @@ Things to know when scripting the suite:
 `tests/windows/` has a smoke test to run by hand on Windows. See
 `tests/README.md`.
 
+Two things only a real PC shows about scrolling: that a touchpad really sends
+movements smaller than a notch (Wine and the tests can only send whole ones), and
+that the text follows the fingers without tearing or lag.
+
 ## Line endings
 
 The files in `tests/fixtures/` are raw terminal output, and their lines end in

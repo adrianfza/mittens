@@ -94,6 +94,7 @@ impl App {
         state.search.refresh(&pane.terminal.term, serial);
         state.refreshed = Instant::now();
         if reveal && let Some(line) = state.search.current_match().map(|m| m.start().line) {
+            pane.terminal.snap();
             search::reveal(&mut pane.terminal.term, line);
         }
         self.layers.dirty = true;
@@ -132,6 +133,7 @@ impl App {
         if let Some(place) = place
             && let Some(pane) = find_pane(&mut self.session.tabs, state.pane)
         {
+            pane.terminal.snap();
             search::reveal(&mut pane.terminal.term, place.line);
         }
         self.layers.dirty = true;

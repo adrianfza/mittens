@@ -17,6 +17,21 @@
 With `copy_on_select = true` the selection is copied as soon as you let go of
 the button.
 
+## Scrolling
+
+The wheel and the touchpad scroll back through the pane under the pointer, three
+lines for each notch of a wheel. A touchpad sends many movements smaller than a
+notch, and the text moves with them pixel by pixel, so it can stop between two
+lines; the first and the last row then show in part. Typing, a page scroll, a
+search or a resize puts the view back on whole lines.
+
+A wheel with notches moves three lines at once, without an animation: nothing
+here adds a delay between the wheel and the screen. `smooth_scroll = false` moves
+by whole lines for the touchpad too.
+
+In less, vim and other programs on the alternate screen, and in programs that use
+the mouse, the wheel is sent to the program as before.
+
 ## Pasting
 
 Ctrl+Shift+V, Shift+Insert and the middle button paste. Programs that asked for

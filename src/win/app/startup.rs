@@ -72,7 +72,7 @@ fn import_theme(args: &Args, source: &std::path::Path) -> (bool, String) {
             "mittens: can't tell where the config file goes".into(),
         );
     };
-    match config::import::import_kitty(source, &path) {
+    match config::import::import_theme(source, &path) {
         Ok((name, file)) => (
             true,
             format!(

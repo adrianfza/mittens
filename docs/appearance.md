@@ -79,6 +79,18 @@ theme that is already there, and it never goes online: the file is one you downl
 Selection and link colors in the file are not used. Colors written as names (`red`) are
 refused with the line number; use `#rrggbb`.
 
+**An Alacritty theme** can be imported the same way from a TOML file.
+
+```text
+mittens --import-theme Downloads\Nord.toml
+```
+
+The importer reads `colors.primary` foreground and background, `colors.cursor.cursor`,
+and the eight named colors in each of `colors.normal` and `colors.bright`.
+Use `#rrggbb` or `0xrrggbb` strings. `CellForeground` and `CellBackground` leave
+the cursor color unset. Other settings are ignored. Invalid colors are reported
+with their key name.
+
 A file of yours with the name of a bundled theme wins over it. `theme` can also
 be a path (relative paths start in the config folder). Themes are read when the
 config is, so saving the file or the theme applies it to the open window.

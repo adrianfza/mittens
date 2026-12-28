@@ -7,10 +7,9 @@ pub use self::device::Device;
 use self::device::*;
 
 use super::fonts::{Fonts, style_of, wide};
-use super::glyph::{Rasterizer, cells_for};
+use super::glyph::{Rasterizer, cells_for, emoji_face};
 use super::render::{PaneView, Scene, fade};
 use crate::padding;
-use crate::theme::Theme;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::RenderableContent;
 use alacritty_terminal::term::cell::Flags;
@@ -44,7 +43,7 @@ struct Inst {
     float4 rect : RECT;    // x, y, width, height in pixels
     float2 param : PARAM;  // glyph: atlas position; lines: pattern sizes
     uint color : COLOR;    // 0xAABBGGRR
-    uint kind : KIND;      // 0 solid, 1 glyph, 2 undercurl, 3 dotted/dashed
+    uint kind : KIND;      // 0 solid, 1 glyph, 2 undercurl, 3 dotted/dashed, 4 color glyph
 };
 
 Texture2D<float4> atlas : register(t0);
@@ -79,6 +78,14 @@ struct P {
 };
 
 P ps_main(V v) {
+    if (v.kind == 4) {
+        // A color glyph, already multiplied by its alpha; v.color.a dims it.
+        float4 texel = atlas.Load(int3(int2(v.uv), 0)) * v.color.a;
+        P c;
+        c.color = float4(texel.rgb, 1.0);
+        c.cover = float4(texel.aaa, 1.0);
+        return c;
+    }
     float3 cover = v.color.aaa;
     if (v.kind == 1) {
         cover *= atlas.Load(int3(int2(v.uv), 0)).rgb;
@@ -105,6 +112,7 @@ const KIND_SOLID: u32 = 0;
 const KIND_GLYPH: u32 = 1;
 const KIND_UNDERCURL: u32 = 2;
 const KIND_DASHED: u32 = 3;
+const KIND_COLOR_GLYPH: u32 = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,6 +143,11 @@ fn input_layout() -> [D3D11_INPUT_ELEMENT_DESC; 4] {
 
 fn rgba(c: Rgb) -> u32 {
     c.r as u32 | (c.g as u32) << 8 | (c.b as u32) << 16 | 0xff << 24
+}
+
+/// The color of a color glyph's instance: only its alpha counts, fading it like dimmed text.
+fn dimmed(dim: f32) -> u32 {
+    (((1.0 - dim.clamp(0.0, 1.0)) * 255.0).round() as u32) << 24 | 0x00ff_ffff
 }
 
 fn solid(x: i32, y: i32, w: i32, h: i32, c: Rgb) -> Instance {
@@ -295,12 +308,12 @@ impl Gpu {
         Ok(())
     }
 
-    fn build(&mut self, fonts: &Fonts, scene: &Scene, theme: &Theme) {
+    fn build(&mut self, fonts: &Fonts, scene: &Scene) {
         self.under.clear();
         self.glyphs.clear();
         self.over.clear();
         for view in &scene.panes {
-            self.build_pane(fonts, view, theme, scene.bg);
+            self.build_pane(fonts, view, scene.bg);
         }
         if let Some(trail) = &scene.trail {
             for &[x, y, w, h] in &trail.rects {
@@ -322,7 +335,7 @@ impl Gpu {
             self.glyphs.clear();
             self.over.clear();
             for view in &scene.overlays {
-                self.build_pane(fonts, view, theme, scene.bg);
+                self.build_pane(fonts, view, scene.bg);
             }
             self.all.extend_from_slice(&self.under);
             self.all.extend_from_slice(&self.glyphs);
@@ -336,7 +349,8 @@ impl Gpu {
         );
     }
 
-    fn build_pane(&mut self, fonts: &Fonts, view: &PaneView, theme: &Theme, window_bg: Rgb) {
+    fn build_pane(&mut self, fonts: &Fonts, view: &PaneView, window_bg: Rgb) {
+        let theme = view.theme;
         let term = view.term;
         let focused = view.focused;
         let RenderableContent {
@@ -395,7 +409,7 @@ impl Gpu {
                 flags
             };
             let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, shown, colors);
-            let (fg, bg) = view.marked(theme, indexed.point, fg, bg);
+            let (fg, bg) = view.marked(indexed.point, fg, bg);
             let fg = fade(fg, bg, view.dim);
 
             if bg != default_bg {
@@ -417,21 +431,34 @@ impl Gpu {
             let extra = cell.zerowidth().unwrap_or(&[]);
             if (cell.c != ' ' && cell.c != '\0') || !extra.is_empty() {
                 let c = if cell.c == '\0' { ' ' } else { cell.c };
-                let cells = cells_for(term, indexed.point, c, width);
-                let g = self
-                    .atlas
-                    .glyph(&self.dev.ctx, fonts, c, extra, style_of(flags), cells);
+                let emoji = emoji_face(fonts, c, width, extra);
+                let cells = cells_for(term, indexed.point, c, width, emoji.is_some());
+                let colored = emoji.map(|face| {
+                    let ctx = &self.dev.ctx;
+                    self.atlas.color_glyph(ctx, fonts, face, c, cells)
+                });
+                let (g, kind) = match colored {
+                    Some(g) if g.w > 0 => (g, KIND_COLOR_GLYPH),
+                    _ => {
+                        let ctx = &self.dev.ctx;
+                        let style = style_of(flags);
+                        let g = self.atlas.glyph(ctx, fonts, c, extra, style, cells);
+                        (g, KIND_GLYPH)
+                    }
+                };
                 if g.w > 0 {
-                    let color = if block_cursor && row == cursor_row && col == cursor_col {
-                        default_bg
+                    let color = if kind == KIND_COLOR_GLYPH {
+                        dimmed(view.dim)
+                    } else if block_cursor && row == cursor_row && col == cursor_col {
+                        rgba(default_bg)
                     } else {
-                        fg
+                        rgba(fg)
                     };
                     self.glyphs.push(Instance {
                         rect: [(x + g.x as i32) as f32, y as f32, g.w as f32, ch as f32],
                         param: [g.u as f32, g.v as f32],
-                        color: rgba(color),
-                        kind: KIND_GLYPH,
+                        color,
+                        kind,
                     });
                 }
             }
@@ -510,14 +537,7 @@ impl Gpu {
     }
 
     /// Draw a frame.
-    pub fn draw(
-        &mut self,
-        fonts: &Fonts,
-        w: i32,
-        h: i32,
-        scene: &Scene,
-        theme: &Theme,
-    ) -> Result<(), String> {
+    pub fn draw(&mut self, fonts: &Fonts, w: i32, h: i32, scene: &Scene) -> Result<(), String> {
         if w <= 0 || h <= 0 {
             return Ok(());
         }
@@ -526,10 +546,10 @@ impl Gpu {
             self.atlas.set_fonts(fonts)?;
         }
         let bg = scene.bg;
-        self.build(fonts, scene, theme);
+        self.build(fonts, scene);
         if self.atlas.full {
             self.atlas.clear();
-            self.build(fonts, scene, theme);
+            self.build(fonts, scene);
         }
         self.upload()?;
 

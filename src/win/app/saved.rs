@@ -44,7 +44,9 @@ impl App {
                 if let Some(note) = note {
                     let text =
                         format!("\x1b[33mmittens: {}\x1b[0m\r\n", note.replace('\n', "\r\n"));
-                    made.terminal.feed(text.as_bytes(), &self.theme, cell);
+                    let profile = made.profile.as_deref();
+                    let theme = self.theme.for_profile(&self.profile_themes, profile);
+                    made.terminal.feed(text.as_bytes(), theme, cell);
                 }
                 panes.push(made);
             }

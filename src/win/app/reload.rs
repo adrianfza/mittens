@@ -99,6 +99,7 @@ impl App {
 
         if ch.colors {
             self.theme = Theme::from_config(&self.cfg.colors);
+            self.profile_themes = Theme::of_profiles(&self.cfg.profile_colors);
         }
 
         let mut regrid = false;
@@ -112,6 +113,7 @@ impl App {
                 (c.typography.line_height, c.typography.letter_spacing),
             );
             fonts.set_fallbacks(&c.font.fallback);
+            fonts.set_color_emoji(c.font.color_emoji);
             self.base_font_size = c.font.size;
             regrid = true;
         }

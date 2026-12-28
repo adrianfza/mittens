@@ -4,6 +4,10 @@ use crate::config::{ColorSettings, Hex};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
+use std::collections::{BTreeMap, HashMap};
+
+/// The themes of the profiles that have their own, by profile name.
+pub type ProfileThemes = HashMap<String, Theme>;
 
 #[derive(Clone)]
 pub struct Theme {
@@ -34,6 +38,19 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 impl Theme {
+    /// The themes of the profiles that have their own colors.
+    pub fn of_profiles(colors: &BTreeMap<String, ColorSettings>) -> ProfileThemes {
+        colors
+            .iter()
+            .map(|(name, c)| (name.clone(), Theme::from_config(c)))
+            .collect()
+    }
+
+    /// The theme of a pane started from `profile`: that profile's own, or else this one.
+    pub fn for_profile<'a>(&'a self, own: &'a ProfileThemes, profile: Option<&str>) -> &'a Theme {
+        profile.and_then(|p| own.get(p)).unwrap_or(self)
+    }
+
     pub fn from_config(c: &ColorSettings) -> Self {
         let mut palette = [Rgb { r: 0, g: 0, b: 0 }; 256];
         for (slot, hex) in palette.iter_mut().zip(c.palette.iter()) {
@@ -141,6 +158,19 @@ mod tests {
 
     fn theme() -> Theme {
         Theme::from_config(&ColorSettings::default())
+    }
+
+    #[test]
+    fn a_profile_with_a_theme_uses_it_and_the_others_do_not() {
+        let cfg = crate::config::parse(
+            "[[profiles]]\nname = \"a\"\nshell = \"cmd\"\ntheme = \"dracula\"",
+        )
+        .unwrap();
+        let base = Theme::from_config(&cfg.colors);
+        let own = Theme::of_profiles(&cfg.profile_colors);
+        assert_ne!(base.for_profile(&own, Some("a")).bg, base.bg);
+        assert_eq!(base.for_profile(&own, Some("b")).bg, base.bg);
+        assert_eq!(base.for_profile(&own, None).bg, base.bg);
     }
 
     #[test]

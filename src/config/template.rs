@@ -40,8 +40,7 @@ git_branch = true
 
 # bash, Git Bash and zsh: show the branch in the prompt, with icons in front of
 # its name. The icons come from the icon font
-# mittens carries; an emoji works too ("\U0001F419 \U0001F33F"), though it is not
-# drawn in color yet. "" shows just the name. false leaves your prompt alone.
+# mittens carries; an emoji works too ("\U0001F419 \U0001F33F"). "" shows just the name. false leaves your prompt alone.
 git_prompt = true
 git_prompt_icons = "\uf113 \ue725"
 
@@ -53,6 +52,8 @@ font_family = "Cascadia Mono"
 # also looks in Segoe UI Symbol, Segoe UI Emoji and the CJK fonts of Windows.
 # fallback_fonts = ["Cascadia Code NF"]
 font_size = 12.0        # points
+# Draw emoji in color. false draws them in the color of the text.
+color_emoji = true
 
 # ---- Typography --------------------------------------------------------------
 
@@ -196,6 +197,7 @@ renderer = "auto"
 # env   = { EDITOR = "nvim" }     # extra environment variables
 # title = "Work"                  # shown instead of the shell's name
 # shell_args = ["-NoLogo"]        # unset: the arguments that suit the shell
+# theme = "dracula"               # colors of this profile's panes only
 #
 # [[profiles]]
 # name  = "zsh"

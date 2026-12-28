@@ -576,6 +576,14 @@ When the main font lacks a character (a file icon, an emoji, a Chinese
 character), [`Fonts::pick`] says which other font has it. It reads each
 candidate's character map, so nothing is drawn just to find out.
 
+An emoji is drawn in color when [`color_font::wants_color`] says the cell asks
+for it and [`Fonts::color_face`] finds a font with color layers for it (the
+`fallback_fonts`, then Segoe UI Emoji). `src/color_font.rs` reads the `COLR` and
+`CPAL` tables; the rasterizer draws each layer's glyph in gray and paints it in
+the layer's color into a picture with premultiplied alpha, which the GPU renderer
+keeps in the same atlas as the text and the GDI renderer blends itself. Nothing is
+read until an emoji is on screen, so startup is not affected.
+
 ## `src/win/gdi.rs`
 
 Fallback renderer: draws the grid with GDI into an off-screen bitmap, then

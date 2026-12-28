@@ -7,10 +7,10 @@ impl App {
         let cell = self.cell_px();
         let tab = &mut self.session.tabs[self.session.current];
         let id = tab.active;
-        let actions = tab
-            .active_pane_mut()
-            .terminal
-            .feed(text.as_bytes(), &self.theme, cell);
+        let pane = tab.active_pane_mut();
+        let profile = pane.profile.as_deref();
+        let theme = self.theme.for_profile(&self.profile_themes, profile);
+        let actions = pane.terminal.feed(text.as_bytes(), theme, cell);
         self.handle_actions(actions.into_iter().map(|a| (id, a)).collect());
     }
 
@@ -26,7 +26,9 @@ impl App {
             };
             parsed += chunk.len();
             if let Some(p) = find_pane(&mut self.session.tabs, id) {
-                let out = p.terminal.feed(&chunk, &self.theme, cell);
+                let profile = p.profile.as_deref();
+                let theme = self.theme.for_profile(&self.profile_themes, profile);
+                let out = p.terminal.feed(&chunk, theme, cell);
                 actions.extend(out.into_iter().map(|a| (id, a)));
             }
         }
@@ -92,7 +94,9 @@ impl App {
             let msg = format!("\r\n\x1b[31m[shell exited with code {code}]\x1b[0m");
             let cell = self.cell_px();
             if let Some(p) = find_pane(&mut self.session.tabs, id) {
-                p.terminal.feed(msg.as_bytes(), &self.theme, cell);
+                let profile = p.profile.as_deref();
+                let theme = self.theme.for_profile(&self.profile_themes, profile);
+                p.terminal.feed(msg.as_bytes(), theme, cell);
                 p.pty = None;
             }
             self.invalidate();

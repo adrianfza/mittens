@@ -13,9 +13,10 @@ work without installing anything:
 - **Other symbols.** Characters the font doesn't have (checkmarks, emoji,
   Chinese, Japanese, Korean) come from Segoe UI Symbol, Segoe UI Emoji and the
   CJK fonts of Windows, found by reading each font's character map. Put your own
-  font first with `fallback_fonts = ["Cascadia Code NF"]`. Emoji are drawn in one
-  color for now (color emoji come with DirectWrite, see the [roadmap](roadmap.md)).
-  What is drawn as one piece and what is not: [Accents, flags and emoji](unicode.md).
+  font first with `fallback_fonts = ["Cascadia Code NF"]`.
+- **Color emoji.** Emoji are drawn in color from Windows' own emoji font; see
+  [Accents, flags and emoji](unicode.md). `color_emoji = false` draws them in the
+  color of the text.
 - **Lines and blocks.** Box drawing, blocks, braille, sextants and the powerline
   arrows and half circles are drawn by mittens to fill the cell exactly, so
   borders, tree guides and statusline arrows meet pixel for pixel.

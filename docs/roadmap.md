@@ -3,7 +3,8 @@
 - [x] **M0**: window + ConPTY + shell, VT emulation, colors, scrollback, paste, zoom
 - [x] **M1**: Direct3D 11 renderer (GPU glyph atlas, one draw call per frame, undercurl)
 - [x] **M1.5a**: font fallback (Nerd Font icons built in, symbols, CJK), pixel-exact box drawing and powerline
-- [ ] **M1.5b**: DirectWrite color emoji
+- [x] **M1.5b** (not yet tried on Windows): color emoji
+- [ ] **M1.5c**: DirectWrite text shaping (flags, joined emoji, ligatures)
 - [x] **M2a**: cursor trail (kitty's smear)
 - [x] **M2b** (mostly): mouse selection and copy, mouse reporting for nvim, focus events, OSC 52, links, right-click menu. *Not yet: smooth scrolling.*
 - [x] **M3**: splits and tabs (kitty-style `splits` layout), shortcuts you can change
@@ -18,7 +19,7 @@
 
 - [x] **M4f** (not yet tried on Windows): `--session` (a file of commands to open your usual layout), `--import-theme` (a kitty theme as a mittens theme), regular expressions in search (Alt+R) and the `!` on a tab that rang the bell
 - [x] **M4g** (not yet tried on Windows): save the tabs, splits and folders (Ctrl+Shift+S) and open them again at start
-- [ ] **M7**: the rest of the things a good terminal has: hints, IME placement, drop-down, notifications, transparency, color emoji, graphics. What is done and what is not, row by row: [What mittens has](features.md).
+- [ ] **M7**: the rest of the things a good terminal has: hints, IME placement, drop-down, notifications, transparency, graphics. What is done and what is not, row by row: [What mittens has](features.md).
 
 Releases are built by a tag: see [Releasing](releasing.md).
 

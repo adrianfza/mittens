@@ -29,12 +29,13 @@ pub struct PaneView<'a> {
     pub marks: Option<&'a Search>,
     /// The cells whose colors spill into the margin, when they are not the ones drawn.
     pub margin: Option<&'a Term<Listener>>,
+    pub theme: &'a Theme,
 }
 
 impl PaneView<'_> {
-    pub fn marked(&self, theme: &Theme, point: Point, fg: Rgb, bg: Rgb) -> (Rgb, Rgb) {
+    pub fn marked(&self, point: Point, fg: Rgb, bg: Rgb) -> (Rgb, Rgb) {
         match self.marks.and_then(|s| s.mark_at(point)) {
-            Some(mark) => search::mark_colors(theme, mark, fg, bg),
+            Some(mark) => search::mark_colors(self.theme, mark, fg, bg),
             None => (fg, bg),
         }
     }
@@ -111,13 +112,13 @@ impl Renderer {
     }
 
     /// Draw a frame.
-    pub fn draw(&mut self, hdc: HDC, w: i32, h: i32, scene: &Scene, theme: &Theme) {
+    pub fn draw(&mut self, hdc: HDC, w: i32, h: i32, scene: &Scene) {
         let failed = match &mut self.backend {
             Backend::Gdi(gdi) => {
-                gdi.draw(&self.fonts, hdc, w, h, scene, theme);
+                gdi.draw(&self.fonts, hdc, w, h, scene);
                 return;
             }
-            Backend::Gpu(gpu) => gpu.draw(&self.fonts, w, h, scene, theme).is_err(),
+            Backend::Gpu(gpu) => gpu.draw(&self.fonts, w, h, scene).is_err(),
         };
         if !failed {
             self.gpu_failures = 0;
@@ -135,9 +136,9 @@ impl Renderer {
         }
         match &mut self.backend {
             Backend::Gpu(gpu) => {
-                let _ = gpu.draw(&self.fonts, w, h, scene, theme);
+                let _ = gpu.draw(&self.fonts, w, h, scene);
             }
-            Backend::Gdi(gdi) => gdi.draw(&self.fonts, hdc, w, h, scene, theme),
+            Backend::Gdi(gdi) => gdi.draw(&self.fonts, hdc, w, h, scene),
         }
     }
 }

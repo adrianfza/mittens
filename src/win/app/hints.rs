@@ -17,10 +17,14 @@ impl App {
             return;
         }
         self.close_search();
-        let Some(hints) = Hints::scan(&self.active().terminal.term, &self.theme) else {
+        let pane = self.active();
+        let theme = self
+            .theme
+            .for_profile(&self.profile_themes, pane.profile.as_deref());
+        let Some(hints) = Hints::scan(&pane.terminal.term, theme) else {
             return self.ring_bell();
         };
-        let view = hints.view(&self.cfg, &self.theme, self.cell_px());
+        let view = hints.view(&self.cfg, theme, self.cell_px());
         self.hints = Some(HintState {
             pane: self.tab().active,
             hints,
@@ -101,8 +105,13 @@ impl App {
 
     fn redraw_hints(&mut self) {
         let cell_px = self.cell_px();
+        let hinted = self.hints.as_ref().and_then(|s| self.tab().pane(s.pane));
+        let profile = hinted.and_then(|p| p.profile.clone());
+        let theme = self
+            .theme
+            .for_profile(&self.profile_themes, profile.as_deref());
         if let Some(state) = self.hints.as_mut() {
-            state.view = state.hints.view(&self.cfg, &self.theme, cell_px);
+            state.view = state.hints.view(&self.cfg, theme, cell_px);
         }
         self.redraw_now();
     }

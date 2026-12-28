@@ -2,8 +2,9 @@
 //! window in one go (no flicker).
 
 use super::fonts::{Fonts, style_of};
-use super::glyph::{Rasterizer, cells_for};
+use super::glyph::{Rasterizer, cells_for, emoji_face};
 use super::render::{PaneView, Scene, fade};
+use crate::color_font;
 use crate::padding;
 use crate::theme::Theme;
 use crate::underline::{self, Metrics, Style};
@@ -49,12 +50,15 @@ struct Special {
     style: usize,
     cells: i32,
     fg: Rgb,
+    emoji: Option<usize>,
+    dim: f32,
 }
 
 struct Cached {
     x: i32,
     w: i32,
     px: Vec<u32>,
+    color: bool,
 }
 
 pub struct Gdi {
@@ -68,7 +72,7 @@ pub struct Gdi {
     dx: Vec<i32>,
     raster: Option<Rasterizer>,
     generation: u32,
-    cache: HashMap<(char, u8, u8), Option<Cached>>,
+    cache: HashMap<(char, u8, u8, bool), Option<Cached>>,
     pending: Vec<Special>,
     origin: (i32, i32),
 }
@@ -214,15 +218,7 @@ impl Gdi {
     }
 
     /// Render the scene and copy it to `window_dc`.
-    pub fn draw(
-        &mut self,
-        fonts: &Fonts,
-        window_dc: HDC,
-        w: i32,
-        h: i32,
-        scene: &Scene,
-        theme: &Theme,
-    ) {
+    pub fn draw(&mut self, fonts: &Fonts, window_dc: HDC, w: i32, h: i32, scene: &Scene) {
         self.ensure_buffer(window_dc, w, h);
         let all = RECT {
             left: 0,
@@ -232,13 +228,13 @@ impl Gdi {
         };
         self.fill(&all, scene.bg);
         for view in &scene.panes {
-            self.draw_pane(fonts, view, theme, scene, (w, h));
+            self.draw_pane(fonts, view, scene, (w, h));
         }
         for f in scene.fills {
             self.fill(&rect_of(f.rect), f.color);
         }
         for view in &scene.overlays {
-            self.draw_pane(fonts, view, theme, scene, (w, h));
+            self.draw_pane(fonts, view, scene, (w, h));
         }
         for f in scene.top {
             self.fill(&rect_of(f.rect), f.color);
@@ -249,15 +245,9 @@ impl Gdi {
         }
     }
 
-    fn draw_pane(
-        &mut self,
-        fonts: &Fonts,
-        view: &PaneView,
-        theme: &Theme,
-        scene: &Scene,
-        (w, h): (i32, i32),
-    ) {
+    fn draw_pane(&mut self, fonts: &Fonts, view: &PaneView, scene: &Scene, (w, h): (i32, i32)) {
         let window_bg = scene.bg;
+        let theme = view.theme;
         let term = view.term;
         let focused = view.focused;
         self.origin = view.origin;
@@ -337,7 +327,7 @@ impl Gdi {
                 flags
             };
             let (fg, bg) = theme.cell_colors(cell.fg, cell.bg, shown, colors);
-            let (fg, bg) = view.marked(theme, indexed.point, fg, bg);
+            let (fg, bg) = view.marked(indexed.point, fg, bg);
             let fg = fade(fg, bg, view.dim);
             let font = style_of(flags);
             let underline = Style::of(flags).map(|style| {
@@ -348,15 +338,20 @@ impl Gdi {
                 (style, color)
             });
             let strike = flags.contains(Flags::STRIKEOUT);
-            let special = cell.c > ' ' && cell.zerowidth().is_none() && fonts.is_special(cell.c);
+            let extra = cell.zerowidth().unwrap_or(&[]);
+            let emoji = emoji_face(fonts, cell.c, width, extra);
+            let special =
+                emoji.is_some() || (cell.c > ' ' && extra.is_empty() && fonts.is_special(cell.c));
             if special {
                 self.pending.push(Special {
                     x: view.origin.0 + col * fonts.cell_w,
                     y: view.origin.1 + row * fonts.cell_h,
                     c: cell.c,
                     style: font,
-                    cells: cells_for(term, indexed.point, cell.c, width),
+                    cells: cells_for(term, indexed.point, cell.c, width, emoji.is_some()),
                     fg,
+                    emoji,
+                    dim: view.dim,
                 });
             }
             let blank = cell.c == ' ' || cell.c == '\0' || special;
@@ -399,7 +394,7 @@ impl Gdi {
                 },
                 width * fonts.cell_w,
             );
-            if let Some(extra) = cell.zerowidth() {
+            if !special {
                 for &c in extra {
                     self.push_char(c, 0);
                 }
@@ -418,7 +413,7 @@ impl Gdi {
             cursor.point,
             display_offset,
             theme,
-            focused,
+            (focused, view.dim),
         );
     }
 
@@ -438,19 +433,37 @@ impl Gdi {
         unsafe { GdiFlush() };
         let pending = std::mem::take(&mut self.pending);
         for sp in &pending {
-            let key = (sp.c, sp.style as u8, sp.cells as u8);
+            let key = (sp.c, sp.style as u8, sp.cells as u8, sp.emoji.is_some());
             if !self.cache.contains_key(&key) {
                 let rendered = self.raster.as_mut().and_then(|r| {
+                    let colored = sp.emoji.and_then(|face| {
+                        let layers = fonts.color_layers(face, sp.c)?;
+                        r.render_color(fonts, face, &layers, sp.cells)
+                    });
+                    if let Some(ink) = colored {
+                        return Some(Cached {
+                            x: ink.x,
+                            w: ink.width,
+                            px: ink.pixels,
+                            color: true,
+                        });
+                    }
                     let ink = r.render(fonts, sp.c, &[], sp.style, sp.cells)?;
                     Some(Cached {
                         x: ink.x,
                         w: ink.width,
                         px: r.copy_out(&ink),
+                        color: false,
                     })
                 });
                 self.cache.insert(key, rendered);
             }
             if let Some(Some(g)) = self.cache.get(&key) {
+                let paint = if g.color {
+                    Paint::Picture(((1.0 - sp.dim.clamp(0.0, 1.0)) * 255.0).round() as u32)
+                } else {
+                    Paint::Text(sp.fg)
+                };
                 blend(
                     self.bits,
                     self.buf_w,
@@ -458,7 +471,7 @@ impl Gdi {
                     (sp.x + g.x, sp.y),
                     (g.w, fonts.cell_h),
                     &g.px,
-                    sp.fg,
+                    paint,
                 );
             }
         }
@@ -475,7 +488,7 @@ impl Gdi {
         point: alacritty_terminal::index::Point,
         display_offset: usize,
         theme: &Theme,
-        focused: bool,
+        (focused, dim): (bool, f32),
     ) {
         if shape == CursorShape::Hidden {
             return;
@@ -502,14 +515,19 @@ impl Gdi {
         match shape {
             CursorShape::Block => {
                 self.fill(&rect, color);
-                if cell.c > ' ' && cell.zerowidth().is_none() && fonts.is_special(cell.c) {
+                let extra = cell.zerowidth().unwrap_or(&[]);
+                let emoji = emoji_face(fonts, cell.c, width, extra);
+                if emoji.is_some() || (cell.c > ' ' && extra.is_empty() && fonts.is_special(cell.c))
+                {
                     self.pending.push(Special {
                         x: rect.left,
                         y: rect.top,
                         c: cell.c,
                         style: style_of(cell.flags),
-                        cells: cells_for(term, point, cell.c, width),
+                        cells: cells_for(term, point, cell.c, width, emoji.is_some()),
                         fg: theme.background(term.colors()),
+                        emoji,
+                        dim,
                     });
                     self.draw_specials(fonts, self.buf_w, self.buf_h);
                 } else if cell.c != ' ' && cell.c != '\0' {
@@ -567,16 +585,24 @@ impl Gdi {
     }
 }
 
+/// How [`blend`] reads a glyph's pixels.
+#[derive(Clone, Copy)]
+enum Paint {
+    /// Coverage per color channel, painted in this color.
+    Text(Rgb),
+    /// A color picture, shown at this opacity (0 to 255).
+    Picture(u32),
+}
+
 fn blend(
     bits: *mut u32,
     stride: i32,
     clip: (i32, i32),
     at: (i32, i32),
     size: (i32, i32),
-    coverage: &[u32],
-    fg: Rgb,
+    pixels: &[u32],
+    paint: Paint,
 ) {
-    let (fr, fgr, fb) = (fg.r as u32, fg.g as u32, fg.b as u32);
     let mix = |d: u32, f: u32, c: u32| (d * (255 - c) + f * c + 127) / 255;
     for row in 0..size.1 {
         let y = at.1 + row;
@@ -585,16 +611,21 @@ fn blend(
         }
         for col in 0..size.0 {
             let x = at.0 + col;
-            let cov = coverage[(row * size.0 + col) as usize];
+            let cov = pixels[(row * size.0 + col) as usize];
             if x < 0 || x >= clip.0 || cov == 0 {
                 continue;
             }
             // SAFETY: (x, y) is inside the visible area, which the buffer covers.
             let dst = unsafe { &mut *bits.add((y * stride + x) as usize) };
             let d = *dst;
-            *dst = mix((d >> 16) & 255, fr, (cov >> 16) & 255) << 16
-                | mix((d >> 8) & 255, fgr, (cov >> 8) & 255) << 8
-                | mix(d & 255, fb, cov & 255);
+            *dst = match paint {
+                Paint::Picture(opacity) => color_font::over(d, cov, opacity),
+                Paint::Text(fg) => {
+                    mix((d >> 16) & 255, fg.r as u32, (cov >> 16) & 255) << 16
+                        | mix((d >> 8) & 255, fg.g as u32, (cov >> 8) & 255) << 8
+                        | mix(d & 255, fg.b as u32, cov & 255)
+                }
+            };
         }
     }
 }

@@ -11,6 +11,8 @@
 # differences between Wine and real Windows.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 prepare
+mkdir -p "$WINEPREFIX/drive_c/windows/Fonts"
+cp "$FIXTURES/color-emoji.ttf" "$WINEPREFIX/drive_c/windows/Fonts/"
 warm_up
 FILTER=${1:-}
 FAILED=
@@ -78,6 +80,33 @@ for renderer in gdi gpu; do
     shot_top "$name"; mittens_stop; check "$name"
   fi
   name=$(n git-prompt); [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer git_prompt.ans; finish "$name"; }
+
+  # Color emoji: the face's yellow must be on screen, and gone with color_emoji = false.
+  name=$(n color-emoji)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    CONFIG=$ROOT/tests/wine/emoji.toml scenario "$name" $renderer color_emoji.ans
+    shot_band "$name" 0 130; mittens_stop; check "$name"
+    CONFIG=$ROOT/tests/wine/emoji-off.toml scenario "$name-off" $renderer color_emoji.ans
+    shot_band "$name-off" 0 130; mittens_stop
+    on=$(color_pixels "$name" ffcc00); off=$(color_pixels "$name-off" ffcc00)
+    if [ "$on" -ge 200 ] && [ "$off" -eq 0 ]; then echo "ok       $name draws the colors"
+    else echo "FAILED   $name: $on yellow pixels with color, $off without"; FAILED=1; fi
+  fi
+
+  # A profile with its own theme: its tab is light, the first tab stays dark.
+  name=$(n profile-theme)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    CONFIG=$ROOT/tests/wine/profile-theme.toml scenario "$name" $renderer colors.ans --commands new_tab_profile_1
+    if [ -n "$WID" ]; then
+      shot "$name"
+      key ctrl+shift+Tab; shot "$name-first"
+      mittens_stop
+      check "$name"
+      light=$(color_pixels "$name" eff1f5); left=$(color_pixels "$name-first" eff1f5)
+      if [ "$light" -ge 100000 ] && [ "$left" -lt 20000 ]; then echo "ok       $name colors only its own tab"
+      else echo "FAILED   $name: $light light pixels in its tab, $left in the first tab"; FAILED=1; fi
+    fi
+  fi
 
   name=$(n splits)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then

@@ -1,0 +1,8 @@
+# The profile-theme screenshot test: one profile with a light theme.
+cursor_trail = 0
+title_bar = "native"
+
+[[profiles]]
+name = "paper"
+shell = "cmd"
+theme = "catppuccin-latte"

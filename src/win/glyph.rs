@@ -3,6 +3,7 @@
 
 use super::fonts::Fonts;
 use crate::boxdraw;
+use crate::color_font::{self, Layer};
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Point};
@@ -11,9 +12,25 @@ use alacritty_terminal::term::cell::Flags;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Graphics::Gdi as gdi;
 
-/// How many cells the character at `point` is drawn in.
-pub fn cells_for<T: EventListener>(term: &Term<T>, point: Point, c: char, width: i32) -> i32 {
-    if width != 1 || !boxdraw::is_icon(c) {
+/// The color font for what a cell holds, if it is to be drawn as a color emoji.
+pub fn emoji_face(fonts: &Fonts, c: char, width: i32, extra: &[char]) -> Option<usize> {
+    if color_font::wants_color(c, width == 2, extra) {
+        fonts.color_face(c)
+    } else {
+        None
+    }
+}
+
+/// How many cells the character at `point` is drawn in. Icons and color emoji one cell wide
+/// borrow a blank cell that follows them.
+pub fn cells_for<T: EventListener>(
+    term: &Term<T>,
+    point: Point,
+    c: char,
+    width: i32,
+    emoji: bool,
+) -> i32 {
+    if width != 1 || !(emoji || boxdraw::is_icon(c)) {
         return width;
     }
     let next = point.column.0 + 1;
@@ -39,6 +56,14 @@ pub struct Ink {
     pub x: i32,
     /// The bitmap row that is the top of the cell.
     pub top: i32,
+}
+
+/// A color glyph: `width` x cell height pixels, `0xAARRGGBB` with the colors multiplied by alpha.
+pub struct ColorInk {
+    /// Where the first column goes, relative to the cell's left edge.
+    pub x: i32,
+    pub width: i32,
+    pub pixels: Vec<u32>,
 }
 
 pub struct Rasterizer {
@@ -337,6 +362,63 @@ impl Rasterizer {
             width: r - l,
             x,
             top,
+        })
+    }
+}
+
+impl Rasterizer {
+    /// Paints the layers of a color glyph from fallback font number `face`, sized to fit `cells`
+    /// cells and centered in them.
+    pub fn render_color(
+        &mut self,
+        fonts: &Fonts,
+        face: usize,
+        layers: &[Layer],
+        cells: i32,
+    ) -> Option<ColorInk> {
+        let (target_w, target_h) = (cells * self.cell_w, self.cell_h);
+        let (w, size) = (self.w as usize, (self.w * self.h) as usize);
+        let baseline = self.pad_y + fonts.ascent;
+        let mut canvas = vec![0u32; size];
+        let mut em = fonts.em_px;
+        let mut found;
+        let mut tries = 0;
+        loop {
+            canvas.fill(0);
+            fonts.with_layer_font(face, em, |f| {
+                for layer in layers {
+                    self.clear();
+                    self.draw_text(&[layer.glyph], None, f, baseline, gdi::ETO_GLYPH_INDEX);
+                    // SAFETY: the DIB section is w*h pixels and lives as long as self.
+                    let coverage = unsafe { std::slice::from_raw_parts(self.bits, size) };
+                    color_font::paint(&mut canvas, coverage, layer.color);
+                }
+            });
+            found = color_font::bounds(&canvas, w)?;
+            let (l, t, r, b) = found;
+            let fit = (target_w as f32 / (r - l) as f32).min(target_h as f32 / (b - t) as f32);
+            let next = ((em as f32 * fit).floor() as i32).clamp(4, fonts.em_px * 2);
+            tries += 1;
+            if (1.0..1.1).contains(&fit) || next == em || tries == 3 {
+                break;
+            }
+            em = next;
+        }
+        let (l, t, r, b) = found;
+        let width = (r - l).min(target_w as usize);
+        let cell_h = target_h as usize;
+        let rows = (b - t).min(cell_h);
+        let (from_x, from_y) = (l + (r - l - width) / 2, t + (b - t - rows) / 2);
+        let down = (cell_h - rows) / 2;
+        let mut pixels = vec![0u32; width * cell_h];
+        for y in 0..rows {
+            let src = (from_y + y) * w + from_x;
+            pixels[(down + y) * width..][..width].copy_from_slice(&canvas[src..src + width]);
+        }
+        Some(ColorInk {
+            x: (target_w - width as i32) / 2,
+            width: width as i32,
+            pixels,
         })
     }
 }

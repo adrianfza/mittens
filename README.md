@@ -174,7 +174,8 @@ request that closes an issue. See [CONTRIBUTING.md](CONTRIBUTING.md) and
 - [x] **M0**: window + ConPTY + shell, VT emulation, colors, scrollback, paste, zoom
 - [x] **M1**: Direct3D 11 renderer (GPU glyph atlas, one draw call per frame, undercurl)
 - [x] **M1.5a**: font fallback (Nerd Font icons built in, symbols, CJK), pixel-exact box drawing and powerline
-- [ ] **M1.5b**: DirectWrite color emoji
+- [x] **M1.5b** (not yet tried on Windows): color emoji
+- [ ] **M1.5c**: DirectWrite text shaping (flags, joined emoji, ligatures)
 - [x] **M2a**: cursor trail (kitty's smear)
 - [x] **M2b** (mostly): mouse selection and copy, mouse reporting, focus events, OSC 52, links, right-click menu. *Not yet: smooth scrolling.*
 - [x] **M3**: splits and tabs (kitty-style `splits` layout), shortcuts you can change

@@ -20,6 +20,8 @@ pub struct Profile {
     pub env: BTreeMap<String, String>,
     /// What the window title shows instead of the shell's name.
     pub title: Option<String>,
+    /// A theme for the panes of this profile; unset uses the colors of the rest of the window.
+    pub theme: Option<String>,
 }
 
 /// The profile called `name` (case does not matter).
@@ -122,6 +124,28 @@ shell_args = ["-l"]
         let c = parse(TWO).unwrap();
         assert_eq!(find(&c.profiles, "WORK").unwrap().shell, "pwsh");
         assert!(find(&c.profiles, "other").is_none());
+    }
+
+    #[test]
+    fn a_profile_can_have_its_own_theme() {
+        let with = |theme: &str| {
+            format!("[[profiles]]\nname = \"a\"\nshell = \"cmd\"\ntheme = \"{theme}\"")
+        };
+        let c = parse(&with("dracula")).unwrap();
+        let dracula = parse("theme = \"dracula\"").unwrap().colors;
+        assert_eq!(c.profile_colors["a"], dracula);
+        assert_ne!(c.colors, dracula, "the rest of the window is not touched");
+        assert!(parse(&with("")).unwrap().profile_colors.is_empty());
+        let e = parse(&with("draculla")).unwrap_err();
+        assert!(e.contains("profile `a`: unknown theme"), "{e}");
+    }
+
+    #[test]
+    fn a_changed_profile_theme_redoes_the_colors() {
+        let old = parse(TWO).unwrap();
+        let new =
+            parse(&TWO.replace("name = \"zsh\"", "name = \"zsh\"\ntheme = \"nord\"")).unwrap();
+        assert!(crate::config::changes(&old, &new).colors);
     }
 
     #[test]

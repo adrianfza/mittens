@@ -56,7 +56,8 @@ Sizes: S = a day or less, M = a few days, L = a week or more.
    button then arrive as non-client messages, which `win/app/titlebar.rs` and
    `win/app/proc.rs` now handle. Wine checks the messages
    (`titlebar-maximize`), not the flyout. See [The title bar](title-bar.md).
-5. **DirectWrite color emoji (M, roadmap M1.5b),** then **opt-in ligatures by
+5. **Color emoji (M, roadmap M1.5b). Done** with the font's own color layers,
+   without DirectWrite. Still open: **opt-in ligatures and joined emoji by
    shaping runs of cells (L).** Measure startup and frame time before and after.
 6. **Kitty graphics (L),** then sixel. mittens owns the read loop in
    `session.rs`, so the APC/DCS sequences can be taken out of the stream before

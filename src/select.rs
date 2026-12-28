@@ -28,8 +28,14 @@ pub struct Hit {
     pub edge: Edge,
 }
 
-/// The cell at (`x`, `y`) pixels from the pane's top-left corner.
-pub fn locate(term: &Term<Listener>, x: i32, y: i32, cell_w: i32, cell_h: i32) -> Hit {
+/// The cell at (`x`, `y`) pixels from the pane's corner, in a view shifted up by `cut` pixels.
+pub fn locate(
+    term: &Term<Listener>,
+    x: i32,
+    y: i32,
+    (cell_w, cell_h): (i32, i32),
+    cut: i32,
+) -> Hit {
     let (cell_w, cell_h) = (cell_w.max(1), cell_h.max(1));
     let cols = term.columns() as i32;
     let rows = term.screen_lines() as i32;
@@ -41,7 +47,15 @@ pub fn locate(term: &Term<Listener>, x: i32, y: i32, cell_w: i32, cell_h: i32) -
         Edge::Inside
     };
     let col = x.div_euclid(cell_w).clamp(0, cols - 1);
-    let row = y.div_euclid(cell_h).clamp(0, rows - 1);
+    let offset = term.grid().display_offset() as i32;
+    let cut = if offset > 0 {
+        cut.clamp(0, cell_h - 1)
+    } else {
+        0
+    };
+    let row = (y + cut)
+        .div_euclid(cell_h)
+        .clamp(0, rows - 1 + i32::from(cut > 0));
     let side = if x < 0 {
         Side::Left
     } else if x >= cols * cell_w {
@@ -51,12 +65,11 @@ pub fn locate(term: &Term<Listener>, x: i32, y: i32, cell_w: i32, cell_h: i32) -
     } else {
         Side::Right
     };
-    let offset = term.grid().display_offset() as i32;
     Hit {
         point: Point::new(Line(row - offset), Column(col as usize)),
         side,
         col: col as usize,
-        row: row as usize,
+        row: row.min(rows - 1) as usize,
         edge,
     }
 }
@@ -172,15 +185,20 @@ pub fn link_at(term: &Term<Listener>, point: Point) -> Option<Link> {
 }
 
 /// The screen rows that show the text from `start` to `end`, as `(row, first column, last
-/// column)`. Rows scrolled out of view are left out.
-pub fn screen_spans<T>(term: &Term<T>, start: Point, end: Point) -> Vec<(usize, usize, usize)> {
+/// column)`. Rows out of view are left out; a view shifted up by `cut` pixels shows one row more.
+pub fn screen_spans<T>(
+    term: &Term<T>,
+    start: Point,
+    end: Point,
+    cut: i32,
+) -> Vec<(usize, usize, usize)> {
     let grid = term.grid();
     let last = term.columns() - 1;
     let offset = grid.display_offset() as i32;
     (start.line.0..=end.line.0)
         .filter_map(|line| {
             let row = usize::try_from(line + offset).ok()?;
-            if row >= term.screen_lines() {
+            if row >= term.screen_lines() + usize::from(cut > 0 && offset > 0) {
                 return None;
             }
             let from = if line == start.line.0 {
@@ -279,11 +297,11 @@ mod tests {
     }
 
     fn hit(t: &Terminal, col: i32, row: i32) -> Hit {
-        locate(&t.term, col * CW + 2, row * CH + CH / 2, CW, CH)
+        locate(&t.term, col * CW + 2, row * CH + CH / 2, (CW, CH), 0)
     }
 
     fn drag(t: &mut Terminal, col: i32, row: i32) {
-        let h = locate(&t.term, col * CW + CW - 2, row * CH + CH / 2, CW, CH);
+        let h = locate(&t.term, col * CW + CW - 2, row * CH + CH / 2, (CW, CH), 0);
         extend(&mut t.term, &h);
     }
 
@@ -301,28 +319,28 @@ mod tests {
     #[test]
     fn locate_cells_and_sides() {
         let t = terminal(20, 5, "");
-        let h = locate(&t.term, 34, 45, CW, CH);
+        let h = locate(&t.term, 34, 45, (CW, CH), 0);
         assert_eq!((h.col, h.row), (3, 2));
         assert_eq!(h.side, Side::Left);
         assert_eq!(h.point, Point::new(Line(2), Column(3)));
         assert_eq!(h.edge, Edge::Inside);
-        assert_eq!(locate(&t.term, 36, 45, CW, CH).side, Side::Right);
+        assert_eq!(locate(&t.term, 36, 45, (CW, CH), 0).side, Side::Right);
     }
 
     #[test]
     fn locate_outside_the_pane() {
         let t = terminal(20, 5, "");
-        let h = locate(&t.term, -30, -5, CW, CH);
+        let h = locate(&t.term, -30, -5, (CW, CH), 0);
         assert_eq!(
             (h.col, h.row, h.side, h.edge),
             (0, 0, Side::Left, Edge::Above)
         );
-        let h = locate(&t.term, 999, 500, CW, CH);
+        let h = locate(&t.term, 999, 500, (CW, CH), 0);
         assert_eq!(
             (h.col, h.row, h.side, h.edge),
             (19, 4, Side::Right, Edge::Below)
         );
-        assert_eq!(locate(&t.term, 5, 99, CW, CH).edge, Edge::Inside);
+        assert_eq!(locate(&t.term, 5, 99, (CW, CH), 0).edge, Edge::Inside);
     }
 
     #[test]
@@ -333,7 +351,7 @@ mod tests {
             t.feed(format!("line {i}\r\n").as_bytes(), &theme, (8, 16));
         }
         t.scroll(10);
-        let h = locate(&t.term, 5, 5, CW, CH);
+        let h = locate(&t.term, 5, 5, (CW, CH), 0);
         assert_eq!(h.row, 0);
         assert_eq!(h.point.line, Line(-10));
     }
@@ -347,9 +365,9 @@ mod tests {
         assert_eq!(text(&t.term).as_deref(), Some("world"));
         drag(&mut t, 5, 1);
         assert_eq!(text(&t.term).as_deref(), Some("world\nsecond"));
-        let a = locate(&t.term, 5 * CW + CW - 2, CH + 5, CW, CH);
+        let a = locate(&t.term, 5 * CW + CW - 2, CH + 5, (CW, CH), 0);
         start(&mut t.term, SelectionType::Simple, &a);
-        let b = locate(&t.term, 6 * CW + 2, 5, CW, CH);
+        let b = locate(&t.term, 6 * CW + 2, 5, (CW, CH), 0);
         extend(&mut t.term, &b);
         assert_eq!(text(&t.term).as_deref(), Some("world\nsecond"));
     }
@@ -357,9 +375,9 @@ mod tests {
     #[test]
     fn halves_of_cells_decide_the_edges() {
         let mut t = terminal(30, 2, "abcdef");
-        let a = locate(&t.term, CW + 8, 5, CW, CH);
+        let a = locate(&t.term, CW + 8, 5, (CW, CH), 0);
         start(&mut t.term, SelectionType::Simple, &a);
-        let b = locate(&t.term, 4 * CW + 1, 5, CW, CH);
+        let b = locate(&t.term, 4 * CW + 1, 5, (CW, CH), 0);
         extend(&mut t.term, &b);
         assert_eq!(text(&t.term).as_deref(), Some("cd"));
     }
@@ -547,19 +565,37 @@ mod tests {
     fn the_cells_of_a_link_on_screen() {
         let mut t = terminal(10, 3, "ab https://x.io/abcdefgh\r\nnext\r\nlast");
         let link = link_at(&t.term, Point::new(Line(-1), Column(5))).unwrap();
-        assert_eq!(screen_spans(&t.term, link.start, link.end), [(0, 0, 3)]);
+        assert_eq!(screen_spans(&t.term, link.start, link.end, 0), [(0, 0, 3)]);
         t.scroll(2);
         assert_eq!(
-            screen_spans(&t.term, link.start, link.end),
+            screen_spans(&t.term, link.start, link.end, 0),
             [(0, 3, 9), (1, 0, 9), (2, 0, 3)]
         );
+    }
+
+    #[test]
+    fn a_view_between_two_lines_has_one_row_more() {
+        let mut t = terminal(10, 3, "one\r\ntwo\r\nthree\r\nfour\r\nfive");
+        t.scroll_pixels(10, CH);
+        assert_eq!(t.cut(CH), CH - 10);
+        let cut = t.cut(CH);
+        let top = locate(&t.term, 2, 2, (CW, CH), cut);
+        assert_eq!((top.point.line, top.row), (Line(-1), 0));
+        let next = locate(&t.term, 2, 12, (CW, CH), cut);
+        assert_eq!((next.point.line, next.row), (Line(0), 1));
+        let under = locate(&t.term, 2, 3 * CH - 2, (CW, CH), cut);
+        assert_eq!((under.point.line, under.row), (Line(2), 2));
+        assert_eq!(under.edge, Edge::Inside);
+        let five = Point::new(Line(2), Column(0));
+        assert_eq!(screen_spans(&t.term, five, five, 0), []);
+        assert_eq!(screen_spans(&t.term, five, five, cut), [(3, 0, 0)]);
     }
 
     #[test]
     fn a_wide_character_at_the_end_of_a_link_is_covered_whole() {
         let t = terminal(30, 2, "http://x.io/\u{65e5}");
         let link = link_at(&t.term, Point::new(Line(0), Column(1))).unwrap();
-        assert_eq!(screen_spans(&t.term, link.start, link.end), [(0, 0, 13)]);
+        assert_eq!(screen_spans(&t.term, link.start, link.end, 0), [(0, 0, 13)]);
     }
 
     #[test]

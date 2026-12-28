@@ -49,8 +49,9 @@ Ctrl+V is deliberately not paste, because Neovim needs it for visual block mode.
 | Ctrl+Shift+B | `toggle_title_bar` | Hidden title bar or the Windows one (saved in the config) |
 | Ctrl+Shift+M | `menu` | The title bar's menu, wherever the title bar is |
 
-The mouse wheel scrolls back; in less, vim and other programs that use the
-alternate screen it sends arrow keys instead.
+The mouse wheel and the touchpad scroll back ([Scrolling](mouse.md#scrolling));
+in less, vim and other programs that use the alternate screen they send arrow
+keys instead.
 
 Alt+1…9 switch tabs; if a program of yours needs those keys, turn them off in `[keys]`.
 

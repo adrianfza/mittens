@@ -27,6 +27,8 @@ pub struct PaneView<'a> {
     /// panes).
     pub trail: bool,
     pub marks: Option<&'a Search>,
+    /// Pixels the rows are shifted up by, when the view is between two lines.
+    pub cut: i32,
     /// The cells whose colors spill into the margin, when they are not the ones drawn.
     pub margin: Option<&'a Term<Listener>>,
     pub theme: &'a Theme,

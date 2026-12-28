@@ -177,7 +177,7 @@ request that closes an issue. See [CONTRIBUTING.md](CONTRIBUTING.md) and
 - [x] **M1.5b** (not yet tried on Windows): color emoji
 - [ ] **M1.5c**: DirectWrite text shaping (flags, joined emoji, ligatures)
 - [x] **M2a**: cursor trail (kitty's smear)
-- [x] **M2b** (mostly): mouse selection and copy, mouse reporting, focus events, OSC 52, links, right-click menu. *Not yet: smooth scrolling.*
+- [x] **M2b** (mostly): mouse selection and copy, mouse reporting, focus events, OSC 52, links, right-click menu, scrolling by pixels (not yet tried on Windows).
 - [x] **M3**: splits and tabs (kitty-style `splits` layout), shortcuts you can change
 - [x] **M3.5**: settings in groups, a separate shortcuts class, typography, the backend apart from the window, the manual, the GitHub workflow
 - [x] **M4a**: the hidden title bar with its menu

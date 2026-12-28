@@ -59,7 +59,7 @@ kitty. The file itself stays flat (`font_size = 12`), plus the tables
 | [`TypographySettings`]   | `typography`  | line height, letter spacing                |
 | [`WindowSettings`]       | `window`      | size, padding, title bar, tab bar          |
 | [`CursorSettings`]       | `cursor`      | shape and the trail                        |
-| [`MouseSettings`]        | `mouse`       | copy on select, right click                |
+| [`MouseSettings`]        | `mouse`       | copy on select, right click, scrolling     |
 | [`TerminalSettings`]     | `terminal`    | scrollback, OSC 52, bell                   |
 | [`RenderSettings`]       | `render`      | GPU or GDI                                 |
 | [`ThemeSettings`]        | `theme`       | which color theme                          |
@@ -306,6 +306,7 @@ The library is the backend, the binary is the window:
 - [`layout_file`]: saving the tabs and splits, and opening them again
 - [`term`]: the terminal emulation (VT parsing, screen, scrollback)
 - [`select`], [`mouse`], [`keys`]: selection, and what to send for mouse and keys
+- [`scroll`]: scrolling back by pixels
 - [`theme`], [`trail`], [`chrome`], [`boxdraw`], [`cmap`]: how things look
 - [`titlebar`], [`menu`]: the hidden title bar and its right-click menu
 - [`shell`], [`cli`]: which shell to start, and the command line
@@ -343,6 +344,23 @@ A program turns the mouse on with `ESC [ ? 1000 h` (clicks), `1002`
 (also drags), or `1003` (all movement) and picks how the position is
 written: the old X10 way, UTF-8 (`1005`) or SGR (`1006`, the one everyone
 should use). [`encode`] turns what the window saw into those bytes.
+
+## `src/scroll.rs`
+
+Scrolling the scrollback by pixels. alacritty's grid only knows whole lines
+(`display_offset`), so a view between two lines is kept as that offset plus `cut`,
+the pixels it is shifted up by: the first row is then partly hidden, and the line
+under the view shows in part at the bottom (`line_below`). Keeping it this way round
+means such a view is always at least one line back, so the terminal keeps it still
+while new output arrives, with nothing to do here.
+
+`Terminal::scroll_pixels` moves the view and `Terminal::cut` says how far it is
+shifted; any jump (a key, a search, a resize) calls `Terminal::snap`. Everything
+that turns cells into pixels has to take `cut` into account: both renderers (which
+clip the rows to the pane), hit testing (`select::locate`), the margin colors
+(`padding`), the link underline, the cursor trail and the input method window.
+`Wheel` turns wheel movement into lines or pixels and keeps the remainder. There
+is no animation and no timer: a frame is drawn when the wheel moved.
 
 ## `src/search.rs`
 

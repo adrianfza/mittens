@@ -17,6 +17,12 @@ warm_up
 FILTER=${1:-}
 FAILED=
 
+# A touchpad turns the wheel by less than a notch; xdotool can only turn whole ones.
+WHEEL=
+if command -v x86_64-w64-mingw32-gcc >/dev/null; then
+  x86_64-w64-mingw32-gcc -O2 -o "$OUT/wheel.exe" "$ROOT/tests/wine/wheel.c" && WHEEL=$OUT/wheel.exe
+fi
+
 # scenario <name> <renderer> <fixture> <mittens args...>
 # (CONFIG=<file> in front of it uses another config than tests/wine/config.toml)
 scenario() {
@@ -74,6 +80,22 @@ for renderer in gdi gpu; do
   name=$(n colors);    [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer colors.ans; finish "$name"; }
   name=$(n unicode);   [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer unicode_wide.ans; finish "$name"; }
   name=$(n marks);     [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer unicode_marks.ans; finish "$name"; }
+  name=$(n smooth-scroll)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    if [ -z "$WHEEL" ]; then echo "SKIP     $name (no mingw compiler for tests/wine/wheel.c)"
+    else
+      scenario "$name" $renderer scrollback.ans
+      shot "$name-bottom"
+      xdotool mousemove --window "$WID" 500 300
+      "$WINE" "$WHEEL" 100 1 >/dev/null 2>&1; sleep 1
+      shot "$name"; check "$name"; differ "$name" "$name-bottom"
+      drag 30 30 330 30; shot "$name-selected"; check "$name-selected"
+      click 500 300
+      "$WINE" "$WHEEL" -10 10 >/dev/null 2>&1; sleep 1
+      shot "$name-back"; same "$name-back" "$name-bottom"
+      mittens_stop
+    fi
+  fi
   name=$(n underlines)
   if [[ -z $FILTER || $name == *$FILTER* ]]; then
     scenario "$name" $renderer colors.ans

@@ -21,6 +21,7 @@ pub mod mouse;
 pub mod padding;
 pub mod prompt;
 pub mod resource;
+pub mod scroll;
 pub mod search;
 pub mod select;
 pub mod session;

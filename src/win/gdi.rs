@@ -6,6 +6,7 @@ use super::glyph::{Rasterizer, cells_for, emoji_face};
 use super::render::{PaneView, Scene, fade};
 use crate::color_font;
 use crate::padding;
+use crate::scroll;
 use crate::theme::Theme;
 use crate::underline::{self, Metrics, Style};
 use alacritty_terminal::event::EventListener;
@@ -75,6 +76,7 @@ pub struct Gdi {
     cache: HashMap<(char, u8, u8, bool), Option<Cached>>,
     pending: Vec<Special>,
     origin: (i32, i32),
+    clip: [i32; 4],
 }
 
 impl Gdi {
@@ -93,6 +95,7 @@ impl Gdi {
             cache: HashMap::new(),
             pending: Vec::new(),
             origin: (0, 0),
+            clip: [0; 4],
         }
     }
 
@@ -250,7 +253,9 @@ impl Gdi {
         let theme = view.theme;
         let term = view.term;
         let focused = view.focused;
-        self.origin = view.origin;
+        let cut = view.cut;
+        self.origin = (view.origin.0, view.origin.1 - cut);
+        self.clip = [0, 0, w, h];
         let RenderableContent {
             display_iter,
             cursor,
@@ -274,7 +279,7 @@ impl Gdi {
             self.fill(&rect_of([x, y, w, h]), default_bg);
         }
         if let Some(bounds) = view.bounds {
-            let edges = padding::edges(view.margin.unwrap_or(term), theme);
+            let edges = padding::edges(view.margin.unwrap_or(term), theme, cut);
             let cell = (fonts.cell_w, fonts.cell_h);
             for f in padding::strips(bounds, view.origin, cell, &edges, default_bg) {
                 self.fill(&rect_of(f.rect), f.color);
@@ -304,9 +309,20 @@ impl Gdi {
             }
         }
         unsafe { SetBkMode(self.mem_dc, OPAQUE as i32) };
+        let saved = (cut > 0).then(|| {
+            let (ox, oy) = view.origin;
+            let right = ox + term.grid().columns() as i32 * fonts.cell_w;
+            let bottom = oy + term.grid().screen_lines() as i32 * fonts.cell_h;
+            self.clip = [ox.max(0), oy.max(0), right.min(w), bottom.min(h)];
+            unsafe {
+                let saved = SaveDC(self.mem_dc);
+                IntersectClipRect(self.mem_dc, ox, oy, right, bottom);
+                saved
+            }
+        });
 
         let mut run: Option<Run> = None;
-        for indexed in display_iter {
+        for indexed in display_iter.chain(scroll::line_below(term, cut)) {
             let cell = indexed.cell;
             let flags = cell.flags;
             if flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
@@ -344,8 +360,8 @@ impl Gdi {
                 emoji.is_some() || (cell.c > ' ' && extra.is_empty() && fonts.is_special(cell.c));
             if special {
                 self.pending.push(Special {
-                    x: view.origin.0 + col * fonts.cell_w,
-                    y: view.origin.1 + row * fonts.cell_h,
+                    x: self.origin.0 + col * fonts.cell_w,
+                    y: self.origin.1 + row * fonts.cell_h,
                     c: cell.c,
                     style: font,
                     cells: cells_for(term, indexed.point, cell.c, width, emoji.is_some()),
@@ -404,20 +420,26 @@ impl Gdi {
         if let Some(r) = run.take() {
             self.flush(fonts, &r, default_bg);
         }
-        self.draw_specials(fonts, w, h);
+        self.draw_specials(fonts);
 
-        self.draw_cursor(
-            fonts,
-            term,
-            cursor.shape,
-            cursor.point,
-            display_offset,
-            theme,
-            (focused, view.dim),
-        );
+        let rows = term.grid().screen_lines() as i32 + i32::from(cut > 0);
+        let row = cursor.point.line.0 + display_offset as i32;
+        if (0..rows).contains(&row) {
+            self.draw_cursor(
+                fonts,
+                term,
+                cursor.shape,
+                (cursor.point, row),
+                theme,
+                (focused, view.dim),
+            );
+        }
+        if let Some(saved) = saved {
+            unsafe { RestoreDC(self.mem_dc, saved) };
+        }
     }
 
-    fn draw_specials(&mut self, fonts: &Fonts, w: i32, h: i32) {
+    fn draw_specials(&mut self, fonts: &Fonts) {
         if self.pending.is_empty() || self.bits.is_null() {
             self.pending.clear();
             return;
@@ -467,7 +489,7 @@ impl Gdi {
                 blend(
                     self.bits,
                     self.buf_w,
-                    (w, h),
+                    self.clip,
                     (sp.x + g.x, sp.y),
                     (g.w, fonts.cell_h),
                     &g.px,
@@ -485,16 +507,11 @@ impl Gdi {
         fonts: &Fonts,
         term: &Term<T>,
         shape: CursorShape,
-        point: alacritty_terminal::index::Point,
-        display_offset: usize,
+        (point, row): (alacritty_terminal::index::Point, i32),
         theme: &Theme,
         (focused, dim): (bool, f32),
     ) {
         if shape == CursorShape::Hidden {
-            return;
-        }
-        let row = point.line.0 + display_offset as i32;
-        if row < 0 || row >= term.grid().screen_lines() as i32 {
             return;
         }
         let cell = &term.grid()[point];
@@ -529,7 +546,7 @@ impl Gdi {
                         emoji,
                         dim,
                     });
-                    self.draw_specials(fonts, self.buf_w, self.buf_h);
+                    self.draw_specials(fonts);
                 } else if cell.c != ' ' && cell.c != '\0' {
                     self.text.clear();
                     self.dx.clear();
@@ -597,7 +614,7 @@ enum Paint {
 fn blend(
     bits: *mut u32,
     stride: i32,
-    clip: (i32, i32),
+    [left, top, right, bottom]: [i32; 4],
     at: (i32, i32),
     size: (i32, i32),
     pixels: &[u32],
@@ -606,13 +623,13 @@ fn blend(
     let mix = |d: u32, f: u32, c: u32| (d * (255 - c) + f * c + 127) / 255;
     for row in 0..size.1 {
         let y = at.1 + row;
-        if y < 0 || y >= clip.1 {
+        if y < top || y >= bottom {
             continue;
         }
         for col in 0..size.0 {
             let x = at.0 + col;
             let cov = pixels[(row * size.0 + col) as usize];
-            if x < 0 || x >= clip.0 || cov == 0 {
+            if x < left || x >= right || cov == 0 {
                 continue;
             }
             // SAFETY: (x, y) is inside the visible area, which the buffer covers.

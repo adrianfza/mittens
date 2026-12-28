@@ -12,7 +12,8 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
         return None;
     }
     let row = cursor.point.line.0 + content.display_offset as i32;
-    if row < 0 || row >= view.term.grid().screen_lines() as i32 {
+    let rows = view.term.grid().screen_lines() as i32;
+    if row < 0 || row >= rows + i32::from(view.cut > 0) {
         return None;
     }
     let wide = view.term.grid()[cursor.point]
@@ -20,7 +21,7 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
         .contains(Flags::WIDE_CHAR);
     let (cw, ch) = (fonts.cell_w, fonts.cell_h);
     let x = view.origin.0 + cursor.point.column.0 as i32 * cw;
-    let y = view.origin.1 + row * ch;
+    let y = view.origin.1 + row * ch - view.cut;
     let w = if wide { 2 * cw } else { cw };
     let bar = fonts.beam();
     let (x, y, w, h) = match cursor.shape {
@@ -28,6 +29,12 @@ fn cursor_rect(view: &PaneView, fonts: &Fonts) -> Option<PxRect> {
         CursorShape::Underline => (x, y + ch - bar, w, bar),
         _ => (x, y, w, ch),
     };
+    let top = y.max(view.origin.1);
+    let h = (y + h).min(view.origin.1 + rows * ch) - top;
+    let y = top;
+    if h <= 0 {
+        return None;
+    }
     Some(PxRect {
         x: x as f32,
         y: y as f32,
@@ -118,6 +125,11 @@ fn build_scene<'a>(
                 .marks
                 .filter(|(marked, _)| marked == id)
                 .map(|(_, s)| s),
+            cut: if frozen.is_some() {
+                0
+            } else {
+                p.terminal.cut(g.cell_h)
+            },
             theme: theme.for_profile(profiles, p.profile.as_deref()),
         });
     }
@@ -135,6 +147,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            cut: 0,
             theme,
         });
     }
@@ -156,6 +169,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            cut: 0,
             theme,
         });
     }
@@ -171,6 +185,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            cut: 0,
             theme,
         });
     }
@@ -186,6 +201,7 @@ fn build_scene<'a>(
             trail: false,
             margin: None,
             marks: None,
+            cut: 0,
             theme,
         });
     }

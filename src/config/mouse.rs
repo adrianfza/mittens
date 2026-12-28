@@ -13,5 +13,6 @@ settings! {
     MouseSettings {
         copy_on_select: bool, "copy_on_select", false;
         right_click: RightClick, "right_click", RightClick::Paste;
+        smooth_scroll: bool, "smooth_scroll", true;
     }
 }

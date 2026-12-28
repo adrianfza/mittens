@@ -15,12 +15,15 @@ pub struct Edges {
     pub right: Vec<Rgb>,
     pub top: Vec<Rgb>,
     pub bottom: Vec<Rgb>,
+    pub cut: i32,
 }
 
-pub fn edges(term: &Term<Listener>, theme: &Theme) -> Edges {
+pub fn edges(term: &Term<Listener>, theme: &Theme, cut: i32) -> Edges {
     let grid = term.grid();
-    let (cols, rows) = (grid.columns(), grid.screen_lines());
+    let (cols, screen_lines) = (grid.columns(), grid.screen_lines());
     let offset = grid.display_offset() as i32;
+    let cut = if offset > 0 { cut } else { 0 };
+    let rows = screen_lines + usize::from(cut > 0);
     let colors = term.colors();
     let at = |row: usize, col: usize| {
         let cell = &grid[Point::new(Line(row as i32 - offset), Column(col))];
@@ -35,6 +38,7 @@ pub fn edges(term: &Term<Listener>, theme: &Theme) -> Edges {
         right: (0..rows).map(|r| at(r, last_col)).collect(),
         top: beyond(line(0), tall.then(|| line(1))),
         bottom: beyond(line(last_row), tall.then(|| line(last_row - 1))),
+        cut,
     }
 }
 
@@ -105,8 +109,10 @@ pub fn strips(
     edges: &Edges,
     base: Rgb,
 ) -> Vec<Fill> {
-    let (cols, rows) = (edges.top.len() as i32, edges.left.len() as i32);
-    if cols == 0 || rows == 0 {
+    let cut = edges.cut;
+    let (cols, shown) = (edges.top.len() as i32, edges.left.len() as i32);
+    let rows = shown - i32::from(cut > 0);
+    if cols == 0 || rows <= 0 {
         return Vec::new();
     }
     let [bx, by, bw, bh] = bounds;
@@ -123,11 +129,17 @@ pub fn strips(
             });
         }
     };
+    let span = |from: i32, to: i32| {
+        let top = (oy + from * ch - cut).max(oy);
+        (top, (oy + to * ch - cut).min(gy) - top)
+    };
     for (from, to, color) in runs(&edges.left) {
-        put(bx, oy + from * ch, ox - bx, (to - from) * ch, color);
+        let (y, h) = span(from, to);
+        put(bx, y, ox - bx, h, color);
     }
     for (from, to, color) in runs(&edges.right) {
-        put(gx, oy + from * ch, bx1 - gx, (to - from) * ch, color);
+        let (y, h) = span(from, to);
+        put(gx, y, bx1 - gx, h, color);
     }
     for (from, to, color) in runs(&edges.top) {
         put(ox + from * cw, by, (to - from) * cw, oy - by, color);
@@ -177,7 +189,7 @@ mod tests {
         let theme = Theme::from_config(&cfg.colors);
         let mut t = Terminal::new(&cfg, GridSize { cols, rows });
         t.feed(bytes.as_bytes(), &theme, (8, 16));
-        edges(&t.term, &theme)
+        edges(&t.term, &theme, 0)
     }
 
     fn uniform(cols: usize, rows: usize, color: Rgb) -> Edges {
@@ -186,6 +198,7 @@ mod tests {
             right: vec![color; rows],
             top: vec![color; cols],
             bottom: vec![color; cols],
+            cut: 0,
         }
     }
 
@@ -295,6 +308,20 @@ mod tests {
     }
 
     #[test]
+    fn margin_rows_move_with_a_view_between_two_lines() {
+        let mut e = uniform(4, 4, A);
+        e.left = vec![B, A, A, B];
+        e.cut = 10;
+        let fills = strips([0, 0, 100, 80], (6, 6), (10, 16), &e, A);
+        let left: Vec<_> = fills
+            .iter()
+            .filter(|f| f.rect[0] == 0)
+            .map(|f| f.rect)
+            .collect();
+        assert_eq!(left, [[0, 6, 6, 6], [0, 44, 6, 10]]);
+    }
+
+    #[test]
     fn a_margin_without_room_draws_nothing() {
         let e = uniform(4, 3, A);
         let (ox, oy) = (6, 6);
@@ -304,6 +331,7 @@ mod tests {
             right: vec![],
             top: vec![],
             bottom: vec![],
+            cut: 0,
         };
         assert!(strips([0, 0, 50, 50], (0, 0), (10, 16), &none, BASE).is_empty());
     }

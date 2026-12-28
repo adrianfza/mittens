@@ -21,7 +21,8 @@ impl App {
             content.cursor.point.column.0 as i32,
             content.cursor.point.line.0 + content.display_offset as i32,
         );
-        let origin = (g.pad + rect.x * g.cell_w, g.pad + rect.y * g.cell_h);
+        let cut = pane.terminal.cut(g.cell_h);
+        let origin = (g.pad + rect.x * g.cell_w, g.pad + rect.y * g.cell_h - cut);
         let spot = crate::ime::spot(origin, (g.cell_w, g.cell_h), cell, g.window);
         unsafe {
             let context = ImmGetContext(self.hwnd);

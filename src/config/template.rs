@@ -125,6 +125,9 @@ copy_on_select = false
 # What a right click does: "paste" (it copies the selection first, if there
 # is one) or "none".
 right_click = "paste"
+# A touchpad (or a fine wheel) moves the scrollback by pixels; false moves it
+# by whole lines.
+smooth_scroll = true
 
 # ---- Terminal ----------------------------------------------------------------
 

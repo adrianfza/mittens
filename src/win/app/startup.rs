@@ -435,7 +435,7 @@ pub fn run() {
         focused: true,
         joiner: Utf16Joiner::default(),
         kitty_down: [false; 512],
-        wheel_rest: 0,
+        wheel: Wheel::default(),
         pointer: Pointer::default(),
         title: TitleBar::new(&cfg),
         cli_config: args.config.clone(),

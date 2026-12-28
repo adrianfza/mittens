@@ -3,6 +3,7 @@
 
 use crate::config::{Config, CursorStyle as CfgCursor, Osc52Mode};
 use crate::cwd;
+use crate::scroll;
 use crate::theme::Theme;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
@@ -83,6 +84,7 @@ pub struct Terminal {
     pub size: GridSize,
     serial: u64,
     cwd_scan: cwd::Scanner,
+    cut: (i32, i32),
 }
 
 impl Terminal {
@@ -123,6 +125,7 @@ impl Terminal {
             size,
             serial: 0,
             cwd_scan: cwd::Scanner::new(),
+            cut: (0, 0),
         }
     }
 
@@ -197,6 +200,7 @@ impl Terminal {
             self.size = size;
             self.serial += 1;
             self.term.resize(size);
+            self.snap();
         }
     }
 
@@ -205,20 +209,49 @@ impl Terminal {
     }
 
     pub fn scroll(&mut self, lines: i32) {
+        self.snap();
         self.term.scroll_display(Scroll::Delta(lines));
     }
 
     pub fn scroll_page(&mut self, up: bool) {
+        self.snap();
         self.term
             .scroll_display(if up { Scroll::PageUp } else { Scroll::PageDown });
     }
 
     pub fn scroll_to_top(&mut self) {
+        self.snap();
         self.term.scroll_display(Scroll::Top);
     }
 
     pub fn scroll_to_bottom(&mut self) {
+        self.snap();
         self.term.scroll_display(Scroll::Bottom);
+    }
+
+    /// Move the view `pixels` towards older output (negative: newer), for cells `cell_h` high.
+    pub fn scroll_pixels(&mut self, pixels: i32, cell_h: i32) {
+        let lines = self.term.grid().display_offset();
+        let history = self.term.history_size();
+        let (to, cut) = scroll::moved(lines, self.cut(cell_h), pixels, history, cell_h);
+        self.term
+            .scroll_display(Scroll::Delta(to as i32 - lines as i32));
+        self.cut = (cut, cell_h);
+    }
+
+    /// Pixels the view is shifted up by to sit between two lines; zero unless scrolled back.
+    pub fn cut(&self, cell_h: i32) -> i32 {
+        let (cut, of) = self.cut;
+        if of == cell_h && self.term.grid().display_offset() > 0 {
+            cut
+        } else {
+            0
+        }
+    }
+
+    /// Put the view back on a whole line.
+    pub fn snap(&mut self) {
+        self.cut = (0, 0);
     }
 }
 

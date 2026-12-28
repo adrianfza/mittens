@@ -80,6 +80,7 @@ Selection and link colors in the file are not used. Colors written as names (`re
 refused with the line number; use `#rrggbb`.
 
 **An Alacritty theme** can be imported the same way from a TOML file.
+A file with a `.toml` extension is read as an Alacritty theme.
 
 ```text
 mittens --import-theme Downloads\Nord.toml

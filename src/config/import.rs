@@ -102,6 +102,24 @@ fn from_theme(text: &str) -> Result<String, String> {
     }
 }
 
+fn from_source(text: &str, source: &Path) -> Result<String, String> {
+    if !source
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"))
+    {
+        return from_theme(text);
+    }
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let table: toml::Table =
+        toml::from_str(text).map_err(|e| format!("invalid Alacritty TOML: {e}"))?;
+    let colors = table
+        .get("colors")
+        .and_then(toml::Value::as_table)
+        .ok_or_else(|| "no colors found in the Alacritty theme".to_string())?;
+    from_alacritty(colors)
+}
+
 fn from_alacritty(colors: &toml::Table) -> Result<String, String> {
     let mut found: [Option<String>; KEYS.len()] = Default::default();
     let sections: &[(&str, &[(&str, usize)])] = &[
@@ -195,7 +213,7 @@ pub fn theme_name(source: &Path) -> String {
 pub fn import_theme(source: &Path, config_path: &Path) -> Result<(String, PathBuf), String> {
     let text = std::fs::read_to_string(source)
         .map_err(|e| format!("can't read {}: {e}", source.display()))?;
-    let theme = from_theme(&text).map_err(|e| format!("{}: {e}", source.display()))?;
+    let theme = from_source(&text, source).map_err(|e| format!("{}: {e}", source.display()))?;
     let name = theme_name(source);
     let dir = themes::user_dir(config_path.parent().unwrap_or(Path::new("")));
     let target = dir.join(format!("{name}.toml"));
@@ -209,8 +227,6 @@ pub fn import_theme(source: &Path, config_path: &Path) -> Result<(String, PathBu
     std::fs::write(&target, theme).map_err(|e| format!("can't write {}: {e}", target.display()))?;
     Ok((name, target))
 }
-
-pub use import_theme as import_kitty;
 
 #[cfg(test)]
 mod tests {
@@ -238,6 +254,36 @@ color15 #c0caf5
 
     fn read(theme: &str) -> ColorOverrides {
         toml::from_str(theme).unwrap()
+    }
+
+    #[test]
+    fn a_broken_toml_theme_reports_the_toml_line() {
+        let error = from_source(
+            "[colors.primary]\nbackground = '\n",
+            Path::new("broken.toml"),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("TOML") && error.contains("line 2"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_toml_theme_without_colors_names_alacritty() {
+        let error = from_source("[font]\nsize = 12\n", Path::new("empty.TOML")).unwrap_err();
+        assert!(
+            error.contains("no colors found in the Alacritty theme"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_conf_theme_still_imports_as_kitty() {
+        assert_eq!(
+            from_source(KITTY, Path::new("demo.conf")),
+            from_kitty(KITTY)
+        );
     }
 
     #[test]
@@ -428,14 +474,14 @@ size = 12
         std::fs::write(&source, KITTY).unwrap();
         let config = dir.join("config.toml");
 
-        let (name, file) = import_kitty(&source, &config).unwrap();
+        let (name, file) = import_theme(&source, &config).unwrap();
         assert_eq!(name, "demo-night");
         assert_eq!(file, dir.join("themes").join("demo-night.toml"));
         let colors = themes::find(&name, Some(&dir)).unwrap();
         assert_eq!(colors.background, Hex::parse("#1a1b26").unwrap());
         assert_eq!(colors.palette[1], Hex::parse("#f7768e").unwrap());
 
-        let e = import_kitty(&source, &config).unwrap_err();
+        let e = import_theme(&source, &config).unwrap_err();
         assert!(e.contains("already there"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -446,11 +492,11 @@ size = 12
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let config = dir.join("config.toml");
-        let e = import_kitty(&dir.join("gone.conf"), &config).unwrap_err();
+        let e = import_theme(&dir.join("gone.conf"), &config).unwrap_err();
         assert!(e.contains("can't read"), "{e}");
         let bad = dir.join("bad.conf");
         std::fs::write(&bad, "color1 nope\n").unwrap();
-        assert!(import_kitty(&bad, &config).is_err());
+        assert!(import_theme(&bad, &config).is_err());
         assert!(!dir.join("themes").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -14,7 +14,7 @@ Usage: mittens [options]
   -d, --directory <folder> start the shell in this folder
   -c, --config <path>      use this config file instead of %APPDATA%\\mittens\\config.toml
   -r, --renderer <name>    gpu, gdi or auto (overrides the config)
-      --import-theme <file>  turn a kitty theme file (.conf) into a mittens theme, print
+      --import-theme <file>  import a kitty or Alacritty theme, print
                            its name and exit
       --list-shells        print the shells found on this PC and exit
       --add-explorer-menu  put \"Open mittens here\" in the right-click menu of folders,

@@ -1,4 +1,4 @@
-//! Bringing in a color theme from another terminal: kitty's `.conf` theme files.
+//! Bringing in color themes from kitty and Alacritty.
 
 use super::themes;
 use std::path::{Path, PathBuf};
@@ -87,6 +87,86 @@ pub fn from_kitty(text: &str) -> Result<String, String> {
     Ok(out)
 }
 
+fn from_theme(text: &str) -> Result<String, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    match toml::from_str::<toml::Table>(text) {
+        Ok(table)
+            if table
+                .get("colors")
+                .and_then(toml::Value::as_table)
+                .is_some() =>
+        {
+            from_alacritty(table["colors"].as_table().unwrap())
+        }
+        _ => from_kitty(text),
+    }
+}
+
+fn from_alacritty(colors: &toml::Table) -> Result<String, String> {
+    let mut found: [Option<String>; KEYS.len()] = Default::default();
+    let sections: &[(&str, &[(&str, usize)])] = &[
+        ("primary", &[("foreground", 0), ("background", 1)]),
+        ("cursor", &[("cursor", 2)]),
+        (
+            "normal",
+            &[
+                ("black", 3),
+                ("red", 4),
+                ("green", 5),
+                ("yellow", 6),
+                ("blue", 7),
+                ("magenta", 8),
+                ("cyan", 9),
+                ("white", 10),
+            ],
+        ),
+        (
+            "bright",
+            &[
+                ("black", 11),
+                ("red", 12),
+                ("green", 13),
+                ("yellow", 14),
+                ("blue", 15),
+                ("magenta", 16),
+                ("cyan", 17),
+                ("white", 18),
+            ],
+        ),
+    ];
+    for (section, keys) in sections {
+        let Some(table) = colors.get(*section).and_then(toml::Value::as_table) else {
+            continue;
+        };
+        for (key, slot) in *keys {
+            let Some(value) = table.get(*key) else {
+                continue;
+            };
+            let string = value.as_str();
+            if *section == "cursor" && matches!(string, Some("CellForeground" | "CellBackground")) {
+                continue;
+            }
+            let digits = string
+                .and_then(|s| s.strip_prefix('#').or_else(|| s.strip_prefix("0x")))
+                .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or_else(|| {
+                    format!("colors.{section}.{key} is {value}, not a color like #1e1e2e")
+                })?;
+            found[*slot] = Some(digits.to_ascii_lowercase());
+        }
+    }
+    if found.iter().all(Option::is_none) {
+        return Err("no colors found in the Alacritty theme".into());
+    }
+    let mut out = String::new();
+    for (key, digits) in KEYS.iter().zip(&found) {
+        if let Some(digits) = digits {
+            out += &format!("{key} = \"#{digits}\"\n");
+        }
+    }
+    Ok(out)
+}
+
 /// The name a theme gets from the name of its file: lower case, letters and digits, `-` between.
 pub fn theme_name(source: &Path) -> String {
     let stem = source
@@ -109,13 +189,13 @@ pub fn theme_name(source: &Path) -> String {
     }
 }
 
-/// Reads the kitty theme at `source` and writes it as a theme in the `themes` folder next to
+/// Reads a theme at `source` and writes it in the `themes` folder next to
 /// the config file. Never replaces a theme that is already there. Returns the name to put after
 /// `theme =` and where the file went.
-pub fn import_kitty(source: &Path, config_path: &Path) -> Result<(String, PathBuf), String> {
+pub fn import_theme(source: &Path, config_path: &Path) -> Result<(String, PathBuf), String> {
     let text = std::fs::read_to_string(source)
         .map_err(|e| format!("can't read {}: {e}", source.display()))?;
-    let theme = from_kitty(&text).map_err(|e| format!("{}: {e}", source.display()))?;
+    let theme = from_theme(&text).map_err(|e| format!("{}: {e}", source.display()))?;
     let name = theme_name(source);
     let dir = themes::user_dir(config_path.parent().unwrap_or(Path::new("")));
     let target = dir.join(format!("{name}.toml"));
@@ -129,6 +209,8 @@ pub fn import_kitty(source: &Path, config_path: &Path) -> Result<(String, PathBu
     std::fs::write(&target, theme).map_err(|e| format!("can't write {}: {e}", target.display()))?;
     Ok((name, target))
 }
+
+pub use import_theme as import_kitty;
 
 #[cfg(test)]
 mod tests {
@@ -156,6 +238,99 @@ color15 #c0caf5
 
     fn read(theme: &str) -> ColorOverrides {
         toml::from_str(theme).unwrap()
+    }
+
+    #[test]
+    fn alacritty_colors_are_mapped_to_mittens_colors() {
+        let theme = from_theme(
+            r##"
+[colors.primary]
+background = "#112233"
+foreground = "0xAABBCC"
+[colors.cursor]
+cursor = "#ABCDEF"
+text = "ignored"
+[colors.normal]
+black = "#000000"
+red = "#110000"
+green = "#001100"
+yellow = "#111100"
+blue = "#000011"
+magenta = "#110011"
+cyan = "#001111"
+white = "#111111"
+[colors.bright]
+black = "#222222"
+red = "#330000"
+green = "#003300"
+yellow = "#333300"
+blue = "#000033"
+magenta = "#330033"
+cyan = "#003333"
+white = "#333333"
+[font]
+size = 12
+"##,
+        )
+        .unwrap();
+        let colors: toml::Table = toml::from_str(&theme).unwrap();
+        for (key, value) in [
+            ("foreground", "#aabbcc"),
+            ("background", "#112233"),
+            ("cursor", "#abcdef"),
+            ("color0", "#000000"),
+            ("color1", "#110000"),
+            ("color2", "#001100"),
+            ("color3", "#111100"),
+            ("color4", "#000011"),
+            ("color5", "#110011"),
+            ("color6", "#001111"),
+            ("color7", "#111111"),
+            ("color8", "#222222"),
+            ("color9", "#330000"),
+            ("color10", "#003300"),
+            ("color11", "#333300"),
+            ("color12", "#000033"),
+            ("color13", "#330033"),
+            ("color14", "#003333"),
+            ("color15", "#333333"),
+        ] {
+            assert_eq!(
+                colors.get(key).and_then(toml::Value::as_str),
+                Some(value),
+                "{key}"
+            );
+        }
+        assert_eq!(colors.len(), 19);
+    }
+
+    #[test]
+    fn alacritty_cursor_cell_colors_are_omitted() {
+        for marker in ["CellForeground", "CellBackground"] {
+            let input = format!(
+                "[colors.primary]\nbackground = '#123456'\n[colors.cursor]\ncursor = '{marker}'\n"
+            );
+            assert_eq!(from_theme(&input).unwrap(), "background = \"#123456\"\n");
+        }
+    }
+
+    #[test]
+    fn an_invalid_alacritty_color_names_its_key() {
+        for value in ["red", "#12345g", "0x12345", "123456"] {
+            let input = format!("[colors.normal]\nred = '{value}'\n");
+            let error = from_theme(&input).unwrap_err();
+            assert!(error.contains("colors.normal.red"), "{error}");
+        }
+        assert!(
+            from_theme("[colors.primary]\nbackground = 123\n")
+                .unwrap_err()
+                .contains("colors.primary.background")
+        );
+    }
+
+    #[test]
+    fn theme_dispatch_still_imports_kitty() {
+        assert_eq!(from_theme(KITTY).unwrap(), from_kitty(KITTY).unwrap());
     }
 
     #[test]

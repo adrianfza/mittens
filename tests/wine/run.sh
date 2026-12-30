@@ -19,8 +19,11 @@ FAILED=
 
 # A touchpad turns the wheel by less than a notch; xdotool can only turn whole ones.
 WHEEL=
+HOTKEY=
 if command -v x86_64-w64-mingw32-gcc >/dev/null; then
   x86_64-w64-mingw32-gcc -O2 -o "$OUT/wheel.exe" "$ROOT/tests/wine/wheel.c" && WHEEL=$OUT/wheel.exe
+  # A hidden window gets no key presses from xdotool; this presses the drop-down key for it.
+  x86_64-w64-mingw32-gcc -O2 -o "$OUT/hotkey.exe" "$ROOT/tests/wine/hotkey.c" && HOTKEY=$OUT/hotkey.exe
 fi
 
 # scenario <name> <renderer> <fixture> <mittens args...>
@@ -100,6 +103,29 @@ for renderer in gdi gpu; do
   if [[ -z $FILTER || $name == *$FILTER* ]]; then
     scenario "$name" $renderer colors.ans
     shot_top "$name"; mittens_stop; check "$name"
+  fi
+  # The drop-down window: at the top across the screen, hidden by its key, back by it, and
+  # able to start out of sight.
+  name=$(n dropdown)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    if [ -z "$HOTKEY" ]; then echo "SKIP     $name (no mingw compiler for tests/wine/hotkey.c)"
+    else
+      scenario "$name" $renderer shell_session.ans --dropdown
+      if [ -n "$WID" ]; then
+        shot_screen "$name"
+        key super+grave; shot_screen "$name-hidden"
+        "$WINE" "$HOTKEY" >/dev/null 2>&1; sleep 1.5; shot_screen "$name-back"
+        mittens_stop
+        check "$name"; differ "$name-hidden" "$name"; same "$name-back" "$name"
+      fi
+      "$WINE" "$EXE" --config "$ROOT/tests/wine/config.toml" --renderer $renderer \
+        --replay "$FIXTURES/shell_session.ans" --dropdown --hidden > "$OUT/$name-start.log" 2>&1 &
+      sleep 5
+      shot_screen "$name-unseen"; same "$name-unseen" "$name-hidden"
+      "$WINE" "$HOTKEY" >/dev/null 2>&1; sleep 1.5; shot_screen "$name-called"
+      mittens_stop
+      check "$name-called"
+    fi
   fi
   name=$(n git-prompt); [[ -z $FILTER || $name == *$FILTER* ]] && { scenario "$name" $renderer git_prompt.ans; finish "$name"; }
 

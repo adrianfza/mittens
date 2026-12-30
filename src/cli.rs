@@ -31,6 +31,9 @@ Usage: mittens [options]
       --session <file>     open a saved layout (see save_layout), or run the commands
                            in this text file, one per line, at startup
       --no-startup-session  don't open the startup_session file of the config
+      --dropdown           a window at the top of the screen that a key shows and hides
+                           from any program (dropdown_hotkey in the config)
+      --hidden             start the --dropdown window out of sight, until the key
       --commands <list>    run these commands at startup, comma separated, like
                            split_right,split_down,new_tab (see [keys] in the config)
       --screenshot <file>  save a picture of the window (a .bmp file) just before
@@ -58,6 +61,8 @@ pub struct Args {
     pub replay: Option<PathBuf>,
     pub session: Option<PathBuf>,
     pub no_startup_session: bool,
+    pub dropdown: bool,
+    pub hidden: bool,
     pub commands: Vec<String>,
     pub screenshot: Option<PathBuf>,
     pub exit_after: Option<u64>,
@@ -113,6 +118,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--replay" => out.replay = Some(PathBuf::from(value("--replay")?)),
             "--session" => out.session = Some(PathBuf::from(value("--session")?)),
             "--no-startup-session" => out.no_startup_session = true,
+            "--dropdown" => out.dropdown = true,
+            "--hidden" => out.hidden = true,
             "--commands" => {
                 out.commands = value("--commands")?
                     .split(',')
@@ -131,6 +138,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "-V" | "--version" => out.version = true,
             other => return Err(format!("unknown option: {other} (try --help)")),
         }
+    }
+    if out.hidden && !out.dropdown {
+        return Err("--hidden only goes with --dropdown".into());
     }
     Ok(out)
 }
@@ -163,6 +173,10 @@ mod tests {
         assert!(p(&["--init-config"]).unwrap().init_config);
         assert!(p(&["--log"]).unwrap().log);
         assert!(p(&["--no-startup-session"]).unwrap().no_startup_session);
+        let a = p(&["--dropdown", "--hidden"]).unwrap();
+        assert!(a.dropdown && a.hidden);
+        assert!(!p(&["--dropdown"]).unwrap().hidden);
+        assert!(p(&["--hidden"]).unwrap_err().contains("--dropdown"));
         assert_eq!(
             p(&["--replay", "x.ans"]).unwrap().replay,
             Some(PathBuf::from("x.ans"))

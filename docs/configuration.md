@@ -118,6 +118,9 @@ bar and the lines between panes keep the window's colors.
 | `title_bar_delay` | `100` | Milliseconds the pointer must rest at the top edge before the bar slides in (0 to 5000). |
 | `title_bar_hide_delay` | `250` | Milliseconds after the pointer leaves before the bar slides away (0 to 5000). |
 | `title_bar_animation` | `160` | Milliseconds the bar takes to slide in or out; `0` shows and hides it at once (0 to 2000). |
+| `dropdown_hotkey` | ``"win+`"`` | The key of the [drop-down window](getting-started.md#drop-down-window) (`--dropdown`). It needs `ctrl`, `alt` or `win`, or is an F key, like `"ctrl+alt+space"` or `"f9"`. |
+| `dropdown_height` | `50` | How much of the screen's height the drop-down window takes, in percent (20 to 100). |
+| `dropdown_animation` | `150` | Milliseconds it takes to slide; `0` shows and hides it at once (0 to 2000). |
 | `tab_bar` | `"auto"` | `"auto"` shows the tab bar with two or more tabs; `"always"`, `"never"`. |
 | `inactive_pane_dim` | `0.25` | How much the text of panes you are not typing in fades, 0 (not at all) to 1 (invisible). |
 

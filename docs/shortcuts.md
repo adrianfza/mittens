@@ -57,6 +57,9 @@ Alt+1…9 switch tabs; if a program of yours needs those keys, turn them off in 
 
 New panes and tabs start in the folder mittens was started from.
 
+The key of the [drop-down window](getting-started.md#drop-down-window) is not in
+`[keys]`: it works in every program, and the setting is `dropdown_hotkey`.
+
 ## For developers
 
 `src/keymap.rs` has the `Command` enum (what can be bound), `COMMAND_NAMES` (the

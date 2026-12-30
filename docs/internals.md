@@ -128,6 +128,15 @@ color that is not `#rgb` or `#rrggbb` is an error with its line number) and
 replace one that exists. The name comes from the file name, reduced to letters,
 digits and `-`, so a file can't be written outside `themes\`.
 
+## `src/dropdown.rs`
+
+The drop-down window, the part that needs no window: reading `dropdown_hotkey`
+(a shortcut with `win` added, and only combinations that don't take a typing key
+away from other programs), the numbers `RegisterHotKey` wants, the rectangle at
+the top of a screen, how far down the window is at each moment of a slide, and
+what a press does (show, bring to the front, hide). The window part is
+`win/app/quake.rs`.
+
 ## `src/explorer.rs`
 
 "Open mittens here". `values` lists the registry values of the entry, below
@@ -307,6 +316,7 @@ The library is the backend, the binary is the window:
 - [`term`]: the terminal emulation (VT parsing, screen, scrollback)
 - [`select`], [`mouse`], [`keys`]: selection, and what to send for mouse and keys
 - [`scroll`]: scrolling back by pixels
+- [`dropdown`]: the key and the movement of the drop-down window
 - [`theme`], [`trail`], [`chrome`], [`boxdraw`], [`cmap`]: how things look
 - [`titlebar`], [`menu`]: the hidden title bar and its right-click menu
 - [`shell`], [`cli`]: which shell to start, and the command line
@@ -517,6 +527,25 @@ Keeps each pane's folder and branch current without a polling timer. After a
 batch of output `place_soon` arms a 150 ms one-shot timer (if it isn't armed);
 when it fires every pane asks `Pane::refresh_place` and, if something changed,
 the bar and tab labels are rebuilt. An idle window runs nothing.
+
+## `src/win/app/quake.rs`
+
+The drop-down window. With `--dropdown` the window is a borderless tool window that
+stays above the others, the hidden title bar is off, and one system-wide key is
+registered (before the window exists, to find out whether it is free: if it is not,
+mittens starts as a normal window and says why). `WM_HOTKEY` shows, focuses or
+hides it.
+
+The slide moves the window in a loop paced by `DwmFlush`, so it takes no timer and
+nothing runs when it is over. Three things to know:
+
+- One row of the window stays on the screen until it is hidden. Moving it wholly
+  off the screen and back hangs Wine, and on Windows would count it as part of
+  another screen for a moment.
+- With a screen above this one there is no slide, or the window would be seen
+  moving across that screen.
+- Never call into the app while `SetWindowPos` runs: it sends messages back to the
+  window procedure.
 
 ## `src/win/procdir.rs`
 

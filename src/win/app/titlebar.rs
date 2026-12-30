@@ -526,6 +526,7 @@ impl App {
             trail: self.cfg.cursor.trail > 0,
             copy_on_select: self.cfg.mouse.copy_on_select,
             layout_at_start: self.cfg.shell.startup_session == layout_file::FILE_NAME,
+            dropdown: self.quake.is_some(),
             theme: config::themes::builtin(&self.cfg.theme.name)
                 .map(|t| t.name)
                 .unwrap_or(""),
@@ -606,6 +607,9 @@ impl App {
     }
 
     pub(super) fn toggle_title_bar(&mut self) {
+        if self.quake.is_some() {
+            return;
+        }
         let mode = match self.cfg.window.title_bar {
             TitleBarMode::Hover => TitleBarMode::Native,
             TitleBarMode::Native => TitleBarMode::Hover,
@@ -616,7 +620,7 @@ impl App {
 
     pub(super) fn set_title_mode(&mut self, mode: TitleBarMode) {
         self.cfg.window.title_bar = mode;
-        set_frameless(mode == TitleBarMode::Hover);
+        set_frameless(mode == TitleBarMode::Hover && self.quake.is_none());
         self.title_hide_now();
         if self.title.timer.take().is_some() {
             unsafe { KillTimer(self.hwnd, TIMER_TITLE) };

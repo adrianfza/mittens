@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::win::registry;
-use crate::{explorer, layout_file};
+use crate::{dropdown, explorer, layout_file};
 
 pub(super) fn report(text: &str) {
     if unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0 || cfg!(debug_assertions) {
@@ -210,6 +210,21 @@ pub fn run() {
         }
         folder
     });
+    let mut hotkey = None;
+    let mut key_taken = false;
+    if args.dropdown
+        && let Ok(key) = dropdown::parse_hotkey(&cfg.window.dropdown_hotkey)
+    {
+        if quake::is_free(key) {
+            hotkey = Some(key);
+        } else {
+            key_taken = true;
+            notes += &format!(
+                "\x1b[33mmittens: {}. This is a normal window.\x1b[0m\r\n\r\n",
+                quake::taken(&cfg.window.dropdown_hotkey)
+            );
+        }
+    }
     let (tx, rx) = mpsc::channel::<(PaneId, Vec<u8>)>();
     let probe = Probe::from_system(&cfg);
     let mut title = String::from("mittens");
@@ -294,8 +309,12 @@ pub fn run() {
         }
     };
 
-    let frameless = cfg.window.title_bar == config::TitleBarMode::Hover;
+    let frameless = hotkey.is_none() && cfg.window.title_bar == config::TitleBarMode::Hover;
     titlebar::set_frameless(frameless);
+    let dropped = hotkey.map(|_| {
+        let area = quake::screen_under_pointer().area;
+        dropdown::place(area, cfg.window.dropdown_height)
+    });
     let hwnd = unsafe {
         let hinst = GetModuleHandleW(null());
         let class = wide("mittens-terminal");
@@ -316,15 +335,23 @@ pub fn run() {
         };
         RegisterClassExW(&wc);
         let wtitle = wide(&title);
+        let (extended, style, at) = match dropped {
+            Some(r) => (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP | WS_SYSMENU, r),
+            None => (
+                0,
+                WS_OVERLAPPEDWINDOW,
+                Rect::new(CW_USEDEFAULT, CW_USEDEFAULT, 800, 600),
+            ),
+        };
         let hwnd = CreateWindowExW(
-            0,
+            extended,
             class.as_ptr(),
             wtitle.as_ptr(),
-            WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            800,
-            600,
+            style,
+            at.x,
+            at.y,
+            at.w,
+            at.h,
             null_mut(),
             null_mut(),
             hinst,
@@ -348,15 +375,17 @@ pub fn run() {
         if !frameless {
             AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, 0, 0, fonts.dpi);
         }
-        SetWindowPos(
-            hwnd,
-            null_mut(),
-            0,
-            0,
-            r.right - r.left,
-            r.bottom - r.top,
-            SWP_NOMOVE | SWP_NOZORDER,
-        );
+        if dropped.is_none() {
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                0,
+                0,
+                r.right - r.left,
+                r.bottom - r.top,
+                SWP_NOMOVE | SWP_NOZORDER,
+            );
+        }
 
         if cfg.window.dark_title_bar {
             let on: i32 = 1;
@@ -369,6 +398,9 @@ pub fn run() {
         }
         hwnd
     };
+
+    let hotkey = hotkey.filter(|&key| quake::register(hwnd, key));
+    let start_hidden = args.hidden && hotkey.is_some();
 
     let renderer = Renderer::new(fonts, hwnd);
     let mut keymap = Keymap::defaults();
@@ -432,7 +464,7 @@ pub fn run() {
         place_armed: false,
         screenshot: args.screenshot.clone(),
         shared: shared.clone(),
-        focused: true,
+        focused: !start_hidden,
         joiner: Utf16Joiner::default(),
         kitty_down: [false; 512],
         wheel: Wheel::default(),
@@ -460,6 +492,7 @@ pub fn run() {
         search: None,
         hints: None,
         notice: None,
+        quake: hotkey.map(Quake::new),
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|a| {
@@ -475,6 +508,11 @@ pub fn run() {
         }
         a.on_resize();
         a.place_soon();
+        if key_taken {
+            let key = &a.cfg.window.dropdown_hotkey;
+            let text = format!("Another program has {key}: this is a normal window");
+            a.notify_for(&text, 6000);
+        }
     });
     for name in &startup_commands {
         if let Some(Some(cmd)) = parse_command(name) {
@@ -518,8 +556,10 @@ pub fn run() {
 
     unsafe {
         if !quit {
-            ShowWindow(hwnd, SW_SHOW);
-            UpdateWindow(hwnd);
+            if !start_hidden {
+                ShowWindow(hwnd, SW_SHOW);
+                UpdateWindow(hwnd);
+            }
             // Some setups (seen under Wine) drop the very first frame of a window
             // that was just shown; one more costs about a millisecond.
             SetTimer(hwnd, TIMER_REPAINT, 50, None);

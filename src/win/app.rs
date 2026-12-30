@@ -11,6 +11,7 @@ mod paint;
 mod place;
 mod pointer;
 mod proc;
+mod quake;
 mod reload;
 mod saved;
 mod startup;
@@ -26,6 +27,7 @@ use self::pacer::Pacer;
 use self::place::reported_folder;
 use self::pointer::{Down, Pointer};
 use self::proc::wndproc;
+use self::quake::Quake;
 use self::reload::{RELOAD_TICK, Reload};
 use self::system::{
     client_size, clipboard_text, mouse_pos, save_screenshot, set_clipboard_text, set_title,
@@ -247,6 +249,7 @@ struct App {
     search: Option<SearchState>,
     hints: Option<HintState>,
     notice: Option<String>,
+    quake: Option<Quake>,
 }
 
 thread_local! {

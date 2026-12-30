@@ -36,6 +36,8 @@ pub struct State {
     pub copy_on_select: bool,
     /// `startup_session` is the saved layout.
     pub layout_at_start: bool,
+    /// The window is the drop-down one, which has no frame to move or resize.
+    pub dropdown: bool,
     /// The bundled theme in use ("" for mittens' own colors or one of your own themes: none of the
     /// entries is ticked then).
     pub theme: &'static str,
@@ -114,6 +116,30 @@ fn theme_entries(s: &State) -> Vec<Entry> {
 
 /// The entries of the menu, top to bottom.
 pub fn build(s: &State) -> Vec<Entry> {
+    let mut entries = all_entries(s);
+    if s.dropdown {
+        entries.retain(|e| !needs_a_frame(e));
+        if entries.first() == Some(&Entry::Separator) {
+            entries.remove(0);
+        }
+    }
+    entries
+}
+
+fn needs_a_frame(entry: &Entry) -> bool {
+    match entry {
+        Entry::Item(i) => matches!(
+            i.choice,
+            Choice::Restore | Choice::Move | Choice::Size | Choice::Minimize | Choice::Maximize
+        ),
+        Entry::Submenu { entries, .. } => items(entries)
+            .iter()
+            .any(|i| matches!(i.choice, Choice::TitleBar(_))),
+        Entry::Separator => false,
+    }
+}
+
+fn all_entries(s: &State) -> Vec<Entry> {
     use Entry::{Separator, Submenu};
     vec![
         with(item(Choice::Restore, "Restore"), |i| {
@@ -253,6 +279,7 @@ mod tests {
             trail: true,
             copy_on_select: false,
             layout_at_start: false,
+            dropdown: false,
             theme: "",
             profiles: vec![],
         }
@@ -277,6 +304,26 @@ mod tests {
         assert!(!find(&big, Choice::Maximize).enabled);
         assert!(!find(&big, Choice::Move).enabled && !find(&big, Choice::Size).enabled);
         assert!(find(&big, Choice::Minimize).enabled);
+    }
+
+    #[test]
+    fn the_drop_down_window_has_no_frame_entries() {
+        let menu = build(&State {
+            dropdown: true,
+            ..state()
+        });
+        assert!(items(&menu).iter().all(|i| !matches!(
+            i.choice,
+            Choice::Restore
+                | Choice::Move
+                | Choice::Size
+                | Choice::Minimize
+                | Choice::Maximize
+                | Choice::TitleBar(_)
+        )));
+        assert_ne!(menu.first(), Some(&Entry::Separator));
+        assert!(find(&menu, Choice::CopyTitle).enabled);
+        assert!(find(&menu, Choice::Close).enabled);
     }
 
     #[test]

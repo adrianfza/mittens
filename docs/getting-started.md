@@ -54,6 +54,8 @@ mittens --renderer <name>     gpu, gdi or auto
 mittens --replay <file>       show a file of raw terminal output instead of a shell (testing)
 mittens --session <file>      open a saved layout, or run the commands in a text file, at startup
 mittens --no-startup-session  don't open the startup_session file of the config
+mittens --dropdown            a window at the top of the screen that a key shows and hides
+mittens --dropdown --hidden   the same, out of sight until the key is pressed
 mittens --commands <list>     run commands at startup, e.g. split_right,split_down,new_tab
 mittens --screenshot <f.bmp>  save a picture of the window when closing (with --exit-after <ms>)
 mittens --exit-after <ms>     close the window after that many milliseconds (testing)
@@ -81,6 +83,33 @@ mittens --add-explorer-menu
   administrator, and `mittens --remove-explorer-menu` takes it out.
 - It runs `mittens --directory <that folder>`. New tabs and splits of that window
   start in the same folder, and `startup_session` is not opened.
+
+## Drop-down window
+
+A terminal that slides down from the top of the screen when you press a key, in
+whatever program you are, and slides away again.
+
+```
+mittens --dropdown
+```
+
+- The key is **Win+`** (the key under Esc). Change it with `dropdown_hotkey`.
+- One press shows the window. When it is in front, one press hides it. When you
+  can see it but are typing somewhere else, one press brings you back to it.
+- It covers the full width of the screen the mouse pointer is on, above other
+  windows, with no title bar and no taskbar button. `dropdown_height` is how much
+  of the height it takes.
+- The shell keeps running while the window is hidden. `exit`, or closing it, quits
+  mittens: the key then does nothing until you start it again.
+- Only one program can have a key. If another one has it (Windows Terminal uses
+  Win+` while it is running), mittens says so and opens a normal window.
+
+To have it ready every time you sign in: press **Win+R**, type `shell:startup`,
+and in the folder that opens make a shortcut to `mittens.exe`. Then add
+` --dropdown --hidden` at the end of the shortcut's **Target**.
+
+The right-click menu of the hidden title bar is still there on **Ctrl+Shift+M**,
+without the entries that move or resize a window.
 
 ## Your usual layout
 

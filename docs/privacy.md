@@ -26,6 +26,9 @@ type, passwords included, passes through it. These are the rules it follows.
 - **Config is data, not code.** `config.toml` is TOML: it can't run anything.
   A theme or a config someone sends you can change how mittens looks, not what
   it does to your PC. (This is on purpose: see [Architecture](architecture.md).)
+- **The drop-down key.** `--dropdown` asks Windows to tell mittens when one key
+  combination is pressed (`RegisterHotKey`). mittens does not watch the keyboard:
+  it hears about that combination and nothing else typed in other programs.
 - **The git branch.** To show the branch of the folder you are in, mittens reads
   the current folder of your shell from the shell's own process (read-only, a
   program of yours, on your PC) and the first line of `.git/HEAD`. It starts

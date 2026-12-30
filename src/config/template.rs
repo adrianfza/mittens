@@ -82,6 +82,13 @@ title_bar_hide_delay = 250
 # Milliseconds the bar takes to slide in or out; 0 shows and hides it at once.
 title_bar_animation = 160
 
+# The drop-down window, started with `mittens --dropdown`: the key that calls it
+# from any program, the share of the screen's height it takes (20 to 100), and
+# the milliseconds it takes to slide (0 shows and hides it at once).
+dropdown_hotkey = "win+`"
+dropdown_height = 50
+dropdown_animation = 150
+
 # The tab bar at the top: "auto" shows it when there are two or more tabs.
 # "always" or "never" to force it.
 tab_bar = "auto"

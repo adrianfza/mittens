@@ -45,7 +45,8 @@ pub fn changes(old: &Config, new: &Config) -> Changes {
             || old.window.inactive_pane_dim != new.window.inactive_pane_dim
             || old.window.title_bar_delay != new.window.title_bar_delay
             || old.window.title_bar_hide_delay != new.window.title_bar_hide_delay
-            || old.window.title_bar_animation != new.window.title_bar_animation,
+            || old.window.title_bar_animation != new.window.title_bar_animation
+            || old.window.dropdown_hotkey != new.window.dropdown_hotkey,
         frame: old.window.title_bar != new.window.title_bar,
         keys: old.shortcuts != new.shortcuts,
         shell: old.shell != new.shell || old.profiles != new.profiles,
@@ -97,6 +98,7 @@ mod tests {
         check("padding = 12", |c| c.font);
         check("cursor_trail = 0", |c| c.cursor);
         check("tab_bar = \"always\"", |c| c.window);
+        check("dropdown_hotkey = \"ctrl+f1\"", |c| c.window);
         check("title_bar = \"native\"", |c| c.frame);
         check("[keys]\n\"ctrl+shift+n\" = \"new_tab\"", |c| c.keys);
         check("shell = \"cmd\"", |c| c.shell);

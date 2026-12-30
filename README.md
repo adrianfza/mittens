@@ -10,7 +10,7 @@ Direct3D 11 renderer with a GDI fallback, real VT emulation (nvim, htop, less,
 tmux), splits and tabs like kitty, the cursor trail, Nerd Font icons built in,
 mouse selection, copy and paste, links, keyboard hints for links and paths, mouse support for programs, a title bar
 that stays hidden until you point at the top edge, 13 color themes, shell
-profiles, a layout you can save and reopen, "Open mittens here" in Explorer, and a config file with every option
+profiles, a layout you can save and reopen, a drop-down window on a key, "Open mittens here" in Explorer, and a config file with every option
 explained that **applies the moment you save it**. See the [roadmap](docs/roadmap.md).
 
 **Privacy and speed come first.** mittens sends nothing anywhere, has no

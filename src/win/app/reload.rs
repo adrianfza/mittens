@@ -173,6 +173,9 @@ impl App {
                 );
             }
             self.title.set_timing(&self.cfg.window);
+            if let Some(problem) = self.quake_rebind() {
+                notes += &format!("\x1b[33mmittens: {problem}\x1b[0m\r\n");
+            }
         }
 
         if ch.frame {

@@ -73,7 +73,9 @@ powerline branch must all be drawn, in both renderers) and `color-emoji` (Wine h
 emoji font, so a tiny one made for the test is added; its colors must be on screen in both
 renderers, a plain `✔` must keep the text's color, and `color_emoji = false` must leave no
 color). `profile-theme` opens a tab of a profile with a light `theme`: that tab must be light
-and the first one dark.
+and the first one dark. `dropdown` (`--dropdown`) checks that the window is at the top across
+the screen, that its key hides it and brings it back the same, and that `--hidden` starts out
+of sight; `tests/wine/hotkey.c` presses the key for a hidden window, which xdotool can't.
 
 `tests/prompt.rs` is the other half of the prompt icons: it runs the real `bash` (Linux
 and macOS only) with the environment mittens hands over, in a folder with a made-up
@@ -106,6 +108,11 @@ Things to know when scripting the suite:
 
 `tests/windows/` has a smoke test to run by hand on Windows. See
 `tests/README.md`.
+
+The drop-down window on a real PC: Win+` from another program, a second screen
+(it opens where the pointer is, and at the right size when the two have different
+scaling), a screen placed above the other, sleep and resume, and whether the slide
+is smooth.
 
 Two things only a real PC shows about scrolling: that a touchpad really sends
 movements smaller than a notch (Wine and the tests can only send whole ones), and

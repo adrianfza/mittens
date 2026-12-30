@@ -60,8 +60,12 @@ impl App {
     }
 
     fn notify(&mut self, text: &str) {
+        self.notify_for(text, NOTICE_MS);
+    }
+
+    pub(super) fn notify_for(&mut self, text: &str, ms: u32) {
         self.notice = Some(text.to_string());
-        unsafe { SetTimer(self.hwnd, TIMER_NOTICE, NOTICE_MS, None) };
+        unsafe { SetTimer(self.hwnd, TIMER_NOTICE, ms, None) };
         self.layers.dirty = true;
         self.redraw_now();
     }

@@ -7,6 +7,7 @@ pub mod cmap;
 pub mod color_font;
 pub mod config;
 pub mod cwd;
+pub mod dropdown;
 pub mod explorer;
 pub mod git;
 pub mod hints;

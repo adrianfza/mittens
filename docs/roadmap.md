@@ -19,7 +19,8 @@
 
 - [x] **M4f** (not yet tried on Windows): `--session` (a file of commands to open your usual layout), `--import-theme` (a kitty theme as a mittens theme), regular expressions in search (Alt+R) and the `!` on a tab that rang the bell
 - [x] **M4g** (not yet tried on Windows): save the tabs, splits and folders (Ctrl+Shift+S) and open them again at start
-- [ ] **M7**: the rest of the things a good terminal has: hints, IME placement, drop-down, notifications, transparency, graphics. What is done and what is not, row by row: [What mittens has](features.md).
+- [x] **M4h** (not yet tried on Windows): a drop-down window on a global key (`--dropdown`)
+- [ ] **M7**: the rest of the things a good terminal has: hints, IME placement, notifications, transparency, graphics. What is done and what is not, row by row: [What mittens has](features.md).
 
 Releases are built by a tag: see [Releasing](releasing.md).
 

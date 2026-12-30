@@ -18,6 +18,10 @@ pub(super) unsafe extern "system" fn wndproc(
                 }
             }
             WM_ERASEBKGND => return 1,
+            WM_HOTKEY => {
+                quake::on_hotkey(hwnd);
+                return 0;
+            }
             WM_SIZE => {
                 if wp != SIZE_MINIMIZED as usize {
                     with_app(|a| a.on_resize());
@@ -243,6 +247,10 @@ pub(super) unsafe extern "system" fn wndproc(
                 let dpi = (wp & 0xffff) as u32;
                 with_app(|a| a.renderer.fonts.set_dpi(dpi));
                 icon::apply(hwnd, dpi);
+                if with_app(|a| a.quake.is_some()) == Some(true) {
+                    with_app(|a| a.on_resize());
+                    return 0;
+                }
                 let r = *(lp as *const RECT);
                 SetWindowPos(
                     hwnd,

@@ -51,6 +51,9 @@ settings! {
         title_bar_delay: u32, "title_bar_delay", 100;
         title_bar_hide_delay: u32, "title_bar_hide_delay", 250;
         title_bar_animation: u32, "title_bar_animation", 160;
+        dropdown_hotkey: String, "dropdown_hotkey", "win+`".to_string();
+        dropdown_height: u32, "dropdown_height", 50;
+        dropdown_animation: u32, "dropdown_animation", 150;
     }
 }
 
@@ -63,6 +66,14 @@ impl WindowSettings {
         }
         if self.title_bar_animation > 2_000 {
             return Err("title_bar_animation goes up to 2000 milliseconds".into());
+        }
+        crate::dropdown::parse_hotkey(&self.dropdown_hotkey)
+            .map_err(|e| format!("dropdown_hotkey: {e}"))?;
+        if !(20..=100).contains(&self.dropdown_height) {
+            return Err("dropdown_height goes from 20 to 100 percent".into());
+        }
+        if self.dropdown_animation > 2_000 {
+            return Err("dropdown_animation goes up to 2000 milliseconds".into());
         }
         Ok(())
     }

@@ -37,9 +37,11 @@ the mouse, the wheel is sent to the program as before.
 Ctrl+Shift+V, Shift+Insert and the middle button paste. Programs that asked for
 bracketed paste get it (so an editor doesn't auto-indent pasted text).
 
-A **right click** follows the Windows Terminal habit: with a selection it
-copies it (and clears the selection); without one it pastes. Set
-`right_click = "none"` to turn that off.
+A **right click** opens [the menu](settings.md#the-right-click-menu), where Copy
+and Paste are at the top. With `right_click = "paste"` it follows the Windows
+Terminal habit instead: with a selection it copies it (and clears the selection),
+without one it pastes; `"none"` does nothing. In a program that uses the mouse,
+Shift+right-click is yours.
 
 ## Links
 

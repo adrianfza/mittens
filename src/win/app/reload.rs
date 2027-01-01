@@ -173,6 +173,10 @@ impl App {
                 );
             }
             self.title.set_timing(&self.cfg.window);
+            self.apply_opacity_or_say();
+            if !self.cfg.window.dropdown {
+                self.quake_off();
+            }
             if let Some(problem) = self.quake_rebind() {
                 notes += &format!("\x1b[33mmittens: {problem}\x1b[0m\r\n");
             }

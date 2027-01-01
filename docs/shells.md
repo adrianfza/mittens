@@ -69,7 +69,7 @@ theme = "gruvbox-dark"   # only this profile's panes
 
 - `mittens --profile work` starts with it; `default_profile = "work"` makes new
   panes use it; the first nine open in a new tab with `new_tab_profile_1` to
-  `new_tab_profile_9`, or from the title bar menu (New Tab with Profile).
+  `new_tab_profile_9`, or from the right-click menu (New Tab with Profile).
 - A profile whose shell isn't installed falls back to the first one that is, and
   says so in the new tab, like `shell` does.
 - `shell_args` of a profile replace the shell's own arguments; a profile does not

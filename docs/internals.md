@@ -27,9 +27,11 @@ and WezTerm do, instead of finding out from an empty box on screen.
 
 Changing one setting in the config file without touching the rest of it.
 
-The window's right-click menu saves what you pick (tab bar, cursor trail,
-title bar...). The file is the user's own, with their comments and their
-order, so this edits the text instead of writing it out again.
+The right-click menu and the Settings window save what you pick (theme, tab
+bar, title bar...). The file is the user's own, with their comments and their
+order, so this edits the text instead of writing it out again. `set_key`
+changes one line; `save_keys` reads the file, changes several and writes it
+once, and writes nothing if the result would not load.
 
 ## `src/config/group.rs`
 
@@ -85,7 +87,7 @@ shell = "zsh"
 ```
 
 The first nine profiles can be opened in a new tab with the commands
-`new_tab_profile_1` to `new_tab_profile_9`, from the title bar menu, or the
+`new_tab_profile_1` to `new_tab_profile_9`, from the right-click menu, or the
 first pane can use one with `mittens --profile work`.
 
 ## `src/config/reload.rs`
@@ -206,7 +208,10 @@ PNG nor bitmap). `coff_object` writes the object file the linker takes: two
 `.rsrc` sections, one with the resource directory (a picture type and a group
 type, three levels deep: type, id, language) and one with the pictures and the
 group that lists them, and one relocation per data entry so the linker can put
-in the address. The layout is the one `cvtres` writes, byte for byte (checked
+in the address. A third type is the program manifest (`MANIFEST`): it asks for
+the current Windows controls, so the Settings window looks like the system's,
+and says which Windows versions the program knows, which layered windows
+need. The layout is the one `cvtres` writes, byte for byte (checked
 against `llvm-cvtres` for x86, x64 and ARM64 when it was written).
 
 `build.rs` is the only user at build time: on a Windows target it writes the
@@ -318,7 +323,8 @@ The library is the backend, the binary is the window:
 - [`scroll`]: scrolling back by pixels
 - [`dropdown`]: the key and the movement of the drop-down window
 - [`theme`], [`trail`], [`chrome`], [`boxdraw`], [`cmap`]: how things look
-- [`titlebar`], [`menu`]: the hidden title bar and its right-click menu
+- [`titlebar`], [`menu`]: the hidden title bar and the right-click menus
+- [`options`], [`dialog`]: the Settings window, without Windows
 - [`shell`], [`cli`]: which shell to start, and the command line
 - [`resource`]: the program icon as a Windows resource (`build.rs` uses it too)
 - [`git`], [`cwd`]: the branch of a folder, and the folder a shell reports
@@ -336,15 +342,32 @@ single shell of a plain start does.
 
 ## `src/menu.rs`
 
-The right-click menu of the title bar.
+The two right-click menus: of the terminal and of the title bar.
 
-What is in it, which entries are ticked or grayed out, and which line of
+What is in them, which entries are ticked or grayed out, and which line of
 `config.toml` an entry changes. The window turns this into a Windows pop-up
 menu (`win/app/titlebar.rs`); keeping the list here makes it testable.
 
-The first group follows the system menu of Git Bash (mintty): Restore, Move,
-Size, Minimize, Maximize. Then the few settings that are easy to change
-while you work, and `Options…` for the rest.
+The terminal's menu starts with what you do to text and panes; the title bar's
+starts with the system menu of Git Bash (mintty): Restore, Move, Size,
+Minimize, Maximize. Both then offer the settings that are easy to change while
+you work, **Settings…** for the rest and the config file.
+
+## `src/options.rs`
+
+The model of the Settings window ([user's side](settings.md)): the pages, one
+`Field` for each setting on them, what a field shows for the settings in use
+and what it writes. `changes` compares what the controls hold with what they
+held when they were filled, so only what you touched is written, and rejects a
+value that can't be used before anything is written. `options/layout.rs` says
+where every control goes, in dialog units, which Windows scales with the
+monitor. A setting added to the window is one entry in `FIELDS` and one arm in
+`Field::current`.
+
+## `src/dialog.rs`
+
+Builds a `DLGTEMPLATEEX`, the form in which Windows takes a dialog, in memory.
+No resource compiler and no crate, and the bytes are checked by tests on any OS.
 
 ## `src/mouse.rs`
 
@@ -521,6 +544,15 @@ turns the pixels into the same rectangles the buttons are made of, so neither
 renderer needs to know about images. The result is kept until the size or the
 bar color changes.
 
+## `src/win/app/opacity.rs`
+
+Whole-window transparency. The window is made "layered" only when `opacity` is
+below 100, so a solid window draws exactly as it did before. A layered window
+can't use the flip-model swap chain, so a window that started solid and already
+draws with the GPU can't change; `apply_opacity` then returns false and the user
+is told that new windows will be see-through. A window that started with
+transparency uses the older swap model and can change at any time.
+
 ## `src/win/app/place.rs`
 
 Keeps each pane's folder and branch current without a polling timer. After a
@@ -547,6 +579,17 @@ nothing runs when it is over. Three things to know:
 - Never call into the app while `SetWindowPos` runs: it sends messages back to the
   window procedure.
 
+## `src/win/app/settings.rs`
+
+The Settings window: a modeless dialog made from `crate::options`, so the
+terminal keeps running behind it. The message loop gives it its own messages
+first (`takes`), for Tab, Enter and Esc. The common controls library is loaded
+when the window is first opened, not at startup. The dialog procedure never
+holds a borrow of the app across a call that can send messages back. Apply
+writes with `save_keys` and then reloads the config the same way a saved file
+does, so there is one path for a setting to take effect. In the drop-down
+window the dialog hides and returns with it (`ShowOwnedPopups`).
+
 ## `src/win/procdir.rs`
 
 Reads the current folder of another process: `NtQueryInformationProcess` gives
@@ -570,7 +613,10 @@ Rules, in the order they apply to a click in a pane:
 2. A click on a pane that isn't focused only focuses it.
 3. If the program turned the mouse on and Shift is not held, the click goes
    to the program. Shift always means "I want to select".
-4. Otherwise mittens selects text: drag, double click for a word, triple
+4. A right click opens the menu, when the button is released, or copies and
+   pastes, as `right_click` says. With no title bar it always opens the menu,
+   so there is a way back, and Alt+drag moves the window.
+5. Otherwise mittens selects text: drag, double click for a word, triple
    click for a line, Ctrl+Alt drag for a rectangle, Shift+click to extend,
    Ctrl+click on a link to open it.
 
@@ -592,7 +638,8 @@ tested without a window); only what differs is applied here.
 ## `src/win/app/titlebar.rs`
 
 The hidden title bar: the window without its frame, the bar that shows
-when the pointer rests at the top, and its right-click menu.
+when the pointer rests at the top, and the pop-up menus. With
+`title_bar = "none"` the window has no frame and no bar.
 
 The timing, the look of the bar and the list of menu entries are in
 `crate::titlebar` and `crate::menu`, where they are tested. This file is

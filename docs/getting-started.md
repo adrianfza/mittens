@@ -29,12 +29,13 @@ placed next to `mittens.exe` win over that folder (a portable setup).
 ## The config file
 
 The first start writes `%APPDATA%\mittens\config.toml`, with every option and a
-comment for it. Open it from the title bar menu (right-click the bar, `Options…`)
-or by hand. **Save the file and the open window follows within a second**: colors,
+comment for it. You rarely need it: right-click in the terminal for a menu, or
+choose **Settings…** there (Ctrl+Shift+,) for the
+[Settings window](settings.md). To edit the file, choose **Open config file**. **Save the file and the open window follows within a second**: colors,
 themes, font, cursor, shortcuts and shell; only the renderer and the starting
 size need a restart. A file with a mistake changes nothing and the error shows
-in the window. The settings you change from the title bar menu apply at once and
-are saved into the file. See [Configuration](configuration.md).
+in the window. The settings you change from the menu or the Settings window are
+saved into the file. See [Configuration](configuration.md).
 
 ## Command line
 
@@ -101,6 +102,8 @@ mittens --dropdown
   of the height it takes.
 - The shell keeps running while the window is hidden. `exit`, or closing it, quits
   mittens: the key then does nothing until you start it again.
+- Don't want it at all? Settings, Drop-down, untick **Allow the drop-down
+  window** (`dropdown = false`).
 - Only one program can have a key. If another one has it (Windows Terminal uses
   Win+` while it is running), mittens says so and opens a normal window.
 
@@ -108,13 +111,13 @@ To have it ready every time you sign in: press **Win+R**, type `shell:startup`,
 and in the folder that opens make a shortcut to `mittens.exe`. Then add
 ` --dropdown --hidden` at the end of the shortcut's **Target**.
 
-The right-click menu of the hidden title bar is still there on **Ctrl+Shift+M**,
-without the entries that move or resize a window.
+The [right-click menu](settings.md#the-right-click-menu) and the Settings window
+work there too, without the entries that move or resize a window.
 
 ## Your usual layout
 
 Arrange the tabs and splits the way you like them, then press **Ctrl+Shift+S**
-(`save_layout`, or "Save Layout" in the [title bar menu](title-bar.md#the-menu)).
+(`save_layout`, or "Save Layout" in the [right-click menu](settings.md#the-right-click-menu), under Window).
 To open it every time mittens starts, tick "Open Layout at Start" in the same menu,
 or put this in the config:
 

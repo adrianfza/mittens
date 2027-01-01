@@ -325,6 +325,12 @@ impl App {
         }
     }
 
+    pub(super) fn stop_trail(&mut self) {
+        self.trail_timer = false;
+        unsafe { KillTimer(self.hwnd, TIMER_TRAIL) };
+        self.trail_key = (0, 0, 0, 0, 0);
+    }
+
     fn rebuild_layers(&mut self) {
         self.layers.dirty = false;
         let area = self.area();

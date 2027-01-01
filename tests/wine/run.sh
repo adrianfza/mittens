@@ -491,10 +491,10 @@ SENT
         xdotool mousemove --window "$WID" 400 2; sleep 1.0
         xdotool mousemove --window "$WID" 300 10 click 3; sleep 1.0
       }
-      menu; xdotool mousemove 340 183 click 1; sleep 0.8          # Copy on select
+      menu; xdotool mousemove 354 215 click 1; sleep 0.8          # Copy on select
       has_line "$cfg" '^copy_on_select = true$' "$name: copy_on_select saved"
-      menu; xdotool mousemove 340 135; sleep 0.8                  # Tab bar >
-      xdotool mousemove 480 151 click 1; sleep 0.8                # Always
+      menu; xdotool mousemove 354 183; sleep 0.8                  # Tab bar >
+      xdotool mousemove 529 199 click 1; sleep 0.8                # Always
       has_line "$cfg" '^tab_bar = "always"$' "$name: tab_bar saved"
       xdotool mousemove --window "$WID" 400 300; sleep 1.5;        shot "$name-tabs"
       mittens_stop
@@ -551,6 +551,75 @@ SENT
       mittens_stop
       check "$name"
     fi
+  fi
+
+  # The terminal's right-click menu: what it offers, and the title bar taken away and brought
+  # back from it, both saved in the config file.
+  name=$(n context-menu)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    cfg=$OUT/$name.toml
+    cp "$ROOT/tests/wine/titlebar.toml" "$cfg"
+    CONFIG=$cfg scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      terminal_menu() { xdotool mousemove --window "$WID" 300 100 click 3; sleep 1.0; }
+      title_bar_choice() {
+        terminal_menu
+        xdotool mousemove 354 321; sleep 0.8
+        xdotool mousemove "$1" "$2" click 1; sleep 1.0
+      }
+      terminal_menu; shot_screen "$name"; xdotool key Escape; sleep 0.5
+      title_bar_choice 516 353    # No title bar
+      has_line "$cfg" '^title_bar = "none"$' "$name: no title bar saved"
+      xdotool mousemove --window "$WID" 400 300; sleep 8;         shot "$name-bare"
+      xdotool mousemove --window "$WID" 400 2; sleep 1.2;         shot "$name-bare-top"
+      same "$name-bare-top" "$name-bare"
+      title_bar_choice 532 337    # Windows title bar
+      has_line "$cfg" '^title_bar = "native"$' "$name: title bar brought back"
+      mittens_stop
+      check "$name"
+    fi
+  fi
+
+  # The Settings window: its first page, Apply writes the changed setting and nothing else,
+  # and Escape closes it.
+  name=$(n settings-window)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    cfg=$OUT/$name.toml
+    cp "$ROOT/tests/wine/config.toml" "$cfg"
+    CONFIG=$cfg scenario "$name" $renderer shell_session.ans
+    if [ -n "$WID" ]; then
+      settings_window() { xdotool search --onlyvisible --name '^mittens settings' 2>/dev/null | tail -1; }
+      xdotool mousemove 1200 880     # the pointer lights up the button it is over
+      key ctrl+shift+comma; sleep 2
+      dialog=$(settings_window)
+      if [ -z "$dialog" ]; then echo "FAILED   $name: no Settings window"; FAILED=1
+      else
+        shot_screen "$name"
+        xdotool mousemove --window "$dialog" 339 71 click 1; sleep 0.5     # Transparency: High
+        xdotool mousemove --window "$dialog" 501 390 click 1; sleep 1.5    # Apply
+        has_line "$cfg" '^opacity = 80$' "$name: the changed setting saved"
+        added=$(diff "$ROOT/tests/wine/config.toml" "$cfg" | grep -c '^>')
+        if [ "$added" -eq 1 ]; then echo "ok       $name: nothing else written"
+        else echo "FAILED   $name: $added lines written"; FAILED=1; fi
+        xdotool key Escape; sleep 3
+        if [ -z "$(settings_window)" ]; then echo "ok       $name: Escape closes it"
+        else echo "FAILED   $name: still open after Escape"; FAILED=1; fi
+        check "$name"
+      fi
+      mittens_stop
+    fi
+  fi
+
+  # dropdown = false: --dropdown gives the same window as a plain start.
+  name=$(n dropdown-off)
+  if [[ -z $FILTER || $name == *$FILTER* ]]; then
+    cfg=$OUT/$name.toml
+    { cat "$ROOT/tests/wine/config.toml"; echo 'dropdown = false'; } > "$cfg"
+    CONFIG=$cfg SETTLE=8 scenario "$name" $renderer shell_session.ans --dropdown
+    shot_screen "$name"; mittens_stop
+    scenario "$name-plain" $renderer shell_session.ans
+    shot_screen "$name-plain"; mittens_stop
+    same "$name" "$name-plain"
   fi
 
   # The cursor trail: click the other pane so the cursor jumps, then look at

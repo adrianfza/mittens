@@ -1,12 +1,34 @@
-//! The program icon as a Windows resource: reads an `.ico` file and writes the COFF object that
-//! `build.rs` hands to the linker. Plain `std`, so the build script and the tests share it.
+//! The program icon and manifest as Windows resources: reads an `.ico` file and writes the COFF
+//! object that `build.rs` hands to the linker. Plain `std`, so the build script and the tests share
+//! it.
 
 /// The id of the icon group; Explorer shows the lowest id as the program's icon.
 pub const ICON_ID: u16 = 1;
 
+/// Asks for the current look of buttons and lists (in the Settings window) and says mittens was
+/// made for Windows 10 and newer.
+pub const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0"
+        processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+</assembly>
+"#;
+
 const LANGUAGE_EN_US: u32 = 0x0409;
 const RT_ICON: u32 = 3;
 const RT_GROUP_ICON: u32 = 14;
+const RT_MANIFEST: u32 = 24;
+/// The id Windows reads a program's own manifest from.
+const PROGRAM_MANIFEST_ID: u32 = 1;
 const MAX_IMAGES: usize = 255;
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 const BITMAP_INFO_HEADER_SIZE: u32 = 40;
@@ -112,8 +134,8 @@ pub fn parse_ico(bytes: &[u8]) -> Result<Vec<Image>, String> {
     Ok(images)
 }
 
-/// The object file (`.obj` or `.o`) whose `.rsrc` sections hold the icon group `ICON_ID` and its
-/// pictures.
+/// The object file (`.obj` or `.o`) whose `.rsrc` sections hold the icon group `ICON_ID`, its
+/// pictures and [`MANIFEST`].
 pub fn coff_object(arch: Arch, images: &[Image]) -> Vec<u8> {
     assert!(
         (1..=MAX_IMAGES).contains(&images.len()),
@@ -195,6 +217,7 @@ impl Blobs {
             blobs.push(&image.data);
         }
         blobs.push(&group_directory(images));
+        blobs.push(MANIFEST.as_bytes());
         blobs
     }
 
@@ -236,7 +259,12 @@ impl Tree {
     }
 
     fn root_size() -> usize {
-        DIRECTORY_HEADER + 2 * DIRECTORY_ENTRY
+        DIRECTORY_HEADER + 3 * DIRECTORY_ENTRY
+    }
+
+    /// Every picture, the icon group and the manifest.
+    fn resources(&self) -> usize {
+        self.pictures + 2
     }
 
     fn picture_types_at(&self) -> usize {
@@ -247,8 +275,12 @@ impl Tree {
         self.picture_types_at() + DIRECTORY_HEADER + self.pictures * DIRECTORY_ENTRY
     }
 
-    fn names_at(&self) -> usize {
+    fn manifest_type_at(&self) -> usize {
         self.group_type_at() + DIRECTORY_HEADER + DIRECTORY_ENTRY
+    }
+
+    fn names_at(&self) -> usize {
+        self.manifest_type_at() + DIRECTORY_HEADER + DIRECTORY_ENTRY
     }
 
     fn name_size() -> usize {
@@ -256,17 +288,17 @@ impl Tree {
     }
 
     fn data_entries_at(&self) -> usize {
-        self.names_at() + (self.pictures + 1) * Self::name_size()
+        self.names_at() + self.resources() * Self::name_size()
     }
 
     fn entry_offsets(&self) -> impl Iterator<Item = usize> + use<> {
         let first = self.data_entries_at();
-        (0..=self.pictures).map(move |n| first + n * DATA_ENTRY)
+        (0..self.resources()).map(move |n| first + n * DATA_ENTRY)
     }
 
     fn bytes(&self, blobs: &Blobs) -> Vec<u8> {
         let mut out = Vec::new();
-        directory(&mut out, 2);
+        directory(&mut out, 3);
         entry(
             &mut out,
             RT_ICON,
@@ -276,6 +308,11 @@ impl Tree {
             &mut out,
             RT_GROUP_ICON,
             SUBDIRECTORY_FLAG | self.group_type_at() as u32,
+        );
+        entry(
+            &mut out,
+            RT_MANIFEST,
+            SUBDIRECTORY_FLAG | self.manifest_type_at() as u32,
         );
 
         directory(&mut out, self.pictures);
@@ -292,7 +329,15 @@ impl Tree {
             SUBDIRECTORY_FLAG | group_name as u32,
         );
 
-        for n in 0..=self.pictures {
+        directory(&mut out, 1);
+        let manifest_name = group_name + Self::name_size();
+        entry(
+            &mut out,
+            PROGRAM_MANIFEST_ID,
+            SUBDIRECTORY_FLAG | manifest_name as u32,
+        );
+
+        for n in 0..self.resources() {
             directory(&mut out, 1);
             let at = self.data_entries_at() + n * DATA_ENTRY;
             entry(&mut out, LANGUAGE_EN_US, at as u32);
@@ -306,7 +351,7 @@ impl Tree {
         }
         debug_assert_eq!(
             out.len(),
-            self.data_entries_at() + (self.pictures + 1) * DATA_ENTRY
+            self.data_entries_at() + self.resources() * DATA_ENTRY
         );
         out
     }
@@ -596,7 +641,7 @@ mod tests {
             let object = Object::read(&bytes);
             assert_eq!(object.machine, arch.machine());
             let found = walk(&object, arch.relocation());
-            assert_eq!(found.len(), images.len() + 1);
+            assert_eq!(found.len(), images.len() + 2);
         }
     }
 
@@ -669,7 +714,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                "@feat.00", ".rsrc$01", ".rsrc$02", "$R000000", "$R000001", "$R000002", "$R000003"
+                "@feat.00", ".rsrc$01", ".rsrc$02", "$R000000", "$R000001", "$R000002", "$R000003",
+                "$R000004"
             ]
         );
         assert_eq!(symbols[0].section, SYMBOL_ABSOLUTE);
@@ -691,7 +737,7 @@ mod tests {
         for (arch, kind) in [(Arch::X86, 7), (Arch::X64, 3), (Arch::Arm64, 2)] {
             let bytes = coff_object(arch, &sample());
             let object = Object::read(&bytes);
-            assert_eq!(object.resolved_data_rvas(kind).len(), 4);
+            assert_eq!(object.resolved_data_rvas(kind).len(), 5);
         }
     }
 
@@ -708,7 +754,20 @@ mod tests {
     fn one_picture_is_enough() {
         let bytes = coff_object(Arch::X64, &[image(32, png(32, 3))]);
         let found = walk(&Object::read(&bytes), Arch::X64.relocation());
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
+    }
+
+    #[test]
+    fn the_manifest_is_where_windows_looks_for_it() {
+        let bytes = coff_object(Arch::X64, &sample());
+        let found = walk(&Object::read(&bytes), Arch::X64.relocation());
+        let manifests: Vec<&Found> = found.iter().filter(|f| f.kind == RT_MANIFEST).collect();
+        assert_eq!(manifests.len(), 1);
+        assert_eq!(manifests[0].id, PROGRAM_MANIFEST_ID);
+        assert_eq!(manifests[0].language, LANGUAGE_EN_US);
+        assert_eq!(manifests[0].data, MANIFEST.as_bytes());
+        let kinds: Vec<u32> = found.iter().map(|f| f.kind).collect();
+        assert!(kinds.is_sorted(), "Windows searches the types by halving");
     }
 
     #[test]

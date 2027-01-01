@@ -38,9 +38,9 @@ and the mistake is printed in the window with its line number. Fix it and save
 again. (`--shell` and `--profile` from the command line keep winning over the
 file.)
 
-The title bar menu (see [The title bar](title-bar.md)) changes a few settings
-while it runs and saves the change into this file, keeping your comments and the
-order of your lines.
+The [Settings window and the right-click menu](settings.md) change settings while
+it runs and save the change into this file, keeping your comments and the order
+of your lines.
 
 ## Shell
 
@@ -82,7 +82,7 @@ shell = "zsh"
 
 Only `name` and `shell` are needed. The first nine profiles open in a new tab with
 `new_tab_profile_1` to `new_tab_profile_9` (see [Shortcuts](shortcuts.md)) or from
-the title bar menu, and `mittens --profile work` starts one. Which one wins: a
+the right-click menu, and `mittens --profile work` starts one. Which one wins: a
 profile named on the command line, then `--shell`, then `default_profile`, then
 `shell`.
 
@@ -114,10 +114,13 @@ bar and the lines between panes keep the window's colors.
 | `padding` | `6` | Pixels around the text. A program that paints its own background (nvim) keeps it there: the margin takes the color of the cells next to it. Above and below, the blocks of a status line or tab line are not stretched: there the margin takes the line's most common color. |
 | `columns`, `rows` | `110`, `30` | The size the window starts with, in cells. |
 | `dark_title_bar` | `true` | Dark Windows title bar (when `title_bar = "native"`). |
-| `title_bar` | `"hover"` | `"hover"`: no title bar until the pointer rests at the top edge. `"native"`: the usual Windows one. |
+| `title_bar` | `"hover"` | `"hover"`: no title bar until the pointer rests at the top edge. `"native"`: the usual Windows one. `"none"`: no title bar at all ([the ways back](settings.md#no-title-bar)). |
 | `title_bar_delay` | `100` | Milliseconds the pointer must rest at the top edge before the bar slides in (0 to 5000). |
 | `title_bar_hide_delay` | `250` | Milliseconds after the pointer leaves before the bar slides away (0 to 5000). |
 | `title_bar_animation` | `160` | Milliseconds the bar takes to slide in or out; `0` shows and hides it at once (0 to 2000). |
+| `opacity` | `100` | How solid the window is, in percent (20 to 100). Below 100 it is see-through, text included ([Transparency](settings.md#transparency)). |
+| `opaque_when_focused` | `false` | Keep a see-through window solid while you are typing in it. |
+| `dropdown` | `true` | `false`: no drop-down window; `--dropdown` then opens a normal one. |
 | `dropdown_hotkey` | ``"win+`"`` | The key of the [drop-down window](getting-started.md#drop-down-window) (`--dropdown`). It needs `ctrl`, `alt` or `win`, or is an F key, like `"ctrl+alt+space"` or `"f9"`. |
 | `dropdown_height` | `50` | How much of the screen's height the drop-down window takes, in percent (20 to 100). |
 | `dropdown_animation` | `150` | Milliseconds it takes to slide; `0` shows and hides it at once (0 to 2000). |
@@ -143,7 +146,7 @@ See [Appearance](appearance.md) for how the trail behaves.
 | Key | Default | |
 |---|---|---|
 | `copy_on_select` | `false` | Copy to the clipboard as soon as the mouse button is let go. |
-| `right_click` | `"paste"` | `"paste"`: a right click copies the selection if there is one, otherwise pastes. `"none"`: does nothing. |
+| `right_click` | `"menu"` | `"menu"`: a right click opens [the menu](settings.md#the-right-click-menu). `"paste"`: it copies the selection if there is one, otherwise pastes. `"none"`: does nothing. With `"paste"` or `"none"`, Ctrl+right-click still opens the menu. |
 | `smooth_scroll` | `true` | A touchpad or a fine wheel moves the scrollback by pixels. `false`: by whole lines. See [Scrolling](mouse.md#scrolling). |
 
 See [Mouse and clipboard](mouse.md).

@@ -9,7 +9,8 @@ Git Bash, PowerShell, cmd and WSL, and `pacman` works inside it through MSYS2.
 Direct3D 11 renderer with a GDI fallback, real VT emulation (nvim, htop, less,
 tmux), splits and tabs like kitty, the cursor trail, Nerd Font icons built in,
 mouse selection, copy and paste, links, keyboard hints for links and paths, mouse support for programs, a title bar
-that stays hidden until you point at the top edge, 13 color themes, shell
+that stays hidden until you point at the top edge (or is gone altogether), a right-click menu and a
+Settings window, transparency, 13 color themes, shell
 profiles, a layout you can save and reopen, a drop-down window on a key, "Open mittens here" in Explorer, and a config file with every option
 explained that **applies the moment you save it**. See the [roadmap](docs/roadmap.md).
 
@@ -47,6 +48,7 @@ Everything is in [docs/](docs/index.md), one page for one thing:
 | [Shortcuts](docs/shortcuts.md) | Every key and command, and how to change them |
 | [Mouse and clipboard](docs/mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
 | [Hints](docs/hints.md) | Picking a link, path, commit hash or IP address from the screen with the keyboard |
+| [Settings window and menu](docs/settings.md) | The right-click menu, the Settings window, transparency, no title bar |
 | [The title bar](docs/title-bar.md) | The hidden title bar and its right-click menu |
 | [What mittens has](docs/features.md) | The list of things a good terminal has, which ones mittens has, and what is missing |
 | [Notes on tmux](docs/tmux-notes.md) | What tmux does for search, panes and status, and what mittens still lacks |
@@ -80,7 +82,8 @@ font_family = "Cascadia Mono"
 font_size = 12
 theme = "catppuccin-mocha"       # 13 bundled, or your own file in themes\
 cursor_trail = 3                 # ms the cursor must stay put; 0 = off
-title_bar = "hover"              # "native" keeps the normal Windows title bar
+title_bar = "hover"              # "native": the Windows one; "none": no title bar
+opacity = 100                    # 20 to 100; below 100 the window is see-through
 
 [colors]
 cursor = "#f5e0dc"               # change single colors on top of the theme
@@ -129,7 +132,8 @@ src/
   layout_file.rs saving the tabs and splits, and opening them again
   chrome.rs      the lines between panes and the tab bar, drawn as text
   titlebar.rs    the hidden title bar: reveal timing, drawing, buttons
-  menu.rs        the title bar's right-click menu (what it contains and does)
+  menu.rs        the right-click menus (what they contain and do)
+  options.rs     the Settings window: its fields and what each one writes
   trail.rs       the cursor trail (the maths; the renderers draw it)
   cmap.rs        which characters a font has (TrueType cmap)
   boxdraw.rs     pixel-exact box drawing, blocks, braille, powerline

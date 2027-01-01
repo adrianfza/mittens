@@ -1,6 +1,7 @@
-//! The right-click menu of the title bar.
+//! The right-click menus: the terminal's and the title bar's.
 
-use crate::config::{TabBarMode, TitleBarMode, themes};
+use crate::config::{CursorStyle, OPACITY_LEVELS, TabBarMode, TitleBarMode, themes};
+use crate::keymap::{Command, Keymap};
 use crate::layout_file::FILE_NAME;
 
 /// What an entry does.
@@ -12,25 +13,33 @@ pub enum Choice {
     Minimize,
     Maximize,
     CopyTitle,
+    /// The same as pressing the command's shortcut.
+    Run(Command),
     TabBar(TabBarMode),
     TitleBar(TitleBarMode),
+    Opacity(u32),
+    OpaqueWhenFocused,
+    Cursor(CursorStyle),
     CursorTrail,
     CopyOnSelect,
     Theme(&'static str),
     NewTabProfile(u8),
     SaveLayout,
     LayoutAtStart,
-    Options,
+    OpenConfig,
     NewWindow,
     Close,
 }
 
-/// What the menu needs to know to draw itself.
+/// What a menu needs to know to draw itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
     pub maximized: bool,
     pub tab_bar: TabBarMode,
     pub title_bar: TitleBarMode,
+    pub opacity: u32,
+    pub opaque_when_focused: bool,
+    pub cursor: CursorStyle,
     /// `cursor_trail` is not 0.
     pub trail: bool,
     pub copy_on_select: bool,
@@ -38,6 +47,8 @@ pub struct State {
     pub layout_at_start: bool,
     /// The window is the drop-down one, which has no frame to move or resize.
     pub dropdown: bool,
+    /// Text is selected in the active pane.
+    pub selection: bool,
     /// The bundled theme in use ("" for mittens' own colors or one of your own themes: none of the
     /// entries is ticked then).
     pub theme: &'static str,
@@ -50,7 +61,7 @@ pub struct Item {
     pub choice: Choice,
     pub label: String,
     /// Shortcut shown at the right ("Alt+F4"), or "".
-    pub hint: &'static str,
+    pub hint: String,
     pub checked: bool,
     /// Drawn as a round dot instead of a tick (one of a set).
     pub radio: bool,
@@ -71,7 +82,7 @@ fn item(choice: Choice, label: &str) -> Entry {
     Entry::Item(Item {
         choice,
         label: label.to_string(),
-        hint: "",
+        hint: String::new(),
         checked: false,
         radio: false,
         enabled: true,
@@ -88,6 +99,12 @@ fn with(entry: Entry, f: impl FnOnce(&mut Item)) -> Entry {
     }
 }
 
+fn run(command: Command, label: &str, keys: &Keymap) -> Entry {
+    with(item(Choice::Run(command), label), |i| {
+        i.hint = keys.label(command)
+    })
+}
+
 fn radio(choice: Choice, label: &str, on: bool) -> Entry {
     with(item(choice, label), |i| {
         i.radio = true;
@@ -97,6 +114,13 @@ fn radio(choice: Choice, label: &str, on: bool) -> Entry {
 
 fn toggle(choice: Choice, label: &str, on: bool) -> Entry {
     with(item(choice, label), |i| i.checked = on)
+}
+
+fn submenu(label: &str, entries: Vec<Entry>) -> Entry {
+    Entry::Submenu {
+        label: label.to_string(),
+        entries,
+    }
 }
 
 fn theme_entries(s: &State) -> Vec<Entry> {
@@ -114,33 +138,77 @@ fn theme_entries(s: &State) -> Vec<Entry> {
     out
 }
 
-/// The entries of the menu, top to bottom.
-pub fn build(s: &State) -> Vec<Entry> {
-    let mut entries = all_entries(s);
-    if s.dropdown {
-        entries.retain(|e| !needs_a_frame(e));
-        if entries.first() == Some(&Entry::Separator) {
-            entries.remove(0);
-        }
-    }
-    entries
+fn transparency_entries(s: &State) -> Vec<Entry> {
+    let mut out: Vec<Entry> = OPACITY_LEVELS
+        .iter()
+        .map(|&(name, percent)| radio(Choice::Opacity(percent), name, s.opacity == percent))
+        .collect();
+    out.push(Entry::Separator);
+    out.push(toggle(
+        Choice::OpaqueWhenFocused,
+        "Solid while typing in it",
+        s.opaque_when_focused,
+    ));
+    out
 }
 
-fn needs_a_frame(entry: &Entry) -> bool {
-    match entry {
-        Entry::Item(i) => matches!(
-            i.choice,
-            Choice::Restore | Choice::Move | Choice::Size | Choice::Minimize | Choice::Maximize
+fn cursor_entries(s: &State) -> Vec<Entry> {
+    let shape = |style: CursorStyle, label| radio(Choice::Cursor(style), label, s.cursor == style);
+    vec![
+        shape(CursorStyle::Beam, "Line"),
+        shape(CursorStyle::Block, "Block"),
+        shape(CursorStyle::Underline, "Underline"),
+        Entry::Separator,
+        toggle(Choice::CursorTrail, "Trail when it jumps", s.trail),
+    ]
+}
+
+fn tab_bar_entries(s: &State) -> Vec<Entry> {
+    let mode = |m: TabBarMode, label| radio(Choice::TabBar(m), label, s.tab_bar == m);
+    vec![
+        mode(TabBarMode::Auto, "Auto (with 2 or more tabs)"),
+        mode(TabBarMode::Always, "Always"),
+        mode(TabBarMode::Never, "Never"),
+    ]
+}
+
+fn title_bar_entries(s: &State) -> Vec<Entry> {
+    let mode = |m: TitleBarMode, label| radio(Choice::TitleBar(m), label, s.title_bar == m);
+    vec![
+        mode(
+            TitleBarMode::Hover,
+            "Hidden, shown when the pointer rests at the top",
         ),
-        Entry::Submenu { entries, .. } => items(entries)
-            .iter()
-            .any(|i| matches!(i.choice, Choice::TitleBar(_))),
-        Entry::Separator => false,
-    }
+        mode(TitleBarMode::Native, "Windows title bar"),
+        mode(TitleBarMode::None, "No title bar"),
+    ]
 }
 
-fn all_entries(s: &State) -> Vec<Entry> {
-    use Entry::{Separator, Submenu};
+/// The part both menus share: the settings people change most, and the way to all the others.
+fn settings_entries(s: &State, keys: &Keymap) -> Vec<Entry> {
+    let mut out = vec![
+        submenu("Theme", theme_entries(s)),
+        submenu("Transparency", transparency_entries(s)),
+        submenu("Cursor", cursor_entries(s)),
+        submenu("Tab bar", tab_bar_entries(s)),
+    ];
+    if !s.dropdown {
+        out.push(submenu("Title bar", title_bar_entries(s)));
+    }
+    out.push(toggle(
+        Choice::CopyOnSelect,
+        "Copy on select",
+        s.copy_on_select,
+    ));
+    out.push(run(Command::Settings, "Settings…", keys));
+    out.push(item(Choice::OpenConfig, "Open config file"));
+    out
+}
+
+fn frame_entries(s: &State) -> Vec<Entry> {
+    if s.dropdown {
+        return Vec::new();
+    }
     vec![
         with(item(Choice::Restore, "Restore"), |i| {
             i.enabled = s.maximized
@@ -151,72 +219,24 @@ fn all_entries(s: &State) -> Vec<Entry> {
         with(item(Choice::Maximize, "Maximize"), |i| {
             i.enabled = !s.maximized
         }),
-        Separator,
-        item(Choice::CopyTitle, "Copy Title"),
-        Separator,
-        Submenu {
-            label: "Tab bar".into(),
-            entries: vec![
-                radio(
-                    Choice::TabBar(TabBarMode::Auto),
-                    "Auto (with 2 or more tabs)",
-                    s.tab_bar == TabBarMode::Auto,
-                ),
-                radio(
-                    Choice::TabBar(TabBarMode::Always),
-                    "Always",
-                    s.tab_bar == TabBarMode::Always,
-                ),
-                radio(
-                    Choice::TabBar(TabBarMode::Never),
-                    "Never",
-                    s.tab_bar == TabBarMode::Never,
-                ),
-            ],
-        },
-        Submenu {
-            label: "Title bar".into(),
-            entries: vec![
-                radio(
-                    Choice::TitleBar(TitleBarMode::Hover),
-                    "Hidden, shown when the pointer rests at the top",
-                    s.title_bar == TitleBarMode::Hover,
-                ),
-                radio(
-                    Choice::TitleBar(TitleBarMode::Native),
-                    "Windows title bar",
-                    s.title_bar == TitleBarMode::Native,
-                ),
-            ],
-        },
-        toggle(Choice::CursorTrail, "Cursor trail", s.trail),
-        toggle(Choice::CopyOnSelect, "Copy on select", s.copy_on_select),
-        Submenu {
-            label: "Theme".into(),
-            entries: theme_entries(s),
-        },
-        item(Choice::Options, "Options…"),
-        Separator,
+        Entry::Separator,
     ]
-    .into_iter()
-    .chain(profile_entries(s))
-    .chain([
+}
+
+fn layout_entries(s: &State) -> [Entry; 2] {
+    [
         item(Choice::SaveLayout, "Save Layout"),
         toggle(
             Choice::LayoutAtStart,
             "Open Layout at Start",
             s.layout_at_start,
         ),
-        Separator,
-        item(Choice::NewWindow, "New Window"),
-        with(item(Choice::Close, "Close"), |i| i.hint = "Alt+F4"),
-    ])
-    .collect()
+    ]
 }
 
-fn profile_entries(s: &State) -> Vec<Entry> {
+fn profile_entry(s: &State) -> Option<Entry> {
     if s.profiles.is_empty() {
-        return Vec::new();
+        return None;
     }
     let entries = s
         .profiles
@@ -225,13 +245,58 @@ fn profile_entries(s: &State) -> Vec<Entry> {
         .enumerate()
         .map(|(i, name)| item(Choice::NewTabProfile(i as u8 + 1), name))
         .collect();
-    vec![
-        Entry::Submenu {
-            label: "New Tab with Profile".into(),
-            entries,
-        },
-        Entry::Separator,
+    Some(submenu("New Tab with Profile", entries))
+}
+
+fn closing_entries(close: &str) -> [Entry; 2] {
+    [
+        item(Choice::NewWindow, "New Window"),
+        with(item(Choice::Close, close), |i| i.hint = "Alt+F4".into()),
     ]
+}
+
+/// The menu of a right click in the terminal, top to bottom.
+pub fn terminal(s: &State, keys: &Keymap) -> Vec<Entry> {
+    let mut out = vec![
+        with(run(Command::Copy, "Copy", keys), |i| {
+            i.enabled = s.selection
+        }),
+        run(Command::Paste, "Paste", keys),
+        run(Command::SelectAll, "Select All", keys),
+        run(Command::Search, "Find…", keys),
+        Entry::Separator,
+        run(Command::NewTab, "New Tab", keys),
+        run(Command::SplitRight, "Split Right", keys),
+        run(Command::SplitDown, "Split Down", keys),
+        run(Command::ClosePane, "Close Pane", keys),
+    ];
+    out.extend(profile_entry(s));
+    out.push(Entry::Separator);
+    out.extend(settings_entries(s, keys));
+    out.push(Entry::Separator);
+    let mut window = frame_entries(s);
+    window.push(item(Choice::CopyTitle, "Copy Title"));
+    window.extend(layout_entries(s));
+    out.push(submenu("Window", window));
+    out.extend(closing_entries("Close Window"));
+    out
+}
+
+/// The menu of a right click on the title bar, top to bottom.
+pub fn title(s: &State, keys: &Keymap) -> Vec<Entry> {
+    let mut out = frame_entries(s);
+    out.push(item(Choice::CopyTitle, "Copy Title"));
+    out.push(Entry::Separator);
+    out.extend(settings_entries(s, keys));
+    out.push(Entry::Separator);
+    if let Some(profiles) = profile_entry(s) {
+        out.push(profiles);
+        out.push(Entry::Separator);
+    }
+    out.extend(layout_entries(s));
+    out.push(Entry::Separator);
+    out.extend(closing_entries("Close"));
+    out
 }
 
 /// The line of `config.toml` an entry changes: its key and the new value as TOML text.
@@ -239,6 +304,11 @@ pub fn setting(choice: Choice, s: &State) -> Option<(&'static str, String)> {
     match choice {
         Choice::TabBar(m) => Some(("tab_bar", format!("\"{}\"", m.name()))),
         Choice::TitleBar(m) => Some(("title_bar", format!("\"{}\"", m.name()))),
+        Choice::Opacity(percent) => Some(("opacity", percent.to_string())),
+        Choice::OpaqueWhenFocused => {
+            Some(("opaque_when_focused", (!s.opaque_when_focused).to_string()))
+        }
+        Choice::Cursor(style) => Some(("cursor_style", format!("\"{}\"", style.name()))),
         Choice::CursorTrail => Some((
             "cursor_trail",
             if s.trail { 0 } else { TRAIL_ON }.to_string(),
@@ -269,128 +339,236 @@ pub fn items(entries: &[Entry]) -> Vec<&Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Config, parse};
+    use crate::config::{Config, RightClick, parse};
 
     fn state() -> State {
         State {
             maximized: false,
             tab_bar: TabBarMode::Auto,
             title_bar: TitleBarMode::Hover,
+            opacity: 100,
+            opaque_when_focused: false,
+            cursor: CursorStyle::Beam,
             trail: true,
             copy_on_select: false,
             layout_at_start: false,
             dropdown: false,
+            selection: false,
             theme: "",
             profiles: vec![],
         }
+    }
+
+    fn keys() -> Keymap {
+        Keymap::defaults()
+    }
+
+    fn both(s: &State) -> [Vec<Entry>; 2] {
+        [terminal(s, &keys()), title(s, &keys())]
     }
 
     fn find(entries: &[Entry], c: Choice) -> &Item {
         items(entries).into_iter().find(|i| i.choice == c).unwrap()
     }
 
+    fn has(entries: &[Entry], c: Choice) -> bool {
+        items(entries).iter().any(|i| i.choice == c)
+    }
+
     #[test]
     fn restore_is_only_for_a_maximized_window() {
-        let normal = build(&state());
-        assert!(!find(&normal, Choice::Restore).enabled);
-        assert!(find(&normal, Choice::Maximize).enabled);
-        assert!(find(&normal, Choice::Move).enabled && find(&normal, Choice::Size).enabled);
-
-        let big = build(&State {
+        for normal in both(&state()) {
+            assert!(!find(&normal, Choice::Restore).enabled);
+            assert!(find(&normal, Choice::Maximize).enabled);
+            assert!(find(&normal, Choice::Move).enabled && find(&normal, Choice::Size).enabled);
+        }
+        for big in both(&State {
             maximized: true,
             ..state()
-        });
-        assert!(find(&big, Choice::Restore).enabled);
-        assert!(!find(&big, Choice::Maximize).enabled);
-        assert!(!find(&big, Choice::Move).enabled && !find(&big, Choice::Size).enabled);
-        assert!(find(&big, Choice::Minimize).enabled);
+        }) {
+            assert!(find(&big, Choice::Restore).enabled);
+            assert!(!find(&big, Choice::Maximize).enabled);
+            assert!(!find(&big, Choice::Move).enabled && !find(&big, Choice::Size).enabled);
+            assert!(find(&big, Choice::Minimize).enabled);
+        }
     }
 
     #[test]
     fn the_drop_down_window_has_no_frame_entries() {
-        let menu = build(&State {
+        for menu in both(&State {
             dropdown: true,
             ..state()
-        });
-        assert!(items(&menu).iter().all(|i| !matches!(
-            i.choice,
-            Choice::Restore
-                | Choice::Move
-                | Choice::Size
-                | Choice::Minimize
-                | Choice::Maximize
-                | Choice::TitleBar(_)
-        )));
-        assert_ne!(menu.first(), Some(&Entry::Separator));
-        assert!(find(&menu, Choice::CopyTitle).enabled);
-        assert!(find(&menu, Choice::Close).enabled);
+        }) {
+            assert!(items(&menu).iter().all(|i| !matches!(
+                i.choice,
+                Choice::Restore
+                    | Choice::Move
+                    | Choice::Size
+                    | Choice::Minimize
+                    | Choice::Maximize
+                    | Choice::TitleBar(_)
+            )));
+            assert_ne!(menu.first(), Some(&Entry::Separator));
+            assert!(find(&menu, Choice::CopyTitle).enabled);
+            assert!(find(&menu, Choice::Close).enabled);
+        }
+    }
+
+    #[test]
+    fn the_terminal_menu_edits_and_splits_with_the_usual_shortcuts() {
+        let menu = terminal(&state(), &keys());
+        let first: Vec<_> = menu
+            .iter()
+            .take(4)
+            .map(|e| match e {
+                Entry::Item(i) => (i.label.as_str(), i.hint.as_str()),
+                _ => ("", ""),
+            })
+            .collect();
+        assert_eq!(
+            first,
+            [
+                ("Copy", "Ctrl+Shift+C"),
+                ("Paste", "Ctrl+Shift+V"),
+                ("Select All", "Ctrl+Shift+A"),
+                ("Find…", "Ctrl+Shift+F"),
+            ]
+        );
+        assert!(!find(&menu, Choice::Run(Command::Copy)).enabled);
+        let selected = terminal(
+            &State {
+                selection: true,
+                ..state()
+            },
+            &keys(),
+        );
+        assert!(find(&selected, Choice::Run(Command::Copy)).enabled);
+        for command in [
+            Command::NewTab,
+            Command::SplitRight,
+            Command::SplitDown,
+            Command::ClosePane,
+        ] {
+            assert!(!find(&menu, Choice::Run(command)).hint.is_empty());
+        }
+        assert!(!has(&title(&state(), &keys()), Choice::Run(Command::Paste)));
+    }
+
+    #[test]
+    fn every_menu_leads_to_the_settings() {
+        for menu in both(&State {
+            dropdown: true,
+            ..state()
+        })
+        .into_iter()
+        .chain(both(&state()))
+        {
+            let settings = find(&menu, Choice::Run(Command::Settings));
+            assert_eq!(settings.hint, "Ctrl+Shift+,");
+            assert!(settings.enabled);
+            assert!(find(&menu, Choice::OpenConfig).enabled);
+        }
     }
 
     #[test]
     fn the_current_settings_are_ticked() {
-        let menu = build(&State {
+        for menu in both(&State {
             tab_bar: TabBarMode::Always,
-            title_bar: TitleBarMode::Native,
+            title_bar: TitleBarMode::None,
+            opacity: 88,
+            opaque_when_focused: true,
+            cursor: CursorStyle::Block,
             trail: false,
             copy_on_select: true,
             ..state()
-        });
-        assert!(find(&menu, Choice::TabBar(TabBarMode::Always)).checked);
-        assert!(!find(&menu, Choice::TabBar(TabBarMode::Auto)).checked);
-        assert!(find(&menu, Choice::TitleBar(TitleBarMode::Native)).checked);
-        assert!(!find(&menu, Choice::TitleBar(TitleBarMode::Hover)).checked);
-        assert!(!find(&menu, Choice::CursorTrail).checked);
-        assert!(find(&menu, Choice::CopyOnSelect).checked);
-        assert!(find(&menu, Choice::TabBar(TabBarMode::Never)).radio);
-        assert!(!find(&menu, Choice::CursorTrail).radio);
+        }) {
+            assert!(find(&menu, Choice::TabBar(TabBarMode::Always)).checked);
+            assert!(!find(&menu, Choice::TabBar(TabBarMode::Auto)).checked);
+            assert!(find(&menu, Choice::TitleBar(TitleBarMode::None)).checked);
+            assert!(!find(&menu, Choice::TitleBar(TitleBarMode::Hover)).checked);
+            assert!(find(&menu, Choice::Opacity(88)).checked);
+            assert!(!find(&menu, Choice::Opacity(100)).checked);
+            assert!(find(&menu, Choice::OpaqueWhenFocused).checked);
+            assert!(find(&menu, Choice::Cursor(CursorStyle::Block)).checked);
+            assert!(!find(&menu, Choice::Cursor(CursorStyle::Beam)).checked);
+            assert!(!find(&menu, Choice::CursorTrail).checked);
+            assert!(find(&menu, Choice::CopyOnSelect).checked);
+            assert!(find(&menu, Choice::TabBar(TabBarMode::Never)).radio);
+            assert!(!find(&menu, Choice::CursorTrail).radio);
+        }
     }
 
     #[test]
-    fn every_choice_is_in_the_menu_once() {
-        let menu = build(&state());
-        let all = items(&menu);
-        let mut seen = Vec::new();
-        for i in &all {
-            assert!(!seen.contains(&i.choice), "{:?} twice", i.choice);
-            seen.push(i.choice);
+    fn no_choice_is_in_a_menu_twice() {
+        for menu in both(&state()) {
+            let all = items(&menu);
+            let mut seen = Vec::new();
+            for i in &all {
+                assert!(!seen.contains(&i.choice), "{:?} twice", i.choice);
+                seen.push(i.choice);
+            }
+            for c in [
+                Choice::Restore,
+                Choice::Move,
+                Choice::Size,
+                Choice::Minimize,
+                Choice::Maximize,
+                Choice::CopyTitle,
+                Choice::CursorTrail,
+                Choice::CopyOnSelect,
+                Choice::OpaqueWhenFocused,
+                Choice::SaveLayout,
+                Choice::LayoutAtStart,
+                Choice::OpenConfig,
+                Choice::NewWindow,
+                Choice::Close,
+            ] {
+                assert!(seen.contains(&c), "{c:?} is missing");
+            }
+            assert!(all.iter().all(|i| !i.label.is_empty()));
         }
-        for c in [
-            Choice::Restore,
-            Choice::Move,
-            Choice::Size,
-            Choice::Minimize,
-            Choice::Maximize,
-            Choice::CopyTitle,
-            Choice::CursorTrail,
-            Choice::CopyOnSelect,
-            Choice::SaveLayout,
-            Choice::LayoutAtStart,
-            Choice::Options,
-            Choice::NewWindow,
-            Choice::Close,
-        ] {
-            assert!(seen.contains(&c), "{c:?} is missing");
-        }
-        assert!(all.iter().all(|i| !i.label.is_empty()));
     }
 
     #[test]
     fn the_settings_they_write_load_back_the_same() {
+        let written = |choice| {
+            let (k, v) = setting(choice, &state()).unwrap();
+            parse(&format!("{k} = {v}")).unwrap()
+        };
         for tab_bar in [TabBarMode::Auto, TabBarMode::Always, TabBarMode::Never] {
-            let (k, v) = setting(Choice::TabBar(tab_bar), &state()).unwrap();
-            let cfg = parse(&format!("{k} = {v}")).unwrap();
-            assert_eq!(cfg.window.tab_bar, tab_bar);
+            assert_eq!(written(Choice::TabBar(tab_bar)).window.tab_bar, tab_bar);
         }
-        for title_bar in [TitleBarMode::Hover, TitleBarMode::Native] {
-            let (k, v) = setting(Choice::TitleBar(title_bar), &state()).unwrap();
-            let cfg = parse(&format!("{k} = {v}")).unwrap();
-            assert_eq!(cfg.window.title_bar, title_bar);
+        for title_bar in [
+            TitleBarMode::Hover,
+            TitleBarMode::Native,
+            TitleBarMode::None,
+        ] {
+            assert_eq!(
+                written(Choice::TitleBar(title_bar)).window.title_bar,
+                title_bar
+            );
         }
+        for (_, percent) in OPACITY_LEVELS {
+            assert_eq!(written(Choice::Opacity(percent)).window.opacity, percent);
+        }
+        for style in [
+            CursorStyle::Block,
+            CursorStyle::Beam,
+            CursorStyle::Underline,
+        ] {
+            assert_eq!(written(Choice::Cursor(style)).cursor.style, style);
+        }
+        assert!(
+            written(Choice::OpaqueWhenFocused)
+                .window
+                .opaque_when_focused
+        );
+        assert_eq!(Config::default().mouse.right_click, RightClick::Menu);
     }
 
     #[test]
     fn every_bundled_theme_can_be_picked_and_loads_back() {
-        let menu = build(&state());
+        let menu = terminal(&state(), &keys());
         let picked = |name: &str| {
             items(&menu)
                 .into_iter()
@@ -415,49 +593,57 @@ mod tests {
 
     #[test]
     fn profiles_get_a_submenu_only_when_there_are_some() {
-        let none = build(&state());
-        assert!(
-            items(&none)
-                .iter()
-                .all(|i| !matches!(i.choice, Choice::NewTabProfile(_)))
-        );
+        for none in both(&state()) {
+            assert!(
+                items(&none)
+                    .iter()
+                    .all(|i| !matches!(i.choice, Choice::NewTabProfile(_)))
+            );
+        }
         let many: Vec<String> = (1..=12).map(|i| format!("p{i}")).collect();
-        let menu = build(&State {
+        for menu in both(&State {
             profiles: many,
             ..state()
-        });
-        let picks: Vec<_> = items(&menu)
-            .into_iter()
-            .filter_map(|i| match i.choice {
-                Choice::NewTabProfile(n) => Some((n, i.label.clone())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(picks.len(), 9);
-        assert_eq!(picks[0], (1, "p1".to_string()));
-        assert_eq!(picks[8], (9, "p9".to_string()));
+        }) {
+            let picks: Vec<_> = items(&menu)
+                .into_iter()
+                .filter_map(|i| match i.choice {
+                    Choice::NewTabProfile(n) => Some((n, i.label.clone())),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(picks.len(), 9);
+            assert_eq!(picks[0], (1, "p1".to_string()));
+            assert_eq!(picks[8], (9, "p9".to_string()));
+            let all = items(&menu);
+            assert_eq!(all[all.len() - 2].choice, Choice::NewWindow);
+            assert_eq!(all[all.len() - 1].choice, Choice::Close);
+        }
         assert_eq!(setting(Choice::NewTabProfile(1), &state()), None);
-        let all = items(&menu);
-        assert_eq!(all[all.len() - 2].choice, Choice::NewWindow);
-        assert_eq!(all[all.len() - 1].choice, Choice::Close);
     }
 
     #[test]
     fn the_current_theme_is_the_one_dot() {
-        let menu = build(&State {
-            theme: "nord",
-            ..state()
-        });
+        let menu = terminal(
+            &State {
+                theme: "nord",
+                ..state()
+            },
+            &keys(),
+        );
         let on: Vec<_> = items(&menu)
             .into_iter()
             .filter(|i| matches!(i.choice, Choice::Theme(_)) && i.checked)
             .collect();
         assert_eq!(on.len(), 1);
         assert_eq!(on[0].choice, Choice::Theme("nord"));
-        let menu = build(&State {
-            theme: "my-own-thing",
-            ..state()
-        });
+        let menu = terminal(
+            &State {
+                theme: "my-own-thing",
+                ..state()
+            },
+            &keys(),
+        );
         assert!(
             items(&menu)
                 .iter()
@@ -471,6 +657,7 @@ mod tests {
         let off = State {
             trail: false,
             copy_on_select: true,
+            opaque_when_focused: true,
             ..on.clone()
         };
         let (k, v) = setting(Choice::CursorTrail, &on).unwrap();
@@ -484,12 +671,19 @@ mod tests {
         assert!(parse(&format!("{k} = {v}")).unwrap().mouse.copy_on_select);
         let (k, v) = setting(Choice::CopyOnSelect, &off).unwrap();
         assert!(!parse(&format!("{k} = {v}")).unwrap().mouse.copy_on_select);
+        let (k, v) = setting(Choice::OpaqueWhenFocused, &off).unwrap();
+        assert!(
+            !parse(&format!("{k} = {v}"))
+                .unwrap()
+                .window
+                .opaque_when_focused
+        );
     }
 
     #[test]
     fn the_layout_switch_writes_the_saved_file_or_nothing() {
         let off = state();
-        assert!(!find(&build(&off), Choice::LayoutAtStart).checked);
+        assert!(!find(&title(&off, &keys()), Choice::LayoutAtStart).checked);
         let (k, v) = setting(Choice::LayoutAtStart, &off).unwrap();
         let cfg = parse(&format!("{k} = {v}")).unwrap();
         assert_eq!(cfg.shell.startup_session, FILE_NAME);
@@ -497,7 +691,7 @@ mod tests {
             layout_at_start: true,
             ..off
         };
-        assert!(find(&build(&on), Choice::LayoutAtStart).checked);
+        assert!(find(&title(&on, &keys()), Choice::LayoutAtStart).checked);
         let (k, v) = setting(Choice::LayoutAtStart, &on).unwrap();
         let cfg = parse(&format!("{k} = {v}")).unwrap();
         assert_eq!(cfg.shell.startup_session, "");
@@ -513,8 +707,9 @@ mod tests {
             Choice::Minimize,
             Choice::Maximize,
             Choice::CopyTitle,
+            Choice::Run(Command::Paste),
             Choice::SaveLayout,
-            Choice::Options,
+            Choice::OpenConfig,
             Choice::NewWindow,
             Choice::Close,
         ] {

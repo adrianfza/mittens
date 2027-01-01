@@ -98,7 +98,16 @@ pub(super) unsafe extern "system" fn wndproc(
                 return 0;
             }
             WM_TIMER if wp == TIMER_TRAIL => {
-                with_app(|a| a.redraw_now());
+                // Windows paints nothing for a hidden or minimized window, so a trail that was
+                // moving would never finish and its timer would keep waking the program.
+                let unseen = IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0;
+                with_app(|a| {
+                    if unseen {
+                        a.stop_trail();
+                    } else {
+                        a.redraw_now();
+                    }
+                });
                 return 0;
             }
             WM_TIMER if wp == TIMER_FRAME => {
@@ -143,7 +152,14 @@ pub(super) unsafe extern "system" fn wndproc(
                     Some(Down::Menu) => {
                         let mut pt = POINT { x, y };
                         ClientToScreen(hwnd, &mut pt);
-                        titlebar::pop_up(hwnd, pt.x, pt.y);
+                        titlebar::pop_up(hwnd, pt.x, pt.y, titlebar::Which::TitleBar);
+                    }
+                    Some(Down::MoveWindow) => {
+                        let mut pt = POINT { x, y };
+                        ClientToScreen(hwnd, &mut pt);
+                        let at = (pt.x as u16 as u32 | (pt.y as u16 as u32) << 16) as i32;
+                        ReleaseCapture();
+                        PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, at as isize);
                     }
                     _ => {}
                 }
@@ -186,7 +202,7 @@ pub(super) unsafe extern "system" fn wndproc(
                     && (wp == HTCAPTION as usize || wp == HTMAXBUTTON as usize) =>
             {
                 let (x, y) = (lp as i16 as i32, (lp >> 16) as i16 as i32);
-                titlebar::pop_up(hwnd, x, y);
+                titlebar::pop_up(hwnd, x, y, titlebar::Which::TitleBar);
                 return 0;
             }
             WM_APP_FRAME => {
@@ -200,13 +216,18 @@ pub(super) unsafe extern "system" fn wndproc(
                     WM_RBUTTONUP => mouse::Button::Right,
                     _ => mouse::Button::Middle,
                 };
-                let holding = with_app(|a| {
-                    a.on_button_up(button, x, y);
-                    a.pointer.holding() || a.drag.is_some()
+                let (menu, holding) = with_app(|a| {
+                    let menu = a.on_button_up(button, x, y);
+                    (menu, a.pointer.holding() || a.drag.is_some())
                 })
-                .unwrap_or(false);
+                .unwrap_or((false, false));
                 if !holding && GetCapture() == hwnd {
                     ReleaseCapture();
+                }
+                if menu {
+                    let mut pt = POINT { x, y };
+                    ClientToScreen(hwnd, &mut pt);
+                    titlebar::pop_up(hwnd, pt.x, pt.y, titlebar::Which::Terminal);
                 }
                 return 0;
             }
@@ -239,6 +260,7 @@ pub(super) unsafe extern "system" fn wndproc(
                     }
                     let id = a.tab().active;
                     a.report_focus(id, a.focused);
+                    a.apply_opacity();
                     a.redraw_now();
                 });
                 return 0;
@@ -266,7 +288,7 @@ pub(super) unsafe extern "system" fn wndproc(
             // A lone Alt press would otherwise open the (invisible) window menu.
             WM_SYSCOMMAND if (wp & 0xfff0) as u32 == SC_KEYMENU && lp == 0 => return 0,
             WM_SYSCOMMAND if (wp & 0xfff0) as u32 == titlebar::IDM_MENU => {
-                titlebar::pop_up_at_pointer(hwnd);
+                titlebar::pop_up_at_pointer(hwnd, titlebar::Which::Terminal);
                 return 0;
             }
             WM_SYSCOMMAND if (wp & 0xfff0) as u32 == titlebar::IDM_TITLE_BAR => {
@@ -274,7 +296,15 @@ pub(super) unsafe extern "system" fn wndproc(
                 return 0;
             }
             WM_APP_MENU => {
-                titlebar::pop_up_at_pointer(hwnd);
+                titlebar::pop_up_at_pointer(hwnd, titlebar::Which::Terminal);
+                return 0;
+            }
+            WM_APP_NORMAL => {
+                quake::become_normal(hwnd);
+                return 0;
+            }
+            WM_APP_SETTINGS => {
+                settings::open(hwnd);
                 return 0;
             }
             WM_APP_GPU => {

@@ -11,6 +11,17 @@ pub enum CursorStyle {
     Underline,
 }
 
+impl CursorStyle {
+    /// The word used in `config.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            CursorStyle::Block => "block",
+            CursorStyle::Beam => "beam",
+            CursorStyle::Underline => "underline",
+        }
+    }
+}
+
 /// The color of the cursor trail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "String")]

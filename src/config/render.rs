@@ -10,6 +10,17 @@ pub enum RendererChoice {
     Gdi,
 }
 
+impl RendererChoice {
+    /// The word used in `config.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            RendererChoice::Auto => "auto",
+            RendererChoice::Gpu => "gpu",
+            RendererChoice::Gdi => "gdi",
+        }
+    }
+}
+
 impl std::str::FromStr for RendererChoice {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, String> {

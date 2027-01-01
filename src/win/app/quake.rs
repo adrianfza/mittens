@@ -1,6 +1,8 @@
 //! The drop-down window on Windows: its system-wide key, and showing, sliding and hiding it.
 
-use super::*;
+use super::titlebar::set_frameless;
+use super::{settings, *};
+use crate::config::TitleBarMode;
 use crate::dropdown::{self, Hotkey, Step};
 use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 
@@ -124,6 +126,7 @@ fn show(hwnd: HWND, percent: u32, duration: u32) {
     if animate {
         slide(hwnd, rect, duration, true);
     }
+    unsafe { ShowOwnedPopups(hwnd, 1) };
 }
 
 fn hide(hwnd: HWND, duration: u32, back: HWND) {
@@ -131,6 +134,7 @@ fn hide(hwnd: HWND, duration: u32, back: HWND) {
     unsafe { GetWindowRect(hwnd, &mut r) };
     let rect = Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
     let above = screen(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }).above;
+    unsafe { ShowOwnedPopups(hwnd, 0) };
     if duration > 0 && !above {
         slide(hwnd, rect, duration, false);
     }
@@ -139,6 +143,32 @@ fn hide(hwnd: HWND, duration: u32, back: HWND) {
             SetForegroundWindow(back);
         }
         ShowWindow(hwnd, SW_HIDE);
+    }
+}
+
+/// Finishes `quake_off` outside the app's borrow: moving the window sends it messages.
+pub(super) fn become_normal(hwnd: HWND) {
+    unsafe {
+        let hidden = IsWindowVisible(hwnd) == 0;
+        // A hidden drop-down window waits above the screen.
+        let area = screen_under_pointer().area;
+        let flags = if hidden {
+            SWP_NOSIZE
+        } else {
+            SWP_NOMOVE | SWP_NOSIZE
+        };
+        SetWindowPos(
+            hwnd,
+            HWND_NOTOPMOST,
+            area.x,
+            area.y,
+            0,
+            0,
+            SWP_FRAMECHANGED | flags,
+        );
+        if hidden {
+            ShowWindow(hwnd, SW_SHOW);
+        }
     }
 }
 
@@ -153,7 +183,9 @@ pub(super) fn on_hotkey(hwnd: HWND) {
             GetForegroundWindow(),
         )
     };
-    let step = dropdown::step(visible, front == hwnd);
+    let settings = settings::window();
+    let ours = front == hwnd || (!settings.is_null() && front == settings);
+    let step = dropdown::step(visible, ours);
     if step != Step::Hide {
         with_app(|a| a.quake_came_from(front));
     }
@@ -178,6 +210,23 @@ impl App {
             && let Some(quake) = &mut self.quake
         {
             quake.back = front;
+        }
+    }
+
+    /// The drop-down window was turned off: give its key back and become a normal window.
+    pub(super) fn quake_off(&mut self) {
+        if self.quake.take().is_none() {
+            return;
+        }
+        unregister(self.hwnd);
+        set_frameless(self.cfg.window.title_bar != TitleBarMode::Native);
+        unsafe {
+            let shown = GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE;
+            let extended = GetWindowLongW(self.hwnd, GWL_EXSTYLE) as u32;
+            SetWindowLongW(self.hwnd, GWL_STYLE, (WS_OVERLAPPEDWINDOW | shown) as i32);
+            let extended = extended & !(WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+            SetWindowLongW(self.hwnd, GWL_EXSTYLE, extended as i32);
+            PostMessageW(self.hwnd, WM_APP_NORMAL, 0, 0);
         }
     }
 

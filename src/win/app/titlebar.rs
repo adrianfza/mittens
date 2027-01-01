@@ -1,5 +1,5 @@
 //! The hidden title bar: the window without its frame, the bar that shows when the pointer rests at
-//! the top, and its right-click menu.
+//! the top, and the right-click menus.
 
 use super::*;
 use crate::config::TitleBarMode;
@@ -205,7 +205,8 @@ impl App {
     }
 
     fn title_step(&mut self, pos: Option<(i32, i32)>, paced: bool) {
-        if !frameless() || MENU_OPEN.load(SeqCst) {
+        if !frameless() || MENU_OPEN.load(SeqCst) || self.cfg.window.title_bar == TitleBarMode::None
+        {
             return;
         }
         let now = self.now_ms();
@@ -523,10 +524,14 @@ impl App {
             maximized: unsafe { IsZoomed(self.hwnd) } != 0,
             tab_bar: self.cfg.window.tab_bar,
             title_bar: self.cfg.window.title_bar,
+            opacity: self.cfg.window.opacity,
+            opaque_when_focused: self.cfg.window.opaque_when_focused,
+            cursor: self.cfg.cursor.style,
             trail: self.cfg.cursor.trail > 0,
             copy_on_select: self.cfg.mouse.copy_on_select,
             layout_at_start: self.cfg.shell.startup_session == layout_file::FILE_NAME,
             dropdown: self.quake.is_some(),
+            selection: select::has_text(&self.active().terminal.term),
             theme: config::themes::builtin(&self.cfg.theme.name)
                 .map(|t| t.name)
                 .unwrap_or(""),
@@ -565,7 +570,10 @@ impl App {
                 let title = self.title_text();
                 set_clipboard_text(self.hwnd, &title);
             }
-            Choice::Options => self.open_config(),
+            Choice::Run(command) => {
+                self.run_command(command);
+            }
+            Choice::OpenConfig => self.open_config(),
             Choice::NewWindow => self.new_window(),
             Choice::TabBar(mode) => {
                 self.cfg.window.tab_bar = mode;
@@ -582,14 +590,23 @@ impl App {
             Choice::CopyOnSelect => {
                 self.cfg.mouse.copy_on_select = !state.copy_on_select;
             }
-            Choice::Theme(_) => {}
+            Choice::Theme(_)
+            | Choice::Cursor(_)
+            | Choice::Opacity(_)
+            | Choice::OpaqueWhenFocused => {}
             Choice::SaveLayout => self.save_layout(),
             Choice::LayoutAtStart => self.set_layout_at_start(!state.layout_at_start),
             Choice::NewTabProfile(n) => self.new_tab_profile(n),
         }
         if let Some((key, value)) = menu::setting(choice, &state) {
             self.save_setting(key, &value);
-            if matches!(choice, Choice::Theme(_)) {
+            if matches!(
+                choice,
+                Choice::Theme(_)
+                    | Choice::Cursor(_)
+                    | Choice::Opacity(_)
+                    | Choice::OpaqueWhenFocused
+            ) {
                 self.reload_config(true);
             }
         }
@@ -612,7 +629,7 @@ impl App {
         }
         let mode = match self.cfg.window.title_bar {
             TitleBarMode::Hover => TitleBarMode::Native,
-            TitleBarMode::Native => TitleBarMode::Hover,
+            TitleBarMode::Native | TitleBarMode::None => TitleBarMode::Hover,
         };
         let state = self.menu_state();
         self.run_choice(Choice::TitleBar(mode), state);
@@ -620,15 +637,21 @@ impl App {
 
     pub(super) fn set_title_mode(&mut self, mode: TitleBarMode) {
         self.cfg.window.title_bar = mode;
-        set_frameless(mode == TitleBarMode::Hover && self.quake.is_none());
+        set_frameless(mode != TitleBarMode::Native && self.quake.is_none());
         self.title_hide_now();
         if self.title.timer.take().is_some() {
             unsafe { KillTimer(self.hwnd, TIMER_TITLE) };
         }
         unsafe { PostMessageW(self.hwnd, WM_APP_FRAME, 0, 0) };
+        if mode == TitleBarMode::None && self.quake.is_none() {
+            self.notify_for(
+                "No title bar: right-click for the menu, Alt+drag to move",
+                8000,
+            );
+        }
     }
 
-    fn open_config(&self) {
+    pub(super) fn open_config(&self) {
         let Some(path) = self.config_file() else {
             return;
         };
@@ -679,7 +702,13 @@ impl App {
     }
 }
 
-pub(super) fn pop_up_at_pointer(hwnd: HWND) {
+#[derive(Clone, Copy)]
+pub(super) enum Which {
+    Terminal,
+    TitleBar,
+}
+
+pub(super) fn pop_up_at_pointer(hwnd: HWND, which: Which) {
     let mut pt = POINT { x: 0, y: 0 };
     let mut r: RECT = unsafe { std::mem::zeroed() };
     unsafe {
@@ -693,14 +722,20 @@ pub(super) fn pop_up_at_pointer(hwnd: HWND) {
             y: r.top + 40,
         };
     }
-    pop_up(hwnd, pt.x, pt.y);
+    pop_up(hwnd, pt.x, pt.y, which);
 }
 
-pub(super) fn pop_up(hwnd: HWND, x: i32, y: i32) {
-    let Some(state) = with_app(|a| a.menu_state()) else {
+pub(super) fn pop_up(hwnd: HWND, x: i32, y: i32, which: Which) {
+    let Some((entries, state)) = with_app(|a| {
+        let state = a.menu_state();
+        let entries = match which {
+            Which::Terminal => menu::terminal(&state, &a.keymap),
+            Which::TitleBar => menu::title(&state, &a.keymap),
+        };
+        (entries, state)
+    }) else {
         return;
     };
-    let entries = menu::build(&state);
     let mut ids = Vec::new();
     unsafe {
         let hmenu = build_menu(&entries, &mut ids);

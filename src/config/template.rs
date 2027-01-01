@@ -72,7 +72,8 @@ dark_title_bar = true
 
 # The title bar: "hover" hides it until the pointer rests at the top edge of the
 # window, the way Zen does; right click it for a menu. "native" always shows the
-# usual Windows one.
+# usual Windows one. "none" removes it: right click for the menu, Alt+drag moves
+# the window, Ctrl+Shift+, opens Settings.
 title_bar = "hover"
 # Milliseconds the pointer has to rest at the top edge before the bar slides in,
 # so moving past the edge doesn't open it.
@@ -82,12 +83,20 @@ title_bar_hide_delay = 250
 # Milliseconds the bar takes to slide in or out; 0 shows and hides it at once.
 title_bar_animation = 160
 
-# The drop-down window, started with `mittens --dropdown`: the key that calls it
-# from any program, the share of the screen's height it takes (20 to 100), and
-# the milliseconds it takes to slide (0 shows and hides it at once).
+# The drop-down window, started with `mittens --dropdown`: false turns it off
+# (--dropdown then opens a normal window). Then the key that calls it from any
+# program, the share of the screen's height it takes (20 to 100), and the
+# milliseconds it takes to slide (0 shows and hides it at once).
+dropdown = true
 dropdown_hotkey = "win+`"
 dropdown_height = 50
 dropdown_animation = 150
+
+# How solid the window is, in percent (20 to 100). Below 100 you see what is
+# behind it, text and all.
+opacity = 100
+# Make it fully solid while you are typing in it.
+opaque_when_focused = false
 
 # The tab bar at the top: "auto" shows it when there are two or more tabs.
 # "always" or "never" to force it.
@@ -129,9 +138,10 @@ cursor_trail_color = "#ffffff"
 #
 # Copy to the clipboard as soon as the mouse button is let go.
 copy_on_select = false
-# What a right click does: "paste" (it copies the selection first, if there
-# is one) or "none".
-right_click = "paste"
+# What a right click does: "menu" (copy, paste, split, theme, settings...),
+# "paste" (it copies the selection first, if there is one) or "none". In a
+# program that uses the mouse, hold Shift.
+right_click = "menu"
 # A touchpad (or a fine wheel) moves the scrollback by pixels; false moves it
 # by whole lines.
 smooth_scroll = true
@@ -188,11 +198,12 @@ renderer = "auto"
 #   ctrl+shift+d split right       ctrl+shift+e split down   ctrl+shift+enter split the longer way
 #   ctrl+shift+arrows move focus   ctrl+shift+alt+arrows resize pane
 #   ctrl+shift+z zoom pane         ctrl+tab / ctrl+shift+tab switch tab   alt+1..9 go to tab
+#   ctrl+shift+m menu              ctrl+shift+, settings window
 # Commands: new_tab close_pane close_tab split_right split_down split_auto
 #   focus_left/right/up/down next_pane prev_pane resize_left/right/up/down
 #   toggle_zoom next_tab prev_tab tab_1..tab_9 move_tab_left move_tab_right
 #   copy paste select_all font_bigger font_smaller font_reset scroll_page_up scroll_page_down
-#   toggle_tab_bar toggle_title_bar menu
+#   toggle_tab_bar toggle_title_bar menu settings
 [keys]
 # "ctrl+shift+t" = "new_tab"
 # "ctrl+shift+1" = "new_tab_profile_1"

@@ -46,8 +46,9 @@ Ctrl+V is deliberately not paste, because Neovim needs it for visual block mode.
 | Ctrl+Shift+H | `hints` (also `open_url_with_hints`) | Label the links, paths, hashes and addresses on screen, to open, copy or type one (see [Hints](hints.md)) |
 | Ctrl+Shift+S | `save_layout` | Save the tabs, splits and folders, to open them again ([Your usual layout](getting-started.md#your-usual-layout)) |
 | (none) | `toggle_tab_bar` | Show or hide the tab bar |
-| Ctrl+Shift+B | `toggle_title_bar` | Hidden title bar or the Windows one (saved in the config) |
-| Ctrl+Shift+M | `menu` | The title bar's menu, wherever the title bar is |
+| Ctrl+Shift+B | `toggle_title_bar` | Hidden title bar or the Windows one (saved in the config). With `title_bar = "none"` it brings the hidden one back |
+| Ctrl+Shift+M | `menu` | The [right-click menu](settings.md#the-right-click-menu), at the pointer |
+| Ctrl+Shift+, | `settings` (also `open_settings`) | The [Settings window](settings.md#the-settings-window) |
 
 The mouse wheel and the touchpad scroll back ([Scrolling](mouse.md#scrolling));
 in less, vim and other programs that use the alternate screen they send arrow

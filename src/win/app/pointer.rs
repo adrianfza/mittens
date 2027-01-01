@@ -2,7 +2,7 @@
 //! htop...), links, and what the wheel does.
 
 use super::*;
-use crate::config::RightClick;
+use crate::config::{RightClick, TitleBarMode};
 use crate::mouse::{self, Button, Clicks};
 use crate::select::{self, Edge, Hit};
 use crate::underline;
@@ -16,6 +16,7 @@ pub(super) enum Down {
     Capture,
     CloseWindow,
     Menu,
+    MoveWindow,
 }
 
 #[derive(Default)]
@@ -28,11 +29,12 @@ pub(super) struct Pointer {
     scroll_timer: bool,
     inside: bool,
     link: Option<(PaneId, Point, Point)>,
+    menu: bool,
 }
 
 impl Pointer {
     pub(super) fn holding(&self) -> bool {
-        self.select.is_some() || self.report.is_some()
+        self.select.is_some() || self.report.is_some() || self.menu
     }
 }
 
@@ -217,6 +219,10 @@ impl App {
             return self.title_button_down(button, x, y);
         }
 
+        if button == Button::Left && self.drags_the_window(current_mods()) {
+            return Down::MoveWindow;
+        }
+
         if self.bar_for(self.session.tabs.len()) && cy == 0 {
             if let Some(i) = chrome::tab_at(&self.layers.spans, cx) {
                 match button {
@@ -226,7 +232,7 @@ impl App {
                             return Down::CloseWindow;
                         }
                     }
-                    Button::Right => {}
+                    Button::Right => return self.menu_on_release(),
                 }
             }
             return Down::Nothing;
@@ -265,6 +271,7 @@ impl App {
 
         match button {
             Button::Left => self.left_press(id, hit, (x, y), mods),
+            Button::Right if self.right_click_opens_menu(mods) => self.menu_on_release(),
             Button::Right => {
                 self.right_click(id);
                 Down::Nothing
@@ -319,6 +326,27 @@ impl App {
         Down::Capture
     }
 
+    fn menu_on_release(&mut self) -> Down {
+        self.pointer.menu = true;
+        Down::Capture
+    }
+
+    fn right_click_opens_menu(&self, mods: Mods) -> bool {
+        // Without a title bar this is the way back to the settings, whatever a right click does.
+        self.cfg.mouse.right_click == RightClick::Menu
+            || self.cfg.window.title_bar == TitleBarMode::None
+            || mods.ctrl
+    }
+
+    /// Alt+drag moves a window that has no title bar to drag.
+    fn drags_the_window(&self, mods: Mods) -> bool {
+        self.cfg.window.title_bar == TitleBarMode::None
+            && self.quake.is_none()
+            && mods.alt
+            && !mods.ctrl
+            && !mods.shift
+    }
+
     fn right_click(&mut self, id: PaneId) {
         if self.cfg.mouse.right_click == RightClick::None {
             return;
@@ -338,10 +366,14 @@ impl App {
         }
     }
 
-    pub(super) fn on_button_up(&mut self, button: Button, x: i32, y: i32) {
+    /// True when this release is the one that opens the right-click menu.
+    pub(super) fn on_button_up(&mut self, button: Button, x: i32, y: i32) -> bool {
         self.pointer.pos = (x, y);
+        if button == Button::Right && std::mem::take(&mut self.pointer.menu) {
+            return true;
+        }
         if button == Button::Left && self.title_button_up(x, y) {
-            return;
+            return false;
         }
         if button == Button::Left {
             self.drag = None;
@@ -355,7 +387,7 @@ impl App {
                 self.report_mouse(id, mouse::Event::Release(button), &hit, current_mods());
             }
             self.typed_at = Some(Instant::now());
-            return;
+            return false;
         }
         if button == Button::Left
             && let Some(id) = self.pointer.select.take()
@@ -363,7 +395,7 @@ impl App {
             self.stop_autoscroll();
             let copy = self.cfg.mouse.copy_on_select;
             let Some(pane) = self.tab_mut().pane_mut(id) else {
-                return;
+                return false;
             };
             if select::has_text(&pane.terminal.term) {
                 if copy {
@@ -373,6 +405,7 @@ impl App {
                 self.redraw_now();
             }
         }
+        false
     }
 
     pub(super) fn on_capture_lost(&mut self) {
@@ -380,6 +413,7 @@ impl App {
         self.drag = None;
         self.pointer.report = None;
         self.pointer.last_cell = None;
+        self.pointer.menu = false;
         if self.pointer.select.take().is_some() {
             self.stop_autoscroll();
         }

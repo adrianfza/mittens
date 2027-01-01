@@ -11,7 +11,7 @@ pub struct Changes {
     pub font: bool,
     /// The cursor's shape or its trail.
     pub cursor: bool,
-    /// Tab bar, dimming, dark title bar, or the title bar's delays.
+    /// Tab bar, dimming, transparency, dark title bar, the title bar's delays or the drop-down.
     pub window: bool,
     /// The title bar switched between hidden and native.
     pub frame: bool,
@@ -46,6 +46,9 @@ pub fn changes(old: &Config, new: &Config) -> Changes {
             || old.window.title_bar_delay != new.window.title_bar_delay
             || old.window.title_bar_hide_delay != new.window.title_bar_hide_delay
             || old.window.title_bar_animation != new.window.title_bar_animation
+            || old.window.opacity != new.window.opacity
+            || old.window.opaque_when_focused != new.window.opaque_when_focused
+            || old.window.dropdown != new.window.dropdown
             || old.window.dropdown_hotkey != new.window.dropdown_hotkey,
         frame: old.window.title_bar != new.window.title_bar,
         keys: old.shortcuts != new.shortcuts,
@@ -98,8 +101,12 @@ mod tests {
         check("padding = 12", |c| c.font);
         check("cursor_trail = 0", |c| c.cursor);
         check("tab_bar = \"always\"", |c| c.window);
+        check("opacity = 80", |c| c.window);
+        check("opaque_when_focused = true", |c| c.window);
+        check("dropdown = false", |c| c.window);
         check("dropdown_hotkey = \"ctrl+f1\"", |c| c.window);
         check("title_bar = \"native\"", |c| c.frame);
+        check("title_bar = \"none\"", |c| c.frame);
         check("[keys]\n\"ctrl+shift+n\" = \"new_tab\"", |c| c.keys);
         check("shell = \"cmd\"", |c| c.shell);
         check("git_branch = false", |c| c.shell);

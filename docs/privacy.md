@@ -13,7 +13,7 @@ type, passwords included, passes through it. These are the rules it follows.
 - **No accounts, no cloud.** Nothing is synced. Your config is one file on your PC.
 - **Your files stay yours.** mittens reads the config file, your `themes` folder,
   and the fonts Windows has installed. It writes only the config file (when you
-  change a setting in the menu), the saved layout (when you ask for it, see below)
+  change a setting in a menu or the Settings window), the saved layout (when you ask for it, see below)
   and, if you ask for it with `--log`, a log. When it starts zsh it also keeps a small
   script of its own in its config folder ([why](git-branch.md#zsh)). In the registry it writes one thing, only
   when you ask: the [Open mittens here](getting-started.md#open-a-folder-from-explorer)

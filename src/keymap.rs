@@ -26,6 +26,21 @@ pub enum KeyId {
     F(u8),
 }
 
+impl KeyId {
+    fn label(self) -> String {
+        match self {
+            KeyId::Char(c) => c.to_ascii_uppercase().to_string(),
+            KeyId::F(n) => format!("F{n}"),
+            KeyId::PageUp => "PgUp".into(),
+            KeyId::PageDown => "PgDn".into(),
+            KeyId::Add => "Num +".into(),
+            KeyId::Subtract => "Num -".into(),
+            KeyId::Num0 => "Num 0".into(),
+            other => format!("{other:?}"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Combo {
     pub ctrl: bool,
@@ -35,6 +50,21 @@ pub struct Combo {
 }
 
 impl Combo {
+    /// The combination as it is written in menus: "Ctrl+Shift+T".
+    pub fn label(&self) -> String {
+        let mut out = String::new();
+        for (held, name) in [
+            (self.ctrl, "Ctrl+"),
+            (self.alt, "Alt+"),
+            (self.shift, "Shift+"),
+        ] {
+            if held {
+                out.push_str(name);
+            }
+        }
+        out + &self.key.label()
+    }
+
     pub fn new(ctrl: bool, alt: bool, shift: bool, key: KeyId) -> Combo {
         Combo {
             ctrl,
@@ -163,6 +193,7 @@ pub enum Command {
     ToggleTitleBar,
     SaveLayout,
     Menu,
+    Settings,
 }
 
 impl Command {
@@ -209,6 +240,7 @@ impl Command {
             Command::ToggleTitleBar => "toggle_title_bar".into(),
             Command::SaveLayout => "save_layout".into(),
             Command::Menu => "menu".into(),
+            Command::Settings => "settings".into(),
         }
     }
 }
@@ -270,6 +302,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "toggle_title_bar",
     "save_layout",
     "menu",
+    "settings",
 ];
 
 pub fn parse_command(name: &str) -> Option<Option<Command>> {
@@ -333,6 +366,7 @@ pub fn parse_command(name: &str) -> Option<Option<Command>> {
         "toggle_title_bar" => Command::ToggleTitleBar,
         "save_layout" => Command::SaveLayout,
         "menu" | "show_menu" => Command::Menu,
+        "settings" | "open_settings" => Command::Settings,
         _ => return None,
     }))
 }
@@ -402,6 +436,7 @@ impl Keymap {
         bind("ctrl+shift+b", Command::ToggleTitleBar);
         bind("ctrl+shift+s", Command::SaveLayout);
         bind("ctrl+shift+m", Command::Menu);
+        bind("ctrl+shift+comma", Command::Settings);
         Keymap { map }
     }
 
@@ -431,6 +466,20 @@ impl Keymap {
 
     pub fn get(&self, combo: Combo) -> Option<Command> {
         self.map.get(&combo).copied()
+    }
+
+    /// The shortcut to show next to `command`, like "Ctrl+Shift+T", or "" when it has none.
+    pub fn label(&self, command: Command) -> String {
+        self.map
+            .iter()
+            .filter(|(_, c)| **c == command)
+            .map(|(combo, _)| {
+                let usual = !(combo.ctrl && combo.shift && !combo.alt);
+                (usual, combo.label())
+            })
+            .min()
+            .map(|(_, label)| label)
+            .unwrap_or_default()
     }
 }
 
@@ -464,6 +513,22 @@ mod tests {
 
     use super::*;
     use crate::layout::Dir;
+
+    #[test]
+    fn menus_show_the_usual_shortcut_of_a_command() {
+        let mut keys = Keymap::defaults();
+        assert_eq!(keys.label(Command::Copy), "Ctrl+Shift+C");
+        assert_eq!(keys.label(Command::Paste), "Ctrl+Shift+V");
+        assert_eq!(keys.label(Command::SplitRight), "Ctrl+Shift+D");
+        assert_eq!(keys.label(Command::Settings), "Ctrl+Shift+,");
+        assert_eq!(keys.label(Command::SplitAuto), "Ctrl+Shift+Enter");
+        let none = BTreeMap::from([("ctrl+shift+m".to_string(), "none".to_string())]);
+        assert!(keys.apply(&none).is_empty());
+        assert_eq!(keys.label(Command::Menu), "");
+        let own = BTreeMap::from([("alt+m".to_string(), "menu".to_string())]);
+        assert!(keys.apply(&own).is_empty());
+        assert_eq!(keys.label(Command::Menu), "Alt+M");
+    }
 
     #[test]
     fn parses_combinations() {

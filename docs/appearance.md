@@ -36,8 +36,9 @@ same picture.
 
 ## Themes
 
-`theme = "nord"` in the config, or Theme in the title bar menu, picks a color
-theme. The bundled ones (colors as each project publishes them for terminals):
+`theme = "nord"` in the config, Theme in the right-click menu or the Looks page of
+the [Settings window](settings.md) picks a color theme. The bundled ones (colors as
+each project publishes them for terminals):
 
 - Dark: `catppuccin-mocha`, `dracula`, `gruvbox-dark`, `kanagawa`, `nord`,
   `one-dark`, `rose-pine`, `solarized-dark`, `tokyo-night`
@@ -151,6 +152,11 @@ other lines are gray. The tab bar shows with two or more tabs
 (`tab_bar`). Each tab shows its git branch after the title when the
 tabs have room ([The git branch](git-branch.md)), and a `!` in a yellow color when a pane in
 it rang the bell or sent a notification (`bell`; `OSC 9;text` and `OSC 777;notify;...`, whose text is never shown), until you go there. Keys: [Shortcuts](shortcuts.md).
+
+## Transparency
+
+`opacity = 88` makes the window see-through, and `opaque_when_focused = true` keeps
+it solid while you type. What to expect: [Transparency](settings.md#transparency).
 
 ## The program icon
 

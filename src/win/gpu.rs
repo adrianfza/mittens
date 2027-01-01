@@ -198,13 +198,25 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    pub fn new(dev: Device, hwnd: *mut c_void, fonts: &Fonts) -> Result<Gpu, String> {
+    pub fn new(
+        dev: Device,
+        hwnd: *mut c_void,
+        fonts: &Fonts,
+        layered: bool,
+    ) -> Result<Gpu, String> {
         unsafe {
             let dxgi: IDXGIDevice1 = dev.device.cast().map_err(err("DXGI device"))?;
             // Never queue more than one frame: lowest latency.
             let _ = dxgi.SetMaximumFrameLatency(1);
             let adapter = dxgi.GetAdapter().map_err(err("graphics adapter"))?;
             let factory: IDXGIFactory2 = adapter.GetParent().map_err(err("DXGI factory"))?;
+            // A see-through (layered) window only shows what reaches its redirection surface,
+            // which the flip model bypasses.
+            let (effect, scaling, buffers) = if layered {
+                (DXGI_SWAP_EFFECT_DISCARD, DXGI_SCALING_STRETCH, 1)
+            } else {
+                (DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_SCALING_NONE, 2)
+            };
             let desc = DXGI_SWAP_CHAIN_DESC1 {
                 Width: 0,
                 Height: 0,
@@ -215,9 +227,9 @@ impl Gpu {
                     Quality: 0,
                 },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: 2,
-                Scaling: DXGI_SCALING_NONE,
-                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+                BufferCount: buffers,
+                Scaling: scaling,
+                SwapEffect: effect,
                 AlphaMode: DXGI_ALPHA_MODE_IGNORE,
                 Flags: 0,
             };

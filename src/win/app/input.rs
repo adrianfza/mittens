@@ -324,6 +324,9 @@ impl App {
             Command::Menu => unsafe {
                 PostMessageW(self.hwnd, WM_APP_MENU, 0, 0);
             },
+            Command::Settings => unsafe {
+                PostMessageW(self.hwnd, WM_APP_SETTINGS, 0, 0);
+            },
         }
         true
     }

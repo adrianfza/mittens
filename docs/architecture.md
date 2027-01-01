@@ -28,7 +28,9 @@ src/
   trail.rs      the cursor trail: the maths (the renderers draw rectangles)
   chrome.rs     the lines between panes and the tab bar, drawn as text
   titlebar.rs   when the hidden title bar shows, how far it has slid, and how it looks
-  menu.rs       the entries of the title bar menu, and what each one saves
+  menu.rs       the entries of the right-click menus, and what each one saves
+  options.rs    the Settings window: pages, fields, what each one writes (layout.rs: where)
+  dialog.rs     a Windows dialog template built in memory
   boxdraw.rs    pixel-exact box drawing, blocks, braille, powerline
   cmap.rs       reads which characters a font has (TrueType cmap)
   cli.rs        command-line flags
@@ -45,7 +47,9 @@ src/
   win/app/place.rs      refreshing each pane's folder and git branch after output
   win/app/system.rs     window size and title, clipboard, screenshot
   win/app/pointer.rs    the mouse: selection, reports, divider drags, right click, wheel
-  win/app/titlebar.rs   the frameless window, the bar, the pop-up menu
+  win/app/titlebar.rs   the frameless window, the bar, the pop-up menus
+  win/app/settings.rs   the Settings window
+  win/app/opacity.rs    whole-window transparency
   win/app/pacer.rs      a thread that ticks once per display frame while the bar slides
   win/app/reload.rs     live config reload: look at the file, apply what changed
   win/tabs.rs           aliases that fix `session` to the real ConPTY type
@@ -95,8 +99,8 @@ decision, not a missing feature:
   sent, can't run code. A scripting config can read your files and use the
   network with your rights.
 - **Predictability.** Data can be checked: a typo is reported with its line,
-  `config::parse` is tested, and the title bar menu can edit one line of the
-  file without understanding a program.
+  `config::parse` is tested, and a menu or the Settings window can edit one line
+  of the file without understanding a program.
 
 What scripting is for (do something when X happens, build a layout) is covered
 by profiles, `--commands`, shortcuts, and live reload. If more is ever needed it

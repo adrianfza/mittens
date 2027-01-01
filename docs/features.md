@@ -19,7 +19,7 @@ here; whatever has to be seen on a real Windows PC is listed in
 | 8 | Fast startup, under about 100 ms | Partly | The window opens first and Direct3D is set up on a second thread; the title bar shows the timings with `--bench` (`first_frame_ms`) | Measured numbers on a real PC, and a check that they stay under 100 ms |
 | 9 | Quake-style drop-down on a global hotkey | Done | `mittens --dropdown`, `dropdown_hotkey` (`RegisterHotKey`), see [Getting started](getting-started.md#drop-down-window) (`src/dropdown.rs`, `src/win/app/quake.rs`) | Not tried on a real PC. No tray icon, and `exit` quits it |
 | 10 | Per-monitor DPI | Done | `PER_MONITOR_AWARE_V2`, `WM_DPICHANGED` resizes the window and the fonts (`src/win/app/startup.rs`, `proc.rs`) | Not tried between two monitors of different scale |
-| 11 | Mica or acrylic, and true borderless | Partly | Borderless: the hidden title bar replaces the frame (`WM_NCCALCSIZE`, [Title bar](title-bar.md)) and the frame follows the dark mode | Mica and acrylic (`DWMWA_SYSTEMBACKDROP_TYPE`) need a window that is not opaque, so a transparent swap chain in the GPU renderer and a layered window in the GDI one. There is no opacity setting yet |
+| 11 | Mica or acrylic, and true borderless | Partly | Borderless: the hidden title bar replaces the frame (`WM_NCCALCSIZE`, [Title bar](title-bar.md)), `title_bar = "none"` removes the bar too, and the frame follows the dark mode. Whole-window transparency (`opacity`, [Transparency](settings.md#transparency)) | Mica and acrylic (`DWMWA_SYSTEMBACKDROP_TYPE`), and a see-through background behind solid text: they need a transparent swap chain in the GPU renderer. Transparency is not tried on a real PC |
 | 12 | Single portable exe, winget package | Partly | `cargo build --release` gives one `mittens.exe` that runs on its own (the faster ConPTY is optional); the installer and the release by tag are written ([Installer](installer.md), [Releasing](releasing.md)) | A winget manifest: it needs a published release with its URL and hash. A portable mode (config next to the exe) |
 | 13 | IME for Chinese, Japanese and Korean | Partly | Finished text arrives like typing (`WM_CHAR`). Since batch 16 the text being composed and the candidate list open at the cursor (`src/ime.rs`, `src/win/app/ime.rs`) | Not tried with a real IME: Wine has none. There is no preview of the composed text inside the terminal. See [IME](#ime) below |
 | 14 | Windows paths in hints (`C:\...`, `\\server\...`) | Done | Drive and network paths with `\` or `/`, `:line:col` and `(line,col)` positions, quoted paths with spaces | A path with spaces that is not quoted stops at the space |
@@ -75,7 +75,7 @@ to the notification center, a setting that is off until you turn it on (`notific
 In the order of your rules, user interface first, then privacy and speed, then the rest:
 
 1. Numbers: Typometer and `--bench` on the HP Victus, kept in a `docs/performance.md` (#1, #8).
-2. Notification toasts (#21, the bell part is done), then the transparent window (#11).
+2. Notification toasts (#21, the bell part is done), then a see-through background and Mica (#11).
 3. DirectWrite shaping (#2), then graphics (#3, #16).
 4. A winget manifest after the first release (#12); UI Automation (#15) last, because it
    is the largest and needs a screen reader to test.

@@ -15,6 +15,7 @@ and changes in the same pull request as the code it describes.
 | [Mouse and clipboard](mouse.md) | Selecting, copying, pasting, links, programs that use the mouse |
 | [Search](search.md) | Finding text on the screen and in the scrollback, and jumping to the oldest or newest line |
 | [Hints](hints.md) | Opening, copying or typing a link, path, hash or address from the screen with the keyboard |
+| [Settings window and menu](settings.md) | Changing settings with the mouse: the right-click menu, the Settings window, transparency, no title bar |
 | [The title bar](title-bar.md) | The hidden title bar and its right-click menu |
 | [What mittens has](features.md) | The list of things a good terminal has, which ones mittens has, and what is missing |
 | [Notes on tmux](tmux-notes.md) | What tmux does for search, panes and status, and what mittens still lacks |

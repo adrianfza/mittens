@@ -77,12 +77,19 @@ pub fn set_key_in(
 
 /// Save `key = value` in the config file at `path`.
 pub fn save_key(path: &Path, key: &str, value: &str) -> Result<(), String> {
-    let text = match std::fs::read_to_string(path) {
+    save_keys(path, &[(key, value)])
+}
+
+/// Save several settings at once: the file is written once, or not at all.
+pub fn save_keys(path: &Path, settings: &[(&str, &str)]) -> Result<(), String> {
+    let mut text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => DEFAULT_CONFIG.to_string(),
         Err(e) => return Err(format!("can't read {}: {e}", path.display())),
     };
-    let text = set_key_in(&text, key, value, path.parent())?;
+    for (key, value) in settings {
+        text = set_key_in(&text, key, value, path.parent())?;
+    }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -253,6 +260,20 @@ mod tests {
         let out = set_key(DEFAULT_CONFIG, "title_bar", "\"native\"").unwrap();
         let cfg: Config = parse(&out).unwrap();
         assert_eq!(cfg.window.title_bar, TitleBarMode::Native);
+    }
+
+    #[test]
+    fn several_settings_are_saved_together_or_not_at_all() {
+        let dir = scratch("many");
+        let path = dir.join("config.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "font_size = 12 # mine\n").unwrap();
+        save_keys(&path, &[("font_size", "14"), ("opacity", "80")]).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(saved, "font_size = 14 # mine\nopacity = 80\n");
+        assert!(save_keys(&path, &[("padding", "4"), ("opacity", "5")]).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

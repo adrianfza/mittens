@@ -58,18 +58,20 @@ So that it isn't annoying:
 
 ## The menu
 
-The first group is the system menu of Git Bash (mintty): Restore, Move, Size,
-Minimize, Maximize. Then:
+A right click on the bar opens the same settings as a
+[right click in the terminal](settings.md#the-right-click-menu), with the window
+first. The first group is the system menu of Git Bash (mintty): Restore, Move,
+Size, Minimize, Maximize. Then:
 
 | Entry | What it does |
 |---|---|
 | Copy Title | Copies the title to the clipboard |
+| Theme, Transparency, Cursor | Looks (`theme`, `opacity`, `cursor_style`, `cursor_trail`) |
 | Tab bar | Auto (two or more tabs), Always, Never (`tab_bar`) |
-| Title bar | Hidden until hover, or the Windows title bar (`title_bar`) |
-| Cursor trail | On or off (`cursor_trail`; on means `3`) |
+| Title bar | Hidden until hover, the Windows title bar, or none (`title_bar`) |
 | Copy on select | On or off (`copy_on_select`) |
-| Theme | One of the bundled color themes, or mittens' own colors (`theme`) |
-| Options… | Opens `config.toml` (written from the template if it isn't there) |
+| Settings… | The [Settings window](settings.md#the-settings-window) |
+| Open config file | Opens `config.toml` (written from the template if it isn't there) |
 | New Tab with Profile | Only when the config has `[[profiles]]`: the first nine, each in a new tab |
 | Save Layout | Saves the tabs, splits and folders ([Your usual layout](getting-started.md#your-usual-layout)) |
 | Open Layout at Start | Opens the saved layout when mittens starts (`startup_session`); saves one first if there is none |
@@ -82,6 +84,9 @@ If the file can't be changed (it has a mistake, or is read-only) the setting
 still applies to the open window and you hear a beep. Switching the title bar
 mode while running resizes the terminal a little, because the native bar takes
 room that the hidden one doesn't.
+
+`title_bar = "none"` takes the bar away completely: [No title
+bar](settings.md#no-title-bar).
 
 ## The Windows title bar
 

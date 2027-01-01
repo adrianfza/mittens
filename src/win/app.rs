@@ -5,6 +5,7 @@ mod hints;
 mod icon;
 mod ime;
 mod input;
+mod opacity;
 mod output;
 mod pacer;
 mod paint;
@@ -14,6 +15,7 @@ mod proc;
 mod quake;
 mod reload;
 mod saved;
+mod settings;
 mod startup;
 mod titlebar;
 pub use startup::run;
@@ -92,6 +94,8 @@ const WM_APP_GPU: u32 = WM_APP + 3;
 const WM_APP_FRAME: u32 = WM_APP + 4;
 const WM_APP_MENU: u32 = WM_APP + 5;
 const WM_APP_PACE: u32 = WM_APP + 6;
+const WM_APP_SETTINGS: u32 = WM_APP + 7;
+const WM_APP_NORMAL: u32 = WM_APP + 8;
 const TIMER_SYNC: usize = 1;
 const TIMER_REPAINT: usize = 2;
 const TIMER_FRAME: usize = 3;
@@ -250,6 +254,7 @@ struct App {
     hints: Option<HintState>,
     notice: Option<String>,
     quake: Option<Quake>,
+    layered: bool,
 }
 
 thread_local! {

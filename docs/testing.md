@@ -76,6 +76,11 @@ color). `profile-theme` opens a tab of a profile with a light `theme`: that tab 
 and the first one dark. `dropdown` (`--dropdown`) checks that the window is at the top across
 the screen, that its key hides it and brings it back the same, and that `--hidden` starts out
 of sight; `tests/wine/hotkey.c` presses the key for a hidden window, which xdotool can't.
+`dropdown-off` checks that with `dropdown = false` the same flag gives a normal window.
+`context-menu` opens the terminal's right-click menu, takes the title bar away from it
+(nothing may slide in at the top) and brings it back, and `settings-window` opens the
+Settings window, applies one change, checks that only that line was written, and closes it
+with Escape.
 
 `tests/prompt.rs` is the other half of the prompt icons: it runs the real `bash` (Linux
 and macOS only) with the environment mittens hands over, in a folder with a made-up

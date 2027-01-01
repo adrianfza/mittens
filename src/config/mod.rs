@@ -23,7 +23,7 @@ mod window;
 
 pub use colors::{ColorOverrides, ColorSettings, Hex};
 pub use cursor::{CursorSettings, CursorStyle, TrailColor};
-pub use edit::{init, save_key, set_key, set_key_in, toml_string};
+pub use edit::{init, save_key, save_keys, set_key, set_key_in, toml_string};
 pub use font::FontSettings;
 pub use mouse::{MouseSettings, RightClick};
 pub use profiles::Profile;
@@ -35,7 +35,7 @@ pub use template::DEFAULT_CONFIG;
 pub use terminal::{BellMode, Osc52Mode, TerminalSettings};
 pub use themes::ThemeSettings;
 pub use typography::TypographySettings;
-pub use window::{TabBarMode, TitleBarMode, WindowSettings};
+pub use window::{MIN_OPACITY, OPACITY_LEVELS, TabBarMode, TitleBarMode, WindowSettings};
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -420,7 +420,7 @@ mod tests {
     fn mouse_and_clipboard_options() {
         let c = Config::default();
         assert!(!c.mouse.copy_on_select);
-        assert_eq!(c.mouse.right_click, RightClick::Paste);
+        assert_eq!(c.mouse.right_click, RightClick::Menu);
         assert_eq!(c.terminal.osc52, Osc52Mode::Write);
         assert_eq!(c.terminal.bell, BellMode::Flash);
         let c = parse(
@@ -433,7 +433,7 @@ mod tests {
         assert_eq!(c.terminal.bell, BellMode::Both);
         assert!(parse("osc52 = \"yes\"").is_err());
         assert!(parse("bell = \"loud\"").is_err());
-        assert!(parse("right_click = \"menu\"").is_err());
+        assert!(parse("right_click = \"popup\"").is_err());
     }
 
     #[test]

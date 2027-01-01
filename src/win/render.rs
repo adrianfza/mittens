@@ -80,25 +80,40 @@ pub struct Renderer {
     hwnd: HWND,
     gpu_failures: u32,
     adapter: String,
+    layered: bool,
+    used_flip: bool,
 }
 
 impl Renderer {
     /// Starts out drawing with GDI, which is ready instantly.
-    pub fn new(fonts: Fonts, hwnd: HWND) -> Renderer {
+    pub fn new(fonts: Fonts, hwnd: HWND, layered: bool) -> Renderer {
         Renderer {
             fonts,
             backend: Backend::Gdi(Box::new(Gdi::new())),
             hwnd,
             gpu_failures: 0,
             adapter: String::new(),
+            layered,
+            used_flip: false,
         }
+    }
+
+    /// The window has become see-through: draw into it in the way Windows can blend.
+    pub fn set_layered(&mut self) {
+        self.layered = true;
+    }
+
+    /// Whether Direct3D has drawn into the window the fast way, which rules out transparency.
+    pub fn used_flip(&self) -> bool {
+        self.used_flip
     }
 
     /// Switch to the GPU.
     pub fn use_gpu(&mut self, device: Result<Device, String>) -> Result<(), String> {
         let device = device?;
         let adapter = device.adapter.clone();
-        let gpu = Gpu::new(device, self.hwnd, &self.fonts)?;
+        self.used_flip |= !self.layered;
+        let gpu = Gpu::new(device, self.hwnd, &self.fonts, self.layered)?;
         self.backend = Backend::Gpu(Box::new(gpu));
         self.adapter = adapter;
         Ok(())
@@ -131,8 +146,8 @@ impl Renderer {
         self.gpu_failures += 1;
         self.backend = Backend::Gdi(Box::new(Gdi::new()));
         if self.gpu_failures < MAX_GPU_FAILURES
-            && let Ok(gpu) =
-                Device::create(self.hwnd as isize).and_then(|d| Gpu::new(d, self.hwnd, &self.fonts))
+            && let Ok(gpu) = Device::create(self.hwnd as isize)
+                .and_then(|d| Gpu::new(d, self.hwnd, &self.fonts, self.layered))
         {
             self.backend = Backend::Gpu(Box::new(gpu));
         }

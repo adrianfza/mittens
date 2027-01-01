@@ -143,14 +143,27 @@ pub fn run() {
         std::process::exit(if done { 0 } else { 1 });
     }
 
-    let upgraded = args
+    let upgraded: Vec<String> = args
         .config
         .clone()
         .or_else(config::default_path)
-        .and_then(|path| config::upgrade::old_cursor_default(&path));
+        .map(|path| {
+            [
+                config::upgrade::old_cursor_default(&path),
+                config::upgrade::old_right_click_default(&path),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+        .unwrap_or_default();
     let (cfg, cfg_err) = config::load(args.config.as_deref());
     if args.list_shells {
         return report(&list_shells(&cfg));
+    }
+    let dropdown = args.dropdown && cfg.window.dropdown;
+    if args.dropdown && args.hidden && !dropdown {
+        return;
     }
 
     let renderer_choice = args.renderer.unwrap_or(cfg.render.renderer);
@@ -176,7 +189,7 @@ pub fn run() {
     );
 
     let mut notes = String::new();
-    if let Some(note) = &upgraded {
+    for note in &upgraded {
         notes += &format!("\x1b[33mmittens: {note}\x1b[0m\r\n\r\n");
     }
     if let Some(e) = &cfg_err {
@@ -212,9 +225,7 @@ pub fn run() {
     });
     let mut hotkey = None;
     let mut key_taken = false;
-    if args.dropdown
-        && let Ok(key) = dropdown::parse_hotkey(&cfg.window.dropdown_hotkey)
-    {
+    if dropdown && let Ok(key) = dropdown::parse_hotkey(&cfg.window.dropdown_hotkey) {
         if quake::is_free(key) {
             hotkey = Some(key);
         } else {
@@ -309,7 +320,8 @@ pub fn run() {
         }
     };
 
-    let frameless = hotkey.is_none() && cfg.window.title_bar == config::TitleBarMode::Hover;
+    let frameless = hotkey.is_none() && cfg.window.title_bar != config::TitleBarMode::Native;
+    let layered = cfg.window.opacity < 100;
     titlebar::set_frameless(frameless);
     let dropped = hotkey.map(|_| {
         let area = quake::screen_under_pointer().area;
@@ -343,6 +355,7 @@ pub fn run() {
                 Rect::new(CW_USEDEFAULT, CW_USEDEFAULT, 800, 600),
             ),
         };
+        let extended = extended | if layered { WS_EX_LAYERED } else { 0 };
         let hwnd = CreateWindowExW(
             extended,
             class.as_ptr(),
@@ -361,6 +374,10 @@ pub fn run() {
             return report("mittens: could not create the window");
         }
 
+        // A layered window stays invisible until it is told how solid to be.
+        if layered {
+            opacity::set_alpha(hwnd, cfg.window.alpha(true));
+        }
         titlebar::add_system_menu(hwnd);
 
         fonts.set_dpi(GetDpiForWindow(hwnd));
@@ -402,7 +419,7 @@ pub fn run() {
     let hotkey = hotkey.filter(|&key| quake::register(hwnd, key));
     let start_hidden = args.hidden && hotkey.is_some();
 
-    let renderer = Renderer::new(fonts, hwnd);
+    let renderer = Renderer::new(fonts, hwnd, layered);
     let mut keymap = Keymap::defaults();
     for problem in keymap.apply(&cfg.shortcuts.keys) {
         notes += &format!("\x1b[33mmittens: {problem}\x1b[0m\r\n");
@@ -493,6 +510,7 @@ pub fn run() {
         hints: None,
         notice: None,
         quake: hotkey.map(Quake::new),
+        layered,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|a| {
@@ -512,6 +530,9 @@ pub fn run() {
             let key = &a.cfg.window.dropdown_hotkey;
             let text = format!("Another program has {key}: this is a normal window");
             a.notify_for(&text, 6000);
+        } else if args.dropdown && !dropdown {
+            let text = "The drop-down window is turned off in Settings: this is a normal window";
+            a.notify_for(text, 6000);
         }
     });
     for name in &startup_commands {
@@ -574,6 +595,9 @@ pub fn run() {
 
         let mut msg: MSG = std::mem::zeroed();
         while !quit && GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if settings::takes(&msg) {
+                continue;
+            }
             let handled = match msg.message {
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     with_app(|a| a.on_keydown(msg.wParam as VIRTUAL_KEY, msg.lParam))
